@@ -220,6 +220,26 @@ try:
         assert page.evaluate("""key=>localStorage.getItem(key)""",
           INV+WEEK+':'+quote(ID2,safe="~!*'()-._")+':timeline') is None
 
+        # The strategy tab must recognize a saved twentieth food after reload.
+        page.locator('#btn-inventory').click()
+        page.locator('input[data-key="nuts"]').fill('7')
+        page.locator('#save-inventory').click()
+        page.evaluate("([k,id,w])=>localStorage.setItem(k,JSON.stringify({id,weekStart:w}))",
+                      [PREF+'selected',ID1,WEEK])
+        page.goto(BASE+'U3_Strategy_UI_20261109_v50_E7.html?eventStart='+WEEK,
+                  wait_until='domcontentloaded')
+        assert page.locator('#stock-gate').evaluate('(el)=>el.hidden')
+
+        # A legacy record without this event as its owner cannot initialize its stock.
+        legacy='pokesleep-strategy-u2-v3:'+WEEK+':inventory'
+        old_current='pokesleep-strategy-u2-v2:'+WEEK+':current'
+        values=dict.fromkeys(FOODS,0)
+        values['とくせんリンゴ']=91
+        old_stock={'weekStart':WEEK,'savedAt':'2026-11-15T00:00:00Z','values':values}
+        page.evaluate("rows=>rows.forEach(([k,v])=>localStorage.setItem(k,JSON.stringify(v)))",
+                      [[legacy,{**old_stock,'version':3,'source':'inventory','eventId':ID1}],
+                       [old_current,{**old_stock,'version':2,'source':'current'}]])
+
         # Same-week separate event: its own prep and zero stock, not A's inventory.
         page.goto(url(ID2),wait_until='domcontentloaded')
         page.locator('#f3-prep-status[data-state="ready"]').wait_for(state='attached',timeout=15000)

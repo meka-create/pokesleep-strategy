@@ -664,14 +664,13 @@ function normalizeInventory(item){
  if(!e3Selected||item?.eventId!==e3Selected.id)return null;
  if(!item||item.weekStart!==eventInfo.start||!item.values||typeof item.values!=='object')return null;
  if(!((item.version===3&&item.source==='inventory')||(item.version===2&&['current','sunday'].includes(item.source))))return null;
- const keys=Object.keys(INGREDIENT_ICONS);
- if(keys.length!==19)return null;
- const values={};for(const name of keys){
-  if(!Object.prototype.hasOwnProperty.call(item.values,name))return null;
-  const value=item.values[name];if(value!==null&&(!Number.isInteger(value)||value<0||value>10000))return null;
-  values[name]=value===null?0:value;
- }
- return {values,source:item.source,savedAt:item.savedAt||null};
+ try{
+  // The transfer payload historically allowed null for an empty food entry.
+  const entries=Object.entries(item.values).map(([name,n])=>[name,n===null?0:n]);
+  const record={...item,version:3,source:'inventory',values:Object.fromEntries(entries)};
+  const {timeline}=E1.previewLegacyU2V3(record,eventInfo.start);
+  return {values:timeline.currentInventory.values,source:item.source,savedAt:item.savedAt};
+ }catch(_){return null;}
 }
 function refreshInventory(){
  let inStorage=null,inLink=null;e3InventoryCorrupt=false;

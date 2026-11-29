@@ -23,7 +23,15 @@
  const clockFields=(a,b)=>a.day===b.day&&a.slot===b.slot&&a.source===b.source&&
   a.startsAt===b.startsAt&&a.endsAt===b.endsAt;
  const statusFor=(w,anchor)=>Date.parse(w.endsAt)<=anchor?'PAST_FORECAST_ONLY':
-  Date.parse(w.startsAt)<anchor?'ACTIVE_REMAINDER':'FUTURE_FORECAST';
+  Date.parse(w.startsAt)<=anchor?'ACTIVE_REMAINDER':'FUTURE_FORECAST';
+ function anchorIssue(clock,anchor){
+  const now=Date.parse(clock?.asOf);
+  if(clock?.phase!=='DURING'||!Number.isFinite(now)||!Number.isFinite(anchor)||
+   anchor<Date.parse(clock.startsAt)||anchor>=Date.parse(clock.endsAt)||
+   now<anchor||now-anchor>30*60000)return 'FRESH_MIDWEEK_INVENTORY_REQUIRED';
+  const active=clock.windows.find(w=>Date.parse(w.startsAt)<=anchor&&anchor<Date.parse(w.endsAt));
+  return !active||now>=Date.parse(active.endsAt)?'F5_INVENTORY_WINDOW_CHANGED':null;
+ }
  const idsOK=(ids,identity)=>Array.isArray(ids)&&ids.every(id=>identity.byId.has(id));
  const sameLine=(a,b)=>a.join('|')===b.join('|');
  function reference(ctx,previous,identity,deps={}){
@@ -37,21 +45,13 @@
     !deps.auto?.rankingScore||!deps.auto?.assessHealer||
     !deps.auto?.healerPairQuality||!deps.skillValues?.skillValue)
     return fail('F5_CONTEXT_OR_PREVIOUS_PLAN_REQUIRED');
-   const anchor=Date.parse(ctx.inventorySavedAt),now=Date.parse(ctx.clock.asOf);
-   const start=Date.parse(ctx.clock.startsAt),end=Date.parse(ctx.clock.endsAt);
-   // The inventory is a user-confirmed snapshot, not a measurement now.
-   // An old snapshot cannot be silently projected forward across unknown taps.
-   if(!Number.isFinite(anchor)||anchor<start||anchor>=end||
-    now<anchor||now-anchor>30*60000)return fail('FRESH_MIDWEEK_INVENTORY_REQUIRED');
+   const anchor=Date.parse(ctx.inventorySavedAt);
+   const issue=anchorIssue(ctx.clock,anchor);
+   if(issue)return fail(issue);
    const clock=deps.weekClock.build(ctx.weekStart,ctx.inventorySavedAt);
    if(clock.status!=='TIMELINE_READY'||clock.windowCount!==29||
     !Array.isArray(previous.slots)||previous.slots.length!==29)
     return fail('F5_TIMELINE_INVALID');
-   // The 30-minute freshness allowance must not span a meal/team switch.
-   const inWindow=(windows,t)=>windows.findIndex(w=>
-    Date.parse(w.startsAt)<=t&&t<Date.parse(w.endsAt));
-   if(inWindow(clock.windows,anchor)!==inWindow(ctx.clock.windows,now))
-    return fail('F5_INVENTORY_WINDOW_CHANGED');
    const rootRaw=deps.storage?.getItem(oldKey(deps.store,ctx));
    if(!rootRaw)return fail('F5_ORIGINAL_ADOPTION_MISSING');
    const original=JSON.parse(rootRaw);
@@ -293,7 +293,7 @@
     let beam=[{stock:{...inventory},energy:0,slots:[],signature:'',prefCount:{},
      tasty:initialTaste}];
     for(let i=anchorIndex;i<29;i++){
-     const w=clock.windows[i],future=Date.parse(w.startsAt)>=anchor;
+     const w=clock.windows[i],future=i>anchorIndex;
      const remaining=Math.max(0,(Date.parse(w.endsAt)-
       Math.max(Date.parse(w.startsAt),anchor))/HOUR);
      const teams=!future?[old[i].team]:w.slot==='sleep'?
@@ -400,8 +400,11 @@
   const at=Date.parse(p.anchorAt),allowed=new Set(recipes.map(r=>r.id));
   for(let i=0;i<29;i++){
    const w=p.slots[i],ref=clock.windows[i];
+   // Older accepted records could label the exact start instant as future.
+   const legacyBoundary=i===p.anchorIndex&&at===Date.parse(ref.startsAt)&&
+    w?.windowPhase==='FUTURE_FORECAST';
    if(!plain(w)||!clockFields(w,ref)||
-    w.windowPhase!==statusFor(ref,at)||
+    (w.windowPhase!==statusFor(ref,at)&&!legacyBoundary)||
     !Array.isArray(w.teamIds)||
     !(five(w.teamIds)||i===0&&w.teamIds.length===0)||
     w.recipeId!==null&&(!allowed.has(w.recipeId)||ref.slot==='sleep'))
@@ -449,7 +452,8 @@
     p.autoSleep!==ctx.autoSleep;
    return {status:stale?'STALE_ADOPTED':'ADOPTED',
     ...(stale?{reason:'F5_SAVED_INPUTS_CHANGED'}:{}),
-    plan:p,revision:raw,slots:p.slots.map(w=>({...w,
+    plan:{...p,previousWeekCarryUnknown:original.previousWeekCarryUnknown===true},
+    revision:raw,slots:p.slots.map(w=>({...w,
      teamIndices:w.teamIds.map(id=>identity.byId.get(id))}))};
   }catch(_){return fail('F5_SAVED_READ_FAILED');}
  }
@@ -464,6 +468,8 @@
     basis(ctx)!==proposal.planningBasis||
     proposal.sourceCommit!==sourceCommit)
     return fail('F5_PROPOSAL_CONTEXT_CHANGED');
+   const freshness=anchorIssue(clock,Date.parse(proposal.inventorySavedAt));
+   if(freshness)return fail(freshness);
    const currentRoot=storage.getItem(oldKey(store,ctx));
    const currentPartial=storage.getItem(key(ctx));
    if(currentRoot!==proposal.rootPlanRaw||

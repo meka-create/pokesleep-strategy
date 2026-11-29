@@ -1,5 +1,5 @@
 /* E7 v50 preview-only offline cache / persistent v52 tabs; this is NOT the production root service worker. */
-const CACHE='pokesleep-strategy-e7-v84-shared-e1-footer-20261113-v86-f2-event-catalog-20261113-v88-f3-prep-20261113-v89-f3-b-20261113-v90-f4-audit-20261113-v105-box-detail-20261114-v110-box-proposal-20261114-v112-integrated-real-plan-20261114-v114-real-sleep-stats-carry-20261115-v116-shared-sprites-modal-20261115-v117-compact-dialog-20261115-v118-f5-prestart-save-guard-20261115-v119-f5-midweek-20261115-v120-stockpile-20261115-v121-compact-prep-20261119-v122-nut81-20261119-online-nuts-icon-256-v123-nut-size-parity-v124-adopted-stock-goals-v125-diverse-candidates-v126-persistent-sleep-v127-healer-skill-quality-v128-m1-event-aware-v129-future-meal-reserves-v130-pot-scenarios-v131-m3-event-alignment-v132-m3-plan-alignment-v133-m4-prep-food-fix-v134-contextual-skill-level-v135-exclusive-food-max-v136-no-prior-sunday-input-v137-full-sleep-box-v138-balanced-search-v139-shard-mew-v140-prep-meal-details-v141-compact-copy-v142-week-card-v143-equal-meals-v144-ingredient-picks-v145-tasty-lookahead-v146-alola-darkrai-v147-team-help-v148-field-heading-v149-heading-divider-v150-prep-input-v151-darkrai-sleep';
+const CACHE='pokesleep-strategy-e7-v84-shared-e1-footer-20261113-v86-f2-event-catalog-20261113-v88-f3-prep-20261113-v89-f3-b-20261113-v90-f4-audit-20261113-v105-box-detail-20261114-v110-box-proposal-20261114-v112-integrated-real-plan-20261114-v114-real-sleep-stats-carry-20261115-v116-shared-sprites-modal-20261115-v117-compact-dialog-20261115-v118-f5-prestart-save-guard-20261115-v119-f5-midweek-20261115-v120-stockpile-20261115-v121-compact-prep-20261119-v122-nut81-20261119-online-nuts-icon-256-v123-nut-size-parity-v124-adopted-stock-goals-v125-diverse-candidates-v126-persistent-sleep-v127-healer-skill-quality-v128-m1-event-aware-v129-future-meal-reserves-v130-pot-scenarios-v131-m3-event-alignment-v132-m3-plan-alignment-v133-m4-prep-food-fix-v134-contextual-skill-level-v135-exclusive-food-max-v136-no-prior-sunday-input-v137-full-sleep-box-v138-balanced-search-v139-shard-mew-v140-prep-meal-details-v141-compact-copy-v142-week-card-v143-equal-meals-v144-ingredient-picks-v145-tasty-lookahead-v146-alola-darkrai-v147-team-help-v148-field-heading-v149-heading-divider-v150-prep-input-v151-darkrai-sleep-v152-release-audit';
 const IMAGE_FILES=Array.from({length:20},(_,i)=>
  'assets/ingredients/ingredient-'+String(i+1).padStart(2,'0')+'.png');
 const imageUrls=new Set(IMAGE_FILES.map(x=>new URL(x,self.registration.scope).href));
@@ -31,7 +31,7 @@ const FILES=[
 ];
 const allowed=new Set(FILES.map(x=>new URL(x,self.registration.scope).href));
 self.addEventListener('install',event=>{
- event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll([...allowed])).then(()=>self.skipWaiting()));
+ event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll([...allowed].map(url=>new Request(url,{cache:'reload'})))).then(()=>self.skipWaiting()));
 });
 self.addEventListener('activate',event=>{
  event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(key=>key.startsWith('pokesleep-strategy-e7-')&&key!==CACHE)
@@ -46,21 +46,27 @@ self.addEventListener('fetch',event=>{
   canonical.href=new URL('index.html',self.registration.scope).href;
  if(!allowed.has(canonical.href))return;
  event.respondWith((async()=>{
-  const cache=await caches.open(CACHE);
+  const cache=await caches.open(CACHE).catch(()=>null);
   // Prefer the network so a newly reviewed v54 build cannot be masked by a
   // previous v50 cache. Offline only, fall back to the last valid response.
   try{
    // Versioned ingredient PNGs and the v84 common runtime are stable and
    // cache-first after install. HTML and mutable JS remain network-first.
    if(imageUrls.has(canonical.href)||sharedRuntimeUrls.has(canonical.href)){
-    const stable=await cache.match(canonical.href);
+    const stable=cache&&await cache.match(canonical.href).catch(()=>null);
     if(stable)return stable;
    }
    const response=await fetch(event.request,{cache:'no-store'});
-   if(response.ok)await cache.put(canonical.href,response.clone());
+   if(response.ok&&cache){
+    // A quota or disk error must not discard a valid online response.
+    await cache.put(canonical.href,response.clone()).catch(()=>{});
+   }else if(response.status>=500&&cache){
+    const saved=await cache.match(canonical.href).catch(()=>null);
+    if(saved)return saved;
+   }
    return response;
   }catch(e){
-   return await cache.match(canonical.href)||Response.error();
+   return cache?await cache.match(canonical.href)||Response.error():Response.error();
   }
  })());
 });

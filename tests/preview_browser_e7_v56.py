@@ -170,6 +170,18 @@ try:
         page.locator('#e7-settings-restore').click()
         page.locator('#e7-feedback-dialog').wait_for(state='visible',timeout=15000)
         assert page.locator('#e7-feedback-title').inner_text()=='バックアップを復元'
+        # A writer in another tab commits during confirmation. Reject this
+        # attempt without rolling an untouched store back to its old snapshot.
+        writer=context.new_page()
+        writer.goto(BASE+'e7-settings-v56.js')
+        writer.evaluate("localStorage.setItem('pokesleep-strategy-e7-v56-after-export','updated')")
+        writer.close()
+        page.locator('#e7-feedback-ok').click()
+        page.wait_for_function("document.getElementById('e7-backup-status').textContent.includes('変更')")
+        assert page.evaluate("localStorage.getItem('pokesleep-strategy-e7-v56-after-export')")=='updated'
+        assert page.evaluate("JSON.parse(localStorage.getItem('pokesleep-strategy-e7-player-v1')).pot")==92
+        page.locator('#e7-settings-restore').click()
+        page.locator('#e7-feedback-dialog').wait_for(state='visible',timeout=15000)
         page.locator('#e7-feedback-ok').click()
         page.wait_for_function("""()=>document.getElementById('e7-feedback-title')?.textContent==='復元完了'&&document.getElementById('e7-feedback-dialog')?.open""",timeout=15000)
         page.locator('#e7-feedback-ok').click()
