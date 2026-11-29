@@ -156,7 +156,7 @@
    const allHealers=liveProfiles.filter(p=>p.healerRole==='TEAM_WIDE_HEALER');
    const healerIds=allHealers.filter(p=>
     deps.auto.assessHealer(p,deps.skillValues).qualified).map(p=>p.id);
-   if(liveProfiles.length-allHealers.length<4)
+   if(liveProfiles.filter(p=>!p.sleepOnly&&!p.healerRole).length<4)
     return fail('F5_HEALER_ROSTER_INSUFFICIENT');
    if(healerIds.length<2)return fail('F5_TWO_QUALIFIED_HEALERS_REQUIRED');
    function rate(id,team){

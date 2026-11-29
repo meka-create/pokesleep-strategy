@@ -155,7 +155,8 @@
   const pairSet=new Set(input.profiles.filter(p=>
    p.healerRole==='TEAM_WIDE_HEALER').map(p=>p.id));
   if(pairSet.size<2)return {error:'TWO_VERIFIED_HEALERS_MISSING'};
-  if(input.profiles.filter(p=>p.healerRole!== 'TEAM_WIDE_HEALER').length<4)
+  const daytimePartners=input.profiles.filter(p=>!p.sleepOnly&&!p.healerRole);
+  if(daytimePartners.length<4)
    return {error:'FOUR_NON_HEALERS_MISSING'};
   const healers=input.profiles.filter(p=>pairSet.has(p.id)&&
    assessHealer(p,deps.skillValues).qualified);
@@ -163,7 +164,7 @@
   const map=new Map(healers.map(p=>[p.id,p]));
   // Approximate healer shortlist only: marginal hourly gain of four productive
   // daytime partners. The full paths below use the actual five rates.
-  const partners=input.profiles.filter(p=>!p.healerRole).map(p=>{
+  const partners=daytimePartners.map(p=>{
    const [base,boosted]=p.ratesByTeammateBonus;
    const unit=base.berryEnergyPerHelp+sum(Object.values(base.ingredientCountsPerHelp),v=>v)*8;
    const hourly=unit*3600/(base.helpSeconds*.45);

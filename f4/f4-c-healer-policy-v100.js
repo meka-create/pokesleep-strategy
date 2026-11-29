@@ -37,7 +37,7 @@
   if(primary?.healerRole!=='TEAM_WIDE_HEALER'||
    secondary?.healerRole!=='TEAM_WIDE_HEALER')
    return blocked('EXPLICIT_TWO_HEALERS_REQUIRED');
-  const fillers=roster.filter(p=>p.healerRole!== 'TEAM_WIDE_HEALER');
+  const fillers=roster.filter(p=>!p.sleepOnly&&p.healerRole!== 'TEAM_WIDE_HEALER');
   if(fillers.length<4)return blocked('FOUR_NON_HEALERS_REQUIRED');
   return Object.freeze({status:'POLICY_READY',primaryHealerId:primary.id,
    secondaryHealerId:secondary.id,sleepScore:100,dayTimeAssumption:'HEALER_MAINTAINS_HIGH_ENERGY_PROXY',

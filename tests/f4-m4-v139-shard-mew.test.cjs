@@ -57,6 +57,20 @@ test('planning distinguishes Alolan Vulpix and accepts legal Darkrai unlocks',()
  assert.equal(roster.profiles[1].skillCode,'Extra Helpful S');
  assert.equal(roster.profiles[2].skillCode,'Charge Strength M (Bad Dreams)');
  assert(roster.profiles[2].ratesByTeammateBonus[0].ingredientCountsPerHelp.apple>0);
+ const night=browser.PokeF4CAutoV112.selectNight(roster.profiles,browser.PokeF1SkillValues);
+ assert(night.includes(2)&&night.includes(4),'both legal Darkrai can be assigned at night');
+ const policy=require('../f4/f4-c-healer-policy-v100.js');
+ const healers=['h1','h2'].map(id=>({...roster.profiles[0],id,healerRole:'TEAM_WIDE_HEALER'}));
+ const options={profiles:[...roster.profiles,...healers],primaryHealerId:'h1',secondaryHealerId:'h2',sleepScore:100};
+ assert.equal(policy.validate(options).reason,'FOUR_NON_HEALERS_REQUIRED');
+ options.profiles.push({...roster.profiles[0],id:'p7'});
+ const day=policy.validate(options);
+ assert.equal(day.status,'POLICY_READY');
+ for(const slot of ['morning','noon','evening']){
+  const candidates=policy.candidateTeams(day,slot,day.fillerIds);
+  assert(candidates.teams.length>0);
+  assert(candidates.teams.every(team=>!team.includes('p2')&&!team.includes('p4')));
+ }
 });
 test('night team prices the four allies, including saturation and stacked holders',()=>{
  const roster=Array.from({length:7},(_,i)=>({id:'p'+i,helpingBonus:i>=5,
