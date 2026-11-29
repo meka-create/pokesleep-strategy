@@ -480,7 +480,7 @@ const E1=window.PokeE7E1;
 const q=s=>document.querySelector(s),tabs={goal:q('#btn-goal'),inventory:q('#btn-inventory')}, panels={goal:q('#goal-panel'),inventory:q('#inventory-panel')};
 const inputs=[...panels.inventory.querySelectorAll('[data-key]')],query=new URLSearchParams(location.search),requestedWeek=query.get('eventStart');
 const selectedEventId=query.get('eventId');
-const validEventId=typeof selectedEventId==='string'&&selectedEventId.length>0&&selectedEventId.length<=160;
+const validEventId=PokeE7InventoryScope.validEventId(selectedEventId);
 const week=E1.validWeekStart(requestedWeek)?requestedWeek:null,requestedValid=requestedWeek===null||!!week;
 const mock=query.get('previewNow'),returnToPlan=query.get('return')==='plan';
 const key=w=>'pokesleep-strategy-u2-e2-v1:'+w+':timeline',oldKey=w=>'pokesleep-strategy-u2-v3:'+w+':inventory';
@@ -508,12 +508,16 @@ function read(){
 }
 function readOld(){
  const old=localStorage.getItem(oldKey(week));
- if(old!==null)return E1.previewLegacyU2V3(JSON.parse(old),week).timeline;
+ if(old!==null){
+  const row=JSON.parse(old);
+  if(!validEventId||row?.eventId===selectedEventId)return E1.previewLegacyU2V3(row,week).timeline;
+ }
  const records=[];
  for(const source of ['current','sunday']){
   const val=localStorage.getItem('pokesleep-strategy-u2-v2:'+week+':'+source);
   if(val!==null){
    const x=JSON.parse(val);
+   if(validEventId&&x?.eventId!==selectedEventId)continue;
    if(x?.version!==2||x.weekStart!==week||x.source!==source)throw Error('Inconsistent legacy stock');
    records.push(x);
   }
@@ -563,10 +567,10 @@ function showLink(){
 function message(s){const p=q('#preview-result');p.textContent=s;p.hidden=!s;}
 function restore(){
  blocked=false;timeline=null;packet=null;clearLink();q('#error').hidden=true;
- if(!requestedValid||!week){
+ if(!requestedValid||!week||(selectedEventId!==null&&!validEventId)){
   blocked=true;q('#save-inventory').disabled=true;
   for(const i of inputs){i.value='0';i.removeAttribute('aria-invalid');}
-  read();message(requestedValid?'イベント週が未選択です。':'イベント週の指定が不正です。');return;
+  read();message(!requestedValid?'イベント週の指定が不正です。':!week?'イベント週が未選択です。':'イベントの指定が不正です。');return;
  }
  try{
   timeline=load();packet=v29Packet(timeline);

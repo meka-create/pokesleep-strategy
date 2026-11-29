@@ -66,7 +66,7 @@ function make(){
    teamIds:team.map(k=>identity.ids[k]),
    teamIndices:team,recipeId:w.slot==='sleep'?null:'recipe_1'};
  });
- const full={kind:'REAL_BOX_PLAN_V112',revision:'root-rev',weekStart:W,
+ const full={kind:'REAL_BOX_PLAN_V112',revision:'root-rev',previousWeekCarryUnknown:true,weekStart:W,
   eventId:ID,slots};
  const rootRaw=JSON.stringify(full);
  storage.setItem(store.key('plan',W,ID),rootRaw);
@@ -155,6 +155,35 @@ test('F5: stale review, tampered past or current slot, changed root, and stale s
  f.storage.setItem(store.key('plan',W,ID),JSON.stringify({
   ...JSON.parse(f.storage.getItem(store.key('plan',W,ID))),revision:'other-rev'}));
  assert.equal(mid.read(f.storage,f.ctx,identity,COMMIT,recipes,f.ctx.clock,store).status,'BLOCKED');
+});
+test('F5: an inventory saved exactly at lunch preserves the started slot and can be adopted',()=>{
+ const f=make(),at='2026-11-18T12:00:00+09:00';
+ f.ctx={...f.ctx,inventorySavedAt:at,clock:clock.build(W,'2026-11-18T12:02:00+09:00')};
+ const p=build(f);
+ assert.equal(p.status,'PROVISIONAL',p.reason);
+ const slot=p.slots[p.anchorIndex];
+ assert.equal(slot.slot,'noon');
+ assert.equal(slot.windowPhase,'ACTIVE_REMAINDER');
+ assert.deepEqual([...slot.team],f.previous.slots[p.anchorIndex].teamIndices.map(i=>'p'+i));
+ const taken=mid.adopt(f.storage,f.ctx,p,identity,COMMIT,recipes,f.ctx.clock,store);
+ assert.equal(taken.status,'ADOPTED',taken.reason);
+ assert.equal(taken.plan.previousWeekCarryUnknown,true);
+ const old=JSON.parse(taken.revision);
+ old.slots[p.anchorIndex].windowPhase='FUTURE_FORECAST';
+ f.storage.setItem(mid.key(f.ctx),JSON.stringify(old));
+ assert.equal(mid.read(f.storage,f.ctx,identity,COMMIT,recipes,f.ctx.clock,store).status,'ADOPTED');
+});
+test('F5: a review left open across the noon switch or freshness limit cannot rewrite history',()=>{
+ const f=make();
+ f.ctx={...f.ctx,inventorySavedAt:'2026-11-18T11:55:00+09:00',
+  clock:clock.build(W,'2026-11-18T11:56:00+09:00')};
+ const p=build(f);
+ assert.equal(p.status,'PROVISIONAL',p.reason);
+ for(const [stamp,reason] of [['12:00','F5_INVENTORY_WINDOW_CHANGED'],['12:26','FRESH_MIDWEEK_INVENTORY_REQUIRED']]){
+  const ctx={...f.ctx,clock:clock.build(W,'2026-11-18T'+stamp+':00+09:00')};
+  assert.equal(mid.adopt(f.storage,ctx,p,identity,COMMIT,recipes,ctx.clock,store).reason,reason);
+  assert.equal(f.storage.getItem(mid.key(ctx)),null);
+ }
 });
 test('F5: preview load, SW cache and event deletion include the exact-owner partial record',()=>{
  const read=p=>fs.readFileSync(path.resolve(__dirname,'..',p),'utf8');

@@ -230,13 +230,16 @@ function build(){
   if(!file)return;
   try{
    if(file.size>MAX_BYTES+MAX_RECORDS*70)throw Error('ファイルが大きすぎます。');
-   const parsed=parseBackup(await file.text());
+   const text=await file.text();
+   if(file!==event.target.files?.[0])return;
+   const parsed=parseBackup(text);
    pending=parsed;
    $('e7-settings-import-summary').textContent=
     parsed.records.length+'件の保存データ ／ 書き出し日時：'+
     new Date(parsed.exportedAt).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'});
    $('e7-settings-restore').disabled=false;
   }catch(e){
+   if(file!==event.target.files?.[0])return;
    setStatus('e7-backup-status','読み込みできません：'+(e.message||'形式を確認してください。'),true);
   }
  });
@@ -265,7 +268,11 @@ function build(){
   };
   try{
    if(!same(readStore(),before))throw Error('現在のデータが変更されました。');
-   put(pending.records);
+  }catch(e){
+   setStatus('e7-backup-status','復元を中止しました：'+(e.message||'保存領域を確認してください。'),true);return;
+  }
+  try{
+   put(selectedBackup.records);
   }catch(e){
    try{put(before);setStatus('e7-backup-status','復元に失敗したため、元のデータに戻しました。',true);}
    catch{setStatus('e7-backup-status','復元と元データの回復に失敗しました。保存領域を確認してください。',true);}

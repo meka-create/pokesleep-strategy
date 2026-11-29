@@ -211,6 +211,20 @@ try:
         assert page.locator('#e4-changed').is_visible()
         page.locator('#e3-next').click()
         page.locator('#review-dialog').wait_for(state='visible',timeout=90000)
+        # A review contains temporary Box indices. Reordering the Box while
+        # it is open must never translate them with a new identity mapping.
+        original_box=page.evaluate("()=>localStorage.getItem('pokesleep-strategy-e7-box-v1')")
+        plan_key='pokesleep-strategy-f4c-v112:plan:2026-11-16:manual%3A2026-11-16'
+        before_plan=page.evaluate('key=>localStorage.getItem(key)',plan_key)
+        page.evaluate('''() => {
+         const key='pokesleep-strategy-e7-box-v1',box=JSON.parse(localStorage.getItem(key));
+         box.items.reverse();localStorage.setItem(key,JSON.stringify(box));
+        }''')
+        page.locator('#review-adopt').click()
+        page.wait_for_function("()=>document.getElementById('e3-warning').textContent.includes('再提案')")
+        assert page.locator('#review-dialog').is_visible()
+        assert page.evaluate('key=>localStorage.getItem(key)',plan_key)==before_plan
+        page.evaluate("raw=>localStorage.setItem('pokesleep-strategy-e7-box-v1',raw)",original_box)
         page.locator('#review-cancel').click()
         assert not errors,'Browser errors: '+repr(errors[-8:])
         # The Box is the accepted reference: it must retain its original geometry.

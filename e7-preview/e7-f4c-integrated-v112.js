@@ -16,7 +16,7 @@ const deps={scope:root.PokeE7InventoryScope,e1:root.PokeE7E1,
  diversity:root.PokeF4CStrategyDiversityV125,
  master:root.PokeMaster,recipes:root.PokeRecipes,crypto:root.crypto};
 let data=null,bound=null,modelPromise=null,plan=null,sleep=null,draft=null;
-let draftPlanRaw=null;
+let draftPlanRaw=null,draftFingerprint='',editFingerprint='';
 let targetDay=0,reviewDay=0,sleepDay=0,editPicks=[],pending=false;
 let readToken=0,owner='',lastKey='',error='',sleepBusy=false,detailVersion=0;
 let eligibleIndices=new Set();
@@ -320,7 +320,11 @@ function drawReview(){
   '在庫確定後の残り時間を再計算。過去の枠は採用時の予測です。未確認のイベント効果は未反映。';
  else if(note)note.textContent=draft.officialEffectsExcluded?
   '一部のイベント補正・新食材・新料理は未反映です。':
-  '回復・収集は期待値です。';
+  'げんきは高い状態を仮定し、きのみ・食材・スキルは期待値で試算します。';
+ if(note&&draft.slots.some(slot=>slot.slot==='sleep'&&
+  slot.team.some(id=>itemAt(Number(id.slice(1)))?.pokemon==='ダークライ'))){
+  note.textContent+=' ダークライのスキルによる味方のげんき低下は試算に含みません。';
+ }
  const alignment=mealAlignment(draft,data);
   const alignedNote=mealAlignmentMessage(alignment);
   if(note&&alignedNote)note.textContent+=' '+alignedNote+'。';
@@ -388,7 +392,8 @@ function renderEffective(){
 function dataFingerprint(c){
  return JSON.stringify([c?.status,c?.eventId,c?.weekStart,c?.prepPreferenceRevision,c?.conditionRevision,
   c?.inventoryRevision,c?.autoSleep,c?.fields,c?.player,c?.savedBerrySetup,c?.previousCarryRevision,
-  c?.privateBoxRows,
+  c?.privateBoxRows,localStorage.getItem(store.LEDGER),
+  c?.autoSleep?null:localStorage.getItem(store.SLEEP_GLOBAL),
   localStorage.getItem(c?.eventId?store.key('plan',c.weekStart,c.eventId):'invalid'),
   localStorage.getItem(c?.eventId?store.key('sleep',c.weekStart,c.eventId):'invalid'),
   localStorage.getItem(c?.eventId?mid.key(c):'invalid')]);
@@ -464,7 +469,7 @@ async function synchronize(force=false){
     team&&team.some(i=>!nextEligible.has(i)))?
     '手動の睡眠編成に計算対象外の個体がいます。作戦を提案するには、その個体を入れ替えるか睡眠編成を自動にしてください。':
    eligibility.status!=='READY'?'睡眠編成用の合法個体判定ができません：'+eligibility.reason:'';
-  lastKey=key;renderEffective();
+  lastKey=dataFingerprint(c);renderEffective();
  }catch(_){
   if(id!==readToken)return;
   data=c;bound=null;plan=null;eligibleIndices=new Set();error='計算原典またはボックス照合を確認できません。';
@@ -517,7 +522,7 @@ async function propose(){
   }
   // Capture the saved plan when the review actually begins.
   draftPlanRaw=localStorage.getItem(store.key('plan',c.weekStart,c.eventId));
-  draft=result;reviewDay=0;drawReview();q('review-dialog').showModal();
+  draftFingerprint=original;draft=result;reviewDay=0;drawReview();q('review-dialog').showModal();
  }catch(_){error='実個体の計算に失敗しました。ボックス・在庫・設定を確認してください。';}
  finally{pending=false;renderEffective();}
 }
@@ -543,7 +548,7 @@ async function proposeDuring(){
     '。現在庫を更新し、採用済み作戦とボックスを確認してください。';
    return;
   }
-  draft=result;draftPlanRaw=null;reviewDay=0;
+  draftFingerprint=fingerprint;draft=result;draftPlanRaw=null;reviewDay=0;
   drawReview();q('review-dialog').showModal();
  }catch(_){error='残期間の再計算に失敗しました。現在庫・実個体・保存状態を確認してください。';}
  finally{pending=false;renderEffective();}
@@ -553,7 +558,7 @@ async function adopt(){
  pending=true;q('review-adopt').disabled=true;
  try{
   const partial=draft.stage==='F5_REMAINING_V119';
-  const c=await preflight(partial);
+  let c=await preflight(partial);
   if(!c)return;
    if(mealAlignment(draft,c).status!=='ALIGNMENT_READY'){
     error='料理と準備目標の条件が変更されました。作戦を再提案してください。';return;
@@ -563,9 +568,13 @@ async function adopt(){
    c.inventoryRevision!==draft.inventoryRevision)
    {error='提案後に条件・在庫が更新されました。再提案してください。';return;}
   const mods=await models();
-  const refs=await store.identities(localStorage,c.privateBoxRows,{
-   identity:deps.identity,crypto:deps.crypto});
-  if(refs.status!=='IDENTITIES_READY'){error=refs.reason;return;}
+  const refs=bound;
+  const latest=ctx();
+  if(!draft||latest.status!=='CONTEXT_READY'||latest.clock.phase!==(partial?'DURING':'BEFORE')||
+   draftFingerprint!==dataFingerprint(latest)){
+   error='提案後に保存内容が変わりました。作戦を再提案してください。';return;
+  }
+  c=latest;
   const adopted=partial?mid.adopt(localStorage,c,draft,refs,
    mods.snapshot.upstream.commit,deps.recipes,c.clock,store):
    store.adopt(localStorage,c,draft,refs,
@@ -630,17 +639,22 @@ function drawEditor(){
 
 }
 function beginEdit(){
+ editFingerprint=lastKey;
  editPicks=sleep?.[sleepDay]?[...sleep[sleepDay]]:[];
  q('edit-title').textContent=DAYS[sleepDay]+'曜日 · 睡眠編成';
  drawEditor();q('edit-dialog').showModal();
 }
-function saveNight(teams){
+function saveNight(teams,fingerprint){
  const c=ctx();
  if(c.clock?.phase!=='BEFORE'){
   error='開始済み週の睡眠編成変更はF5で対応します。';renderEffective();return false;
  }
  if(c.status!=='CONTEXT_READY'||c.eventId!==data?.eventId||
   !bound)return false;
+ if(c.autoSleep||fingerprint!==dataFingerprint(c)){
+  error='編集中に保存内容が変わりました。睡眠編成を開き直してください。';
+  flash(error,true);return false;
+ }
  const saved=store.saveSleep(localStorage,c,bound,teams);
  if(saved.status!=='SLEEP_SAVED'){
   error='睡眠編成を保存できませんでした：'+saved.reason;renderEffective();return false;
@@ -653,19 +667,20 @@ function saveEdit(){
  if(editPicks.length!==5||new Set(editPicks).size!==5)return;
  const teams=sleep.map(x=>x?[...x]:null);
  teams[sleepDay]=[...editPicks];
- if(saveNight(teams)){
+ if(saveNight(teams,editFingerprint)){
   q('edit-dialog').close();drawSleep();
   root.PokeUI?.toast('睡眠編成を保存しました');
  }
 }
 async function copyNights(){
+ const fingerprint=lastKey;
  const current=sleep?.[sleepDay];if(!current)return;
  const shouldCopy=sleep.some(x=>JSON.stringify(x)!==JSON.stringify(current));
  if(shouldCopy&&!(await root.PokeUI.confirm(
   'この5匹を未開始の7晩すべてに設定しますか？',{
    title:'睡眠編成を一括設定',okText:'設定する'})))return;
  const teams=Array.from({length:7},()=>[...current]);
- if(saveNight(teams)){drawSleep();root.PokeUI?.toast('7晩に設定しました');}
+ if(saveNight(teams,fingerprint)){drawSleep();root.PokeUI?.toast('7晩に設定しました');}
 }
 const hijack=(id,fn,condition=()=>true)=>q(id)?.addEventListener('click',e=>{
  if(!condition())return;
