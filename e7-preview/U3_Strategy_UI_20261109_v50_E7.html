@@ -24,7 +24,7 @@ dialog.modal:not(.pokemon-detail-modal){inset:auto auto 0 50%;margin:0;transform
 .modal::backdrop{background:#020810b8}.modal-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px}.modal h2{font-size:18px}.select-count{color:var(--gold);font-variant-numeric:tabular-nums;font-size:12px;font-weight:750}.pick-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:12px 0 18px} .pick{display:flex;gap:5px;align-items:center;background:#223950;border:1px solid #4a6178;color:var(--text);border-radius:11px;min-height:56px;padding:5px;font-size:11px;min-width:0}.pick[data-selected=true]{border-color:#e5be7f;background:#4a443c}.pick-status{position:relative;width:42px;height:42px;flex:0 0 42px;display:flex;align-items:center;justify-content:center;border:1px solid #536a7e;border-radius:9px;background:#1b2b40;color:#e6eef6;overflow:hidden;padding:0;font-size:10px;font-weight:800}.pick-select{display:flex;align-items:center;justify-content:space-between;gap:3px;flex:1;min-width:0;align-self:stretch;padding:0 2px;background:transparent;border:0;color:var(--text);font-size:11px;text-align:left}.pick-select .pick-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pick-select .selected-check{color:var(--gold);font-size:14px}.pick-select:disabled{opacity:.45}.pick-status:focus-visible,.pick-select:focus-visible{outline:2px solid var(--gold);outline-offset:1px}.modal-footer{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px}.modal-error{font-size:11px;color:var(--danger);min-height:16px;margin:6px 0 0}
 
 /* 自作プルダウン。リスト本体はスクロールできるがスクロールバーは見せない */
-.custom-select{position:relative;min-width:0;width:100%}.custom-trigger{display:flex;align-items:center;justify-content:space-between;gap:9px;background:#112237;color:var(--text);border:1px solid #64778a;border-radius:9px;width:100%;min-height:44px;padding:9px 11px;text-align:left}.custom-trigger[aria-expanded=true]{border-color:#e8c27e;background:#243d51}.custom-trigger::after{content:"";width:8px;height:8px;flex:0 0 8px;border-right:2px solid #d9e1e8;border-bottom:2px solid #d9e1e8;transform:rotate(45deg) translateY(-2px)}.custom-menu{position:absolute;z-index:200;left:0;right:0;top:calc(100% + 4px);max-height:242px;overflow:auto;overscroll-behavior:contain;scrollbar-width:none;background:#1a3045;border:1px solid #70849b;border-radius:11px;box-shadow:0 12px 32px #0009;padding:5px}.custom-menu::-webkit-scrollbar{display:none}.custom-menu.up{top:auto;bottom:calc(100% + 4px)}.custom-opt{display:block;width:100%;min-height:41px;padding:9px 12px;color:var(--text);background:transparent;border:0;border-radius:7px;text-align:left;font-size:13px}.custom-opt[aria-selected=true]{background:#574b38;color:#ffdda1;font-weight:750}.custom-opt.active{background:#394f64}.custom-opt.active[aria-selected=true]{background:#685738}
+
 /* E7 v83: all Pokémon status-modal styles are in e7-pokemon-detail-shared-v81.css. */
 @media(max-width:385px){.shell{padding:0 9px 26px}.card{padding:11px 9px}.daynav{gap:4px}.daybtn{min-height:50px}.mini-roster{gap:3px}.avatar{width:42px;height:42px}.pick-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.mon-name{font-size:8.6px}.slot{padding:9px}}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
@@ -289,7 +289,7 @@ main[data-has-proposed="true"] #event-details.card {--event-inset:10px}
 #pick-grid .pick-select .pick-name{overflow-wrap:anywhere}
 @media(max-width:370px){.sleep-settings .sleep-controls{gap:4px}}
 </style>
-</head>
+<link rel="stylesheet" href="e7-select.css"><script src="e7-select.js"></script></head>
 <body><details id="e6-dev">
 <summary>開発用・日時切替</summary>
 <div class="e6-body">
@@ -488,60 +488,9 @@ function showPokemon(id){
 }
 $('#pokemon-close').addEventListener('click',()=>$('#pokemon-dialog').close());
 // Custom dropdowns, no native select UI; keyboard and outside-dismiss support.
-const customMenus=new Map();let openSelect=null;
-function refreshSelect(id){const item=customMenus.get(id);if(!item)return;
- const {native,button,menu}=item;menu.textContent='';const index=Math.max(0,native.selectedIndex);
- button.textContent=native.options[index]?.textContent||'選択';item.active=index;
- if(native.id.startsWith('e6-berry-'))button.dataset.berryType=native.value;
- [...native.options].forEach((opt,i)=>{
-  const entry=document.createElement('button');entry.type='button';entry.className='custom-opt';entry.role='option';
-  entry.id=id+'-option-'+i;entry.textContent=opt.textContent;entry.dataset.index=String(i);
-  if(native.id.startsWith('e6-berry-'))entry.dataset.berryType=opt.value;
-  entry.setAttribute('aria-selected',String(i===index));entry.tabIndex=-1;
-  entry.addEventListener('pointermove',()=>{item.active=i;highlightOptions(item);});
-  entry.addEventListener('click',()=>chooseOption(item,i));menu.append(entry);
- });highlightOptions(item);
-}
-function highlightOptions(item){[...item.menu.children].forEach((el,i)=>el.classList.toggle('active',i===item.active));
- const target=item.menu.children[item.active];if(target){item.button.setAttribute('aria-activedescendant',target.id);
-  if(!item.menu.hidden)target.scrollIntoView({block:'nearest'});}}
-function closeSelect(item,focus=false){if(!item)return;item.menu.hidden=true;item.button.setAttribute('aria-expanded','false');
- item.button.removeAttribute('aria-activedescendant');if(openSelect===item)openSelect=null;if(focus)item.button.focus();}
-function openDropdown(item){if(openSelect&&openSelect!==item)closeSelect(openSelect);
- refreshSelect(item.native.id);const b=item.button.getBoundingClientRect();
- const remaining=window.innerHeight-b.bottom,itemTop=b.top;
- item.menu.classList.toggle('up',remaining<220&&itemTop>remaining);
- item.menu.hidden=false;item.button.setAttribute('aria-expanded','true');openSelect=item;
- highlightOptions(item);
-}
-function chooseOption(item,i){const opt=item.native.options[i];if(!opt)return;
- item.native.value=opt.value;item.native.dispatchEvent(new Event('change',{bubbles:true}));
- closeSelect(item,true);refreshSelect(item.native.id);
-}
-function buildSelect(id,label){const native=$('#'+id);native.hidden=true;native.tabIndex=-1;
- const wrapper=document.createElement('div');wrapper.className='custom-select';
- const button=document.createElement('button');button.type='button';button.className='custom-trigger';button.role='combobox';
- button.setAttribute('aria-haspopup','listbox');button.setAttribute('aria-expanded','false');button.setAttribute('aria-label',label);
- const menu=document.createElement('div');menu.className='custom-menu';menu.role='listbox';menu.hidden=true;menu.id=id+'-listbox';button.setAttribute('aria-controls',menu.id);
- const item={native,button,menu,active:0};customMenus.set(id,item);native.after(wrapper);wrapper.append(button,menu);refreshSelect(id);
- button.addEventListener('click',()=>{if(openSelect===item)closeSelect(item);else openDropdown(item);});
- button.addEventListener('keydown',ev=>{
-  if(ev.key==='Escape'&&openSelect===item){ev.preventDefault();closeSelect(item,true);return;}
-  if(ev.key==='Tab'&&openSelect===item){closeSelect(item);return;}
-  if(['ArrowDown','ArrowUp','Home','End','Enter',' '].includes(ev.key)){
-   ev.preventDefault();if(openSelect!==item){openDropdown(item);if(ev.key==='Enter'||ev.key===' ')return;}
-   const count=item.native.options.length;if(!count)return;
-   if(ev.key==='Home')item.active=0;else if(ev.key==='End')item.active=count-1;
-   else if(ev.key==='ArrowDown')item.active=(item.active+1)%count;
-   else if(ev.key==='ArrowUp')item.active=(item.active+count-1)%count;
-   else{chooseOption(item,item.active);return;}
-   highlightOptions(item);
-  }
- });
- native.addEventListener('change',()=>refreshSelect(id));
-}
+const {buildSelect,refreshSelect,closeSelect,customMenus}=PokeSelect;
 [['event-source-select','イベント'],['event-food','イベント週の料理'],['event-field','フィールド'],['e6-berry-main','好みのきのみ 1'],['e6-berry-sub1','好みのきのみ 2'],['e6-berry-sub2','好みのきのみ 3'],['e6-ex-effect','EXの週替わり効果']].forEach(([id,label])=>buildSelect(id,label));
-document.addEventListener('pointerdown',event=>{if(openSelect&&!openSelect.button.parentNode.contains(event.target))closeSelect(openSelect);});
+
 
 const DAY=['月','火','水','木','金','土','日'];
 const switchOn=id=>$('#'+id).getAttribute('aria-checked')==='true';

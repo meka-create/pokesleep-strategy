@@ -116,16 +116,16 @@
   '#f3-v120-controls{display:grid;gap:4px;margin-top:9px}'+
   '.prep-v121-row{display:grid;grid-template-columns:54px minmax(0,1fr) 98px;gap:6px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line)}'+
   '.prep-v121-row:last-child{border-bottom:0}'+
-  '.prep-v121-row label{display:block;min-width:0}'+
-  '.prep-v121-row label span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}'+
-  '.prep-v121-row select{width:100%;min-width:0;min-height:40px;padding:5px 5px;background:#17283c;color:var(--ink);border:1px solid #61768c;border-radius:9px;font:inherit;font-size:12px}'+
+  '.prep-v121-row .custom-select{--text:var(--ink)}'+
+  '.prep-v121-row .custom-trigger{min-height:40px;padding:5px 7px;font:inherit;font-size:12px;overflow-wrap:anywhere}'+
+  '.prep-v121-row .custom-opt{padding:7px;font-size:12px}'+
   '#f3-v120-warning{font-size:11px;color:#e3c48b;margin:2px 0;line-height:1.45}'+
   '#f3-v120-warning:empty{display:none}'+
   '#prep-v121-actions{display:flex;gap:7px;margin-top:9px}'+
   '#prep-v121-actions .btn{flex:1;min-width:0;width:auto;margin:0}'+
   '#prep-v121-cancel[hidden]{display:none!important}'+
   '#e6-prep-category-card.prep-v121-editing #prep-v121-summary .prep-v121-summary-row{display:none}'+
-  '@media(max-width:350px){.prep-v121-row{grid-template-columns:44px minmax(0,1fr) 85px;gap:4px}.prep-v121-row select{font-size:11px;padding:4px}.prep-v121-summary-row{grid-template-columns:44px minmax(0,1fr) auto}}';
+  '@media(max-width:350px){.prep-v121-row{grid-template-columns:44px minmax(0,1fr) 85px;gap:4px}.prep-v121-row .custom-trigger{font-size:11px;padding:4px}.prep-v121-summary-row{grid-template-columns:44px minmax(0,1fr) auto}}';
  document.head.append(style);
  const label={curry:'カレー',salad:'サラダ',dessert:'デザート'};
  let saved=null;
@@ -231,9 +231,6 @@
    const top=recipeOptions(type,p.input);
    const row=document.createElement('div');row.className='prep-v121-row';
    line(row,'prep-v121-summary-type',label[type]);
-   const recipeLabel=document.createElement('label');
-   const recipeHelp=document.createElement('span');recipeHelp.textContent='レシピ';
-   recipeLabel.append(recipeHelp);
    const recipeSelect=document.createElement('select');
    recipeSelect.setAttribute('aria-label',label[type]+'のレシピ');
    for(const r of top){
@@ -252,10 +249,7 @@
     }
     draw();
    });
-   recipeLabel.append(recipeSelect);
-   const mealLabel=document.createElement('label');
-   const mealHelp=document.createElement('span');mealHelp.textContent='目標食数';
-   mealLabel.append(mealHelp);
+   recipeSelect.id='prep-recipe-'+type;
    const mealSelect=document.createElement('select');
    mealSelect.setAttribute('aria-label',label[type]+'の目標食数');
    const allowed=calc.mealOptions(p.input,type);
@@ -277,8 +271,9 @@
     meals[type]=mealSelect.value==='auto'?'auto':Number(mealSelect.value);
     needsReview=false;warning='';draw();
    });
-   mealLabel.append(mealSelect);
-   row.append(recipeLabel,mealLabel);section.append(row);
+   mealSelect.id='prep-meal-'+type;
+   row.append(recipeSelect,mealSelect);section.append(row);
+   for(const select of [recipeSelect,mealSelect])PokeSelect.buildSelect(select.id,select.getAttribute('aria-label'));
   }
   notice.textContent=warning;
   broadcast();

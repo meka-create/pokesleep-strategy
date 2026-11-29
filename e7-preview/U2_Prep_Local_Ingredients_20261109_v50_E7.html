@@ -363,7 +363,12 @@ body{padding-bottom:calc(86px + env(safe-area-inset-bottom,0px))!important}
 <script src="../f4/f4-m1-lite-energy-v128.js"></script>
 <script src="../f3/f3-m3-event-v131.js"></script>
 <script src="../f3/f3-adopted-opening-v124.js"></script>
-</head><body><details id="e6-dev">
+<link rel="stylesheet" href="e7-select.css"><script src="e7-select.js"></script><style>
+#stock-paste {margin:6px 0;font-size:13px}
+#stock-paste summary {cursor:pointer;color:var(--ink);padding:6px 0}
+#stock-paste textarea {box-sizing:border-box;width:100%;padding:8px;background:#17283c;color:var(--ink);border:1px solid #61768c;border-radius:9px;font:inherit}
+#stock-paste p {margin:4px 0}
+</style></head><body><details id="e6-dev">
 <summary>開発用・日時切替</summary>
 <div class="e6-body">
 <div class="e6-note">現在のタブのまま検証日時を変更します。保存済みの作戦・在庫は維持します。</div>
@@ -436,7 +441,11 @@ body{padding-bottom:calc(86px + env(safe-area-inset-bottom,0px))!important}
 <label class="food not-needed" data-item="pumpkin"><span class="food-media"><img class="pic" src="assets/ingredients/ingredient-18.png" alt="" draggable="false" loading="lazy" decoding="async"></span><span class="name">ずっしりカボチャ</span><span class="input-wrap"><input name="stock_pumpkin" data-key="pumpkin" type="text" inputmode="numeric" min="0" max="10000" step="1" placeholder="—" aria-label="ずっしりカボチャの数"></span></label>
 <label class="food not-needed" data-item="avocado"><span class="food-media"><img class="pic" src="assets/ingredients/ingredient-19.png" alt="" draggable="false" loading="lazy" decoding="async"></span><span class="name">つやつやアボカド</span><span class="input-wrap"><input name="stock_avocado" data-key="avocado" type="text" inputmode="numeric" min="0" max="10000" step="1" placeholder="—" aria-label="つやつやアボカドの数"></span></label>
 <label class="food not-needed" data-item="nuts"><span class="food-media"><img class="pic" src="assets/ingredients/ingredient-20.png" alt="" draggable="false" loading="lazy" decoding="async"></span><span class="name">ひとくちナッツ</span><span class="input-wrap"><input name="stock_nuts" data-key="nuts" type="text" inputmode="numeric" min="0" max="10000" step="1" placeholder="—" aria-label="ひとくちナッツの数"></span></label>
-</div><div class="row total"><span>現在庫の合計</span><strong id="sum">0個</strong></div><p id="error" class="msg" role="alert" hidden></p><div class="inventory-actions"><button type="button" class="btn" id="save-inventory">食材在庫を保存</button></div><p id="preview-result" class="preview-result" role="status" hidden></p></div></section>
+</div><div class="row total"><span>現在庫の合計</span><strong id="sum">0個</strong></div><details id="stock-paste"><summary>OCRテキストから一括入力</summary>
+<p id="paste-hint">バッグ全体の食材名と個数を貼り付けてください。含まれない食材は0個になります。</p>
+<textarea id="stock-text" rows="4" aria-label="Google レンズの読み取り結果" aria-describedby="paste-hint"></textarea>
+<button type="button" id="apply-stock-text" class="btn">在庫欄に反映</button>
+<p id="paste-error" role="alert"></p></details><p id="error" class="msg" role="alert" hidden></p><div class="inventory-actions"><button type="button" class="btn" id="save-inventory">食材在庫を保存</button></div><p id="preview-result" class="preview-result" role="status" hidden></p></div></section>
 
 </main></div><nav id="e6-footer" aria-label="メインナビゲーション">
 <a id="e6-footer-plan" href="U3_Strategy_UI_20261109_v50_E7.html"><svg class="e6-ico" viewBox="60 60 392 392" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="23" stroke-linejoin="round" stroke-linecap="round"><rect x="103" y="125" width="306" height="272" rx="34"/><path d="M170 92v62m172-62v62M107 200h301"/></g><g fill="currentColor" stroke="none"><circle cx="178" cy="270" r="19"/><circle cx="257" cy="270" r="19"/><circle cx="335" cy="270" r="19"/><circle cx="178" cy="337" r="19"/><circle cx="257" cy="337" r="19"/></g></svg><span>作戦</span></a>
@@ -624,6 +633,47 @@ for(const i of inputs){
  i.addEventListener('blur',()=>{if(i.value.trim()==='')i.value='0';read();});
  i.addEventListener('input',()=>{q('#error').hidden=true;i.removeAttribute('aria-invalid');read();clearLink();});
 }
+// Lens may return several counts before the corresponding names.
+function parseStockText(text){
+ const names=inputs.map(foodName);
+ const values=new Map();
+ let pending=[];
+ let total=0;
+ let readingNames=false;
+ const patterns=names.map(name=>[name,new RegExp('^'+Array.from(name).join('\\s*'),'u')]);
+ let rest=text.normalize('NFKC').trim();
+ while(rest.length){
+  const count=/^[x×✕]\s*(\d+)(?![\d.,])/iu.exec(rest);
+  if(count){
+   if(readingNames&&pending.length)throw Error('個数と食材名の数が一致しません。');
+   readingNames=false;
+   const value=Number(count[1]);total+=value;
+   if(value>10000||total>10000)throw Error('食材の合計数が10000個を超えています。');
+   pending.push(value);
+   rest=rest.slice(count[0].length).trimStart();
+   continue;
+  }
+  const match=patterns.find(([,pattern])=>pattern.test(rest));
+  if(!match)throw Error('読み取れない文字があります。「'+rest.slice(0,16)+'」を確認してください。');
+  const [name,pattern]=match;
+  if(!pending.length||values.has(name))throw Error(name+'の個数または重複を確認してください。');
+  values.set(name,pending.shift());readingNames=true;
+  rest=rest.replace(pattern,'').trimStart();
+ }
+ if(!values.size||pending.length)throw Error('食材名と個数をすべて貼り付けてください。');
+ return values;
+}
+q('#apply-stock-text').addEventListener('click',()=>{
+ const error=q('#paste-error');error.textContent='';
+ try{
+  const values=parseStockText(q('#stock-text').value);
+  for(const i of inputs)i.value=String(values.get(foodName(i))??0);
+  inputs[0].dispatchEvent(new Event('input',{bubbles:true}));
+  q('#stock-text').value='';q('#stock-paste').open=false;
+  q('#stock-paste summary').focus();
+  toast(values.size+'種類を入力しました。在庫を確認して保存してください。');
+ }catch(e){error.textContent=e.message;}
+});
 q('#save-inventory').addEventListener('click',save);
 window.addEventListener('pageshow',e=>{if(e.persisted)restore();});
 window.addEventListener('storage',e=>{if(week&&(
