@@ -120,6 +120,8 @@
      skill==='Energy for Everyone S (Berry Juice)'?'TEAM_WIDE_HEALER':null;
     results.push({id:'p'+idx,source:'F1_B_PINNED_66_SPECIES',
      pokemonType:target.type,
+     // The daytime model assumes sustained high energy and cannot price Nightmare.
+     sleepOnly:target.upstreamName==='Darkrai',
      helpingBonus:hasHelpingBonus,ratesByTeammateBonus,healerRole,
      // Fixed F1 source classification, not CSV-controlled arbitrary effects.
      skillCode:skill,skillSpecialty:target.specialty,
