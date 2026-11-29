@@ -115,7 +115,18 @@ try:
             assert row.locator('select').nth(0).locator('option').count()<=5
             assert row.locator('select').nth(1).locator('option').count()<=22
         assert '未保存プレビュー' in page.locator('#prep-v121-summary').inner_text()
-        assert '自動（' in page.locator('#f3-v120-controls .prep-v121-row select').nth(1).inner_text()
+        row=page.locator('#f3-v120-controls .prep-v121-row').first
+        recipe,meals=row.get_by_role('combobox').all()
+        assert '自動（' in meals.inner_text()
+        recipe.click()
+        option=row.get_by_role('option').nth(1)
+        choice=option.inner_text()
+        option.click()
+        assert recipe.inner_text()==choice
+        meals.press('Enter')
+        meals.press('ArrowDown')
+        meals.press('Enter')
+        assert meals.inner_text()=='1食'
         after_anchor=page.locator('#goal-panel .goal-grid .food').first.evaluate(
             '(e)=>e.getBoundingClientRect().top+window.scrollY')
         assert abs(food_anchor-after_anchor)<1,(food_anchor,after_anchor)
@@ -281,6 +292,23 @@ try:
         page.locator('#f3-prep-status[data-state="ready"]').wait_for(state='attached',timeout=15000)
         assert page.locator('#goal-panel .row.total strong').inner_text()=='322個'
         assert page.evaluate('key=>localStorage.getItem(key)',prep_key)==before_prep
+        page.locator('#btn-inventory').click()
+        stock=page.locator('#inventory-panel [data-key]')
+        stock.nth(1).fill('75')
+        page.locator('#stock-paste summary').click()
+        paste=page.locator('#stock-text')
+        apply=page.locator('#apply-stock-text')
+        paste.fill('×４ x12 ふといながねぎ とくせんエッグ x9 ひとくちナッツ')
+        apply.click()
+        actual=stock.evaluate_all('(items)=>items.map(i=>Number(i.value))')
+        assert actual==[4,0,12]+[0]*16+[9],actual
+        assert page.locator('#sum').inner_text()=='25個'
+        page.locator('#stock-paste summary').click()
+        for invalid in ['x7 x3 ひとくちナッツ', 'x1 不明な食材', 'x2 あまいミツ x3 あまいミツ']:
+            paste.fill(invalid)
+            apply.click()
+            assert page.locator('#paste-error').inner_text()
+            assert actual==stock.evaluate_all('(items)=>items.map(i=>Number(i.value))')
         assert not failures,failures
         ctx.close()
         browser.close()
