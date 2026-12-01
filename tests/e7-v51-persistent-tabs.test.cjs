@@ -30,7 +30,7 @@ test('E7 v51 architecture: one persistent frame per tab, one common footer',()=>
  assert.match(html,/function activate\(tab/);
  assert.match(html,/function stampFor\(tab\)/);
  assert.doesNotMatch(html,/setDevClock|resetDev|devOpen|dev-clock|dev-reset/);
- assert.match(html,/searchParams\.get\('previewNow'\)/);
+ assert.match(html,/new URLSearchParams\(location\.search\)\.get\('previewNow'\)/);
  assert.match(html,/searchParams\.set\('previewNow',p\)/);
  assert.match(html,/grid-template-columns:repeat\(3,1fr\)/);
  for(const x of ['tab-plan','tab-prep','tab-box'])assert.ok(html.includes('id="'+x+'"'));

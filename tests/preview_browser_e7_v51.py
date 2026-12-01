@@ -203,11 +203,30 @@ try:
         assert 'previewNow=2026-11-15T16%3A00' in page.locator('#view-prep').evaluate('(f)=>f.contentWindow.location.href')
         plan=tab('plan')
         # Old messages from a trusted child must not mutate clock or data.
-        before=page.evaluate('()=>JSON.stringify(Object.entries(localStorage).sort())')
-        plan.locator('body').evaluate("""()=>{for(const action of ['dev-clock','dev-reset'])
-          parent.postMessage({protocol:'pokesleep-e7-v51',action,stage:'start'},location.origin)}""")
-        page.wait_for_timeout(100)
-        assert page.evaluate('()=>JSON.stringify(Object.entries(localStorage).sort())')==before
+        # Compare within each real message dispatch: background frame startup
+        # may independently persist normal state between browser round trips.
+        result=page.evaluate("""()=>new Promise((resolve,reject)=>{
+          const source=document.getElementById('view-plan').contentWindow;
+          const wanted=e=>e.source===source&&e.origin===location.origin&&
+            e.data?.protocol==='pokesleep-e7-v51'&&['dev-clock','dev-reset'].includes(e.data.action);
+          const snapshot=()=>JSON.stringify({url:location.href,
+            records:Object.entries(localStorage).sort(),active:document.documentElement.dataset.activeTab,
+            confirm:!!document.getElementById('e7-feedback-dialog')?.open});
+          const before=new Map(),results=[];
+          const capture=e=>{if(wanted(e))before.set(e.data.action,snapshot())};
+          const after=e=>{
+            if(!wanted(e))return;
+            results.push({action:e.data.action,unchanged:before.get(e.data.action)===snapshot()});
+            if(results.length===2){cleanup();resolve(results)}
+          };
+          const timer=setTimeout(()=>{cleanup();reject(Error('old message not received'))},5000);
+          function cleanup(){clearTimeout(timer);removeEventListener('message',capture,true);
+            removeEventListener('message',after)}
+          addEventListener('message',capture,true);addEventListener('message',after);
+          source.eval("for(const action of ['dev-clock','dev-reset']) parent.postMessage({protocol:'pokesleep-e7-v51',action,stage:'start'},location.origin)");
+        })""")
+        assert result==[{'action':'dev-clock','unchanged':True},{'action':'dev-reset','unchanged':True}],result
+        assert not page.locator('#e7-feedback-dialog').evaluate('(e)=>e.open') if page.locator('#e7-feedback-dialog').count() else True
         assert 'previewNow=2026-11-15T16:00' in page.url or 'previewNow=2026-11-15T16%3A00' in page.url
         page.evaluate("""()=>{
             localStorage.setItem('pokesleep-strategy-e7-dev-test-keep','keep-me');
