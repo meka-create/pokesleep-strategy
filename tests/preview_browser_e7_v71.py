@@ -1,10 +1,15 @@
 """E7 v71: Chromium acceptance for event-ID-scoped calendar deletion."""
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
+from datetime import datetime, timezone
 from playwright.sync_api import sync_playwright
 import functools, json, threading
 
 ROOT=Path(__file__).resolve().parents[1]
+# The saved-event fixtures and calendar assertions are from November 2026.
+# Freeze Date, not timers, so first-run/after-deletion month follows the
+# fixture date even when CI runs in a different month.
+FIXED_NOW=datetime(2026,11,29,14,0,tzinfo=timezone.utc)
 class Quiet(SimpleHTTPRequestHandler):
     def log_message(self,*args): pass
 server=ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Quiet,directory=str(ROOT)))
@@ -56,6 +61,7 @@ try:
         browser=p.chromium.launch(headless=True,args=['--no-sandbox','--disable-dev-shm-usage'])
         context=browser.new_context(viewport={'width':393,'height':852},timezone_id='Asia/Tokyo')
         page=context.new_page()
+        page.clock.set_fixed_time(FIXED_NOW)
         errors=[]
         page.on('pageerror',lambda error: errors.append(str(error)))
         page.goto(BASE+'?tab=plan',wait_until='domcontentloaded')
