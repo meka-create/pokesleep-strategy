@@ -105,3 +105,12 @@ test('M2: pure calculator cannot access storage, logs, remote network or private
   assert(!code.includes(forbidden),forbidden);
  assert.equal(code.includes('inventory'),true);
 });
+
+test('v153 no-meal windows include strictly later recipes only, including consecutive gaps',()=>{
+ const slots=plan({1:'a',5:'b',7:'c'}),before=JSON.stringify(slots),x=reserve.build(slots,recipes);
+ assert.equal(x.status,'RESERVES_READY');
+ for(const i of [1,2,3,4])assert.deepEqual(byCode(x.afterByWindow[i]),{apple:4,milk:2,honey:5});
+ assert.deepEqual(byCode(x.afterByWindow[6]),{honey:5});
+ for(const i of [7,8,9,27,28])assert.deepEqual(byCode(x.afterByWindow[i]),{});
+ assert.equal(JSON.stringify(slots),before);
+});

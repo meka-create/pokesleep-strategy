@@ -10,16 +10,19 @@ const load=p=>{
 const counts=load('e7-preview/e7-ingredient-quantities-v79.js');
 const legality=load('f1/f1-b-legal-build-v2.js');
 const snapshot=JSON.parse(read('f1/f1-b-target-source-v1.json'));
-test('E7 v79 has pinned ingredient quantities for 66 scoped species/forms, no user Pokémon data',()=>{
- assert.equal(counts.speciesCount,66);
+test('E7 ingredient quantities cover the frozen scope plus all added families, no user Pokémon data',()=>{
+ const names=[...snapshot.targets,...legality.ADDITIONAL_FAMILIES.flat()].map(t=>t.name);
+ assert.equal(new Set(names).size,names.length);
+ assert.equal(counts.speciesCount,names.length);
+ for(const name of names)assert(counts.hasSpecies(name),name);
  const src=read('e7-preview/e7-ingredient-quantities-v79.js');
  assert(src.includes(snapshot.upstream.commit));
  assert(src.includes(snapshot.upstream.pokemonJson.gitBlob));
  assert.doesNotMatch(src,/nickname\s*:|localStorage|sessionStorage|setItem\(/);
 });
-test('E7 v79 64 regular species return all 3 slot count candidates, never slot 1 counts for slot 3',()=>{
+test('E7 all supported regular species return all 3 slot count candidates, never slot 1 counts for slot 3',()=>{
  let checked=0;
- for(const target of snapshot.targets){
+ for(const target of [...snapshot.targets,...legality.ADDITIONAL_FAMILIES.flat()]){
   if(Object.hasOwn(legality.SPECIAL_FOODS,target.name))continue;
   for(let slot=1;slot<=3;slot++){
    const possible=[target.sourceProfile.ing1,target.sourceProfile.ing2,target.sourceProfile.ing3]
@@ -117,4 +120,14 @@ test('E7 v80 preserves both prep grids and tightens detail rows without changing
  assert.match(css,/#pokemon-dialog #pokemon-base-rows>\.iv-value/);
  assert.match(css,/#box-detail-fields>\.iv-value/);
  assert.match(css,/#box-detail-extra>\.iv-value/);
+});
+
+test('v153 Alolan fox family has complete slot counts',()=>{
+ assert.deepEqual(Array.from(legality.ADDITIONAL_FAMILIES[0],t=>t.upstreamName),['Vulpix (Alola)','Ninetales (Alola)']);
+ for(const name of ['ロコン (アローラ)','キュウコン (アローラ)']){
+  for(const [slot,food,n] of [[1,'ワカクサ大豆',1],[2,'ワカクサ大豆',2],[2,'ワカクサコーン',2],
+   [3,'ワカクサ大豆',4],[3,'ワカクサコーン',3],[3,'ほっこりポテト',3]])
+   assert.equal(counts.get(name,food,slot),n);
+  assert.equal(counts.get(name,'モーモーミルク',1),null);
+ }
 });

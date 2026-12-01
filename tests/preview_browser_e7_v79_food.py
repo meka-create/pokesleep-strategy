@@ -28,6 +28,10 @@ box={'version':1,'source':'pokesleep-tool-header-mapped','items':[
     item('ミュウ','とくせんエッグ','ふといながねぎ','とくせんエッグ','ミュウの個体')]}
 box['items'][1]['ribbon']=500
 box['items'][0]['shiny']=True
+for name in ('ロコン (アローラ)','キュウコン (アローラ)'):
+    fox=item(name,'ワカクサ大豆','ワカクサコーン','ほっこりポテト',name)
+    fox.update(level=49,mainSkill='おてつだいサポートS')
+    box['items'].append(fox)
 player={'version':1,'pot':57,'bag':600,'bonuses':{f:(50 if f=='シアンの砂浜' else None) for f in fields}}
 try:
     with sync_playwright() as playwright:
@@ -150,7 +154,7 @@ try:
             page.evaluate('(pairs)=>{for(const [k,v] of Object.entries(pairs))localStorage.setItem(k,v)}',{
                 PREF+'box-v1':json.dumps(box),PREF+'player-v1':json.dumps(player)})
             page.reload(wait_until='domcontentloaded')
-            assert page.locator('#box-list .box-entry').count()==2
+            assert page.locator('#box-list .box-entry').count()==4
             page.locator('#box-list .box-avatar').first.click()
             dialog=page.locator('#box-detail-dialog')
             assert dialog.is_visible()
@@ -188,6 +192,15 @@ try:
             page.locator('#box-list .box-avatar').nth(1).click()
             assert dialog.locator('.iv-ingredient-quantity').all_text_contents()==['×2','×3','×6']
             assert dialog.locator('#box-detail-extra .iv-value').first.inner_text()=='500～1000時間'
+            for idx in (2,3):
+                page.locator('#box-detail-close').click()
+                page.locator('#box-list .box-avatar').nth(idx).click()
+                assert dialog.locator('.iv-ingredient-quantity').all_text_contents()==['×1','×2','×3']
+                page.wait_for_function("""()=>[...document.querySelectorAll('#box-detail-fields .iv-key')]
+                  .filter(e=>['おてつだい時間：','最大所持数：'].includes(e.textContent))
+                  .length===2 && [...document.querySelectorAll('#box-detail-fields .iv-key')]
+                  .filter(e=>['おてつだい時間：','最大所持数：'].includes(e.textContent))
+                  .every(e=>!['—','算出中…','原典未確認'].includes(e.nextElementSibling?.textContent))""")
             assert not errors,'Box errors: '+str(errors[:3])
             # Strategy and Box now draw the same modal sections, with separate
             # data adapters and Box-only destructive action.

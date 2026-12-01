@@ -39,6 +39,28 @@ try:
      assert typography==['15px','800'],(width,selector,typography)
      background=card.locator(selector).evaluate("el=>getComputedStyle(el,'::before').backgroundImage")
      assert (asset in background if asset else background=='none'),(width,name,background)
+    metrics=card.evaluate("""el=>{
+      const main=el.closest('main'),previous=main.dataset.hasProposed,wasOpen=el.open;
+      const measure=phase=>{
+        main.dataset.hasProposed=phase;el.open=true;
+        const h=el.querySelector(phase==='true'?'summary':'.e6-conditions-label');
+        const r=h.getBoundingClientRect(),c=el.getBoundingClientRect();
+        const rule=el.querySelector('.event-fields').getBoundingClientRect();
+        const art=getComputedStyle(h,'::before');
+        return {height:r.height,headingTop:r.top-c.top,ruleTop:rule.top-c.top,
+          gap:rule.top-r.bottom,left:rule.left-c.left,right:c.right-rule.right,
+          artBottom:art.content==='none'?null:r.bottom-parseFloat(art.bottom)-rule.top};
+      };
+      const before=measure('false'),after=measure('true');
+      el.open=false;const closed=el.getBoundingClientRect().height;
+      main.dataset.hasProposed=previous;el.open=wasOpen;
+      return {before,after,closed};
+    }""")
+    for key in ('height','headingTop','ruleTop','gap','left','right'):
+     assert abs(metrics['before'][key]-metrics['after'][key])<.7,(width,name,key,metrics)
+    for phase in ('before','after'):
+     if asset:assert abs(metrics[phase]['artBottom'])<.7,(width,name,metrics)
+     assert abs(metrics[phase]['ruleTop']-metrics['closed'])<=1.1,(width,name,metrics)
    plan.locator('#event-details').evaluate("""el=>{
      el.closest('main').dataset.hasProposed='true';el.open=true;
    }""")

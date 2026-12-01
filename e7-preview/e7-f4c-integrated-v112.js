@@ -259,12 +259,13 @@ function drawSlots(parent,visible,day){
      }
     }
    }
-   if(w.recipeId&&w.windowPhase!=='PAST_FORECAST_ONLY'&&
-    w.windowPhase!=='ACTIVE_REMAINDER'){
-    const after=reserve?.status==='RESERVES_READY'?
+   if(w.windowPhase!=='PAST_FORECAST_ONLY'&&
+     w.windowPhase!=='ACTIVE_REMAINDER'){
+     const after=reserve?.status==='RESERVES_READY'?
      reserve.afterByWindow[1+day*4+offset]:null;
     if(!after){
-     notes.append(textNode('p','未来の料理用の最低残数を確認できません',
+      if(w.recipeId||visible.slots.slice(2+day*4+offset).some(s=>s.recipeId))
+       notes.append(textNode('p','未来の料理用の最低残数を確認できません',
       'm2-reserve-warning'));
     }else if(after.length){
      const master=root.PokeMaster?.ingredients||{};
@@ -276,7 +277,7 @@ function drawSlots(parent,visible,day){
        'm2-reserve-warning'));
      }else{
       const group=textNode('div',undefined,'m2-reserve');
-      group.append(textNode('span','最低残す（この料理の後）',
+      group.append(textNode('span',w.recipeId?'最低残す（この料理の後）':'最低残す（この枠の終了時）',
        'm2-reserve-title'));
       const grid=textNode('div',undefined,'m2-reserve-items');
       for(const x of mapped){

@@ -82,3 +82,45 @@ test('night team prices the four allies, including saturation and stacked holder
  for(const p of roster)p.ratesByTeammateBonus.fill(p.ratesByTeammateBonus[0]);
  assert(select().every(i=>i<5),'capped allies gain nothing from additional holders');
 });
+
+test('v153 added families: complete evolution path, all Alolan food choices and real roster rates',()=>{
+ const legal=deps.legal,seen=new Set(snapshot.targets.map(t=>t.name));
+ for(const family of legal.ADDITIONAL_FAMILIES){
+  assert(family.some(t=>t.evolutionCount===0));
+  assert(family.some(t=>t.evolutionLeft===0));
+  for(const t of family){assert(!seen.has(t.name));seen.add(t.name);assert.equal(legal.additionalForm(t.name),t);}
+ }
+ const family=legal.ADDITIONAL_FAMILIES[0];
+ assert.deepEqual(Array.from(family,t=>[t.pokedexId,t.type,t.specialty,t.evolutionCount,t.evolutionLeft,
+  t.sourceProfile.frequency,t.sourceProfile.ingredientRate,t.sourceProfile.skillRate,t.sourceProfile.carryLimit]),
+  [[37,'ice','Berries',0,1,5600,23,2.8,10],[38,'ice','Berries',1,0,2900,23.2,2.8,20]]);
+ const d=snapshot.dictionaries,items=[],expected=[];
+ for(const t of family)for(const second of ['soy','corn'])for(const third of ['soy','corn','potato']){
+  const row={pokemon:t.name,level:60,skillLevel:4,mainSkill:'おてつだいサポートS',
+   ing1:d.ingredients.soy,ing2:d.ingredients[second],ing3:d.ingredients[third],
+   nature:'てれや',mint:false,ribbon:0,
+   lv10:d.subskills['Berry Finding S'],lv25:d.subskills['Sleep EXP Bonus'],
+   lv50:d.subskills['Research EXP Bonus'],lv70:d.subskills['Dream Shard Bonus'],
+   lv80:d.subskills['Energy Recovery Bonus']};
+  assert.equal(legal.auditBuild(row,snapshot).status,'SOURCE_COMPATIBLE');
+  items.push(row);
+  const p=t.sourceProfile,counts={};
+  for(const [code,n] of [['soy',1],[second,2],[third,third==='soy'?4:3]])
+   counts[code]=(counts[code]||0)+n*p.ingredientRate/100/3;
+  expected.push({t,counts});
+ }
+ const roster=browser.PokeF4F1RosterAdapter.adapt({items,camp:false,fieldBonus:0,favoriteTypes:['ice']},deps);
+ assert.equal(roster.status,'READY',roster.reason);
+ assert.equal(roster.profiles.length,items.length);
+ for(const [i,profile] of roster.profiles.entries()){
+  const {t,counts}=expected[i],p=t.sourceProfile,rate=profile.ratesByTeammateBonus[0];
+  assert.equal(profile.pokemonType,'ice');
+  assert.equal(profile.skillCode,'Extra Helpful S');
+  assert.equal(profile.selectedMainSkillLevel,4);
+  assert.equal(rate.carryLimit,p.carryLimit+5*t.evolutionCount);
+  assert(Math.abs(rate.helpSeconds-p.frequency*.882)<1e-8);
+  assert(Math.abs(rate.skillProbabilityPerEligibleHelp-.028)<1e-8);
+  assert.deepEqual(Object.keys(rate.ingredientCountsPerHelp).sort(),Object.keys(counts).sort());
+  for(const [code,n] of Object.entries(counts))assert(Math.abs(rate.ingredientCountsPerHelp[code]-n)<1e-8);
+ }
+});
