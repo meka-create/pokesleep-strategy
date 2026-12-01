@@ -7,6 +7,12 @@ on:
     branches: [main]
     paths:
       - 'e7-preview/**'
+      - 'src/**'
+      - 'f1/**'
+      - 'f3/**'
+      - 'f4/**'
+      - 'f5/**'
+      - 'tests/e7-pre-f1-publish-guard.test.cjs'
       - '.github/workflows/publish-e7-preview.yml'
   workflow_dispatch:
 

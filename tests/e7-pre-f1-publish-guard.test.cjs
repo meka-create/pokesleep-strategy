@@ -83,3 +83,20 @@ test('E7 confirms destructive actions with custom UI, not native browser dialogs
  assert.match(feedback,/if\(active\.type==='confirm'\)cancel\.focus\(\)/);
  assert.match(read('e7-preview/e7-feedback-v66.css'),/bottom:var\(--e7-toast-bottom,1px\)/);
 });
+
+test('v157: entire precache manifest and installed-app icons exist, not only direct HTML imports',()=>{
+ const vm=require('node:vm'),source=read('e7-preview/e7-sw-v50.js');
+ const sandbox={URL,self:{registration:{scope:'https://example.test/e7-preview/'},addEventListener(){}}};
+ vm.runInNewContext(source+';globalThis.auditFiles=FILES;',sandbox,{filename:'e7-sw-v50.js'});
+ const files=Array.from(sandbox.auditFiles);
+ assert.equal(new Set(files).size,files.length,'duplicate precache paths');
+ assert(files.length>=94,'do not silently drop the supported offline files');
+ for(const rel of files){
+  const file=path.resolve(root,'e7-preview',rel);
+  assert(file.startsWith(root+path.sep),'asset outside repository: '+rel);
+  assert(fs.statSync(file).isFile()&&fs.statSync(file).size>0,'missing or empty: '+rel);
+ }
+ const manifest=JSON.parse(read('e7-preview/e7-manifest-v50.webmanifest'));
+ for(const icon of manifest.icons)assert(files.includes(icon.src),'manifest icon not precached: '+icon.src);
+ for(let i=1;i<=20;i++)assert(files.includes('assets/ingredients/ingredient-'+String(i).padStart(2,'0')+'.png'));
+});
