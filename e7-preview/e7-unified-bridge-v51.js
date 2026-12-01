@@ -42,8 +42,7 @@
   '.e7-more-btn:focus-visible,.e7-more-item:focus-visible{outline:2px solid #ffda8a;outline-offset:2px}'+
   '.e7-more-menu{position:absolute;right:0;top:48px;z-index:1100;width:205px;max-width:calc(100vw - 20px);padding:6px;border:1px solid #58718c;border-radius:13px;background:#21364d;box-shadow:0 14px 40px #06111ecc}'+
   '.e7-more-item{display:block;width:100%;min-height:45px;text-align:left;padding:9px 12px;border:0;border-radius:9px;background:transparent;color:#f1f5fa;font:750 13px/1.45 system-ui;cursor:pointer;touch-action:manipulation}'+
-  '.e7-more-item:active,.e7-more-item:hover{background:#38516c}'+
-  '#e6-dev>summary::before{content:"🧪 "!important}';
+  '.e7-more-item:active,.e7-more-item:hover{background:#38516c}';
  document.head.append(style);
  // Match the compact vertical-dot menu used by 個体値ぶっこみスキャン.
  // The menu belongs to the visible iframe, while dialogs live in the parent.
@@ -221,22 +220,6 @@
  // In the unified app, the player editor lives in the parent Settings dialog.
  const playerCard=document.getElementById('player-title')?.closest('section.card');
  if(playerCard)playerCard.hidden=true;
- // Restore the exact E6 collapsible developer panel in Strategy and Preparation.
- // Its old standalone listeners used location.assign(), which would desynchronize
- // the parent shell. Intercept only its three clock buttons and scoped reset.
- const dev=document.getElementById('e6-dev');
- if(dev&&new URLSearchParams(location.search).get('devOpen')==='1')dev.open=true;
- document.addEventListener('click',event=>{
-  if(!dev||!dev.contains(event.target)||event.defaultPrevented)return;
-  const button=event.target?.closest?.('button[data-e6-stage],button#e6-reset');
-  if(!button)return;
-  const stage=button.dataset.e6Stage;
-  if(!(['prep','start','during'].includes(stage)||button.id==='e6-reset'))return;
-  event.preventDefault();event.stopImmediatePropagation();
-  window.parent.postMessage({protocol:'pokesleep-e7-v51',
-   action:button.id==='e6-reset'?'dev-reset':'dev-clock',
-   stage:button.id==='e6-reset'?undefined:stage},location.origin);
- },true);
  document.addEventListener('click',event=>{
   if(event.defaultPrevented)return;
   const link=event.target?.closest?.('a[href]');if(!link)return;
