@@ -55,8 +55,8 @@ try:
             'pokesleep-strategy-u3-e3-v1:2026-11-09:manual%3A2026-11-09:plan')
         assert stored['eventInfo']['field']=='ラピスラズリ湖畔'
         assert stored['eventInfo']['food']=='dessert'
-        # Reset from PREPARATION, not only from STRATEGY. All currently loaded
-        # same-week child state must be revoked; other weeks must survive.
+        # Load Preparation first; normal event deletion must invalidate
+        # the already-loaded sibling, preserve other weeks, and not resurrect.
         page.locator('#tab-prep').click()
         page.wait_for_function("""()=>{
             const f=document.getElementById('view-prep');
@@ -64,11 +64,14 @@ try:
                 && document.getElementById('status').hidden;
         }""",timeout=20000)
         prep=page.frame_locator('#view-prep')
-        prep.locator('#e6-dev summary').click()
-        prep.locator('#e6-reset').click()
-        page.locator('#e7-feedback-dialog').wait_for(state='visible',timeout=15000)
-        assert page.locator('#e7-feedback-title').inner_text()=='検証データを初期化'
-        page.locator('#e7-feedback-ok').click()
+        assert prep.locator('#e6-dev').count()==0
+        page.locator('#tab-plan').click()
+        frame=ready()
+        frame.locator('#event-details').evaluate('(el)=>el.open=true')
+        frame.locator('#e7-event-delete').click()
+        frame.locator('#e7-feedback-dialog').wait_for(state='visible',timeout=15000)
+        assert frame.locator('#e7-feedback-title').inner_text()=='イベントを削除'
+        frame.locator('#e7-feedback-ok').click()
         page.wait_for_function("""()=>{
             const f=document.getElementById('view-plan');
             return !f.hidden && f.contentDocument?.readyState==='complete'

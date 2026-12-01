@@ -183,10 +183,10 @@ try:
         }""",official)
         f.locator('#e7-event-delete').wait_for(state='visible')
         assert not f.locator('#event-save').is_visible()
-        f.locator('#e6-dev').evaluate('(el)=>el.open=true')
-        f.locator('#e6-reset').click()
-        page.locator('#e7-feedback-dialog').wait_for(state='visible')
-        page.locator('#e7-feedback-ok').click()
+        assert f.locator('#e6-dev').count()==0
+        f.locator('#e7-event-delete').click()
+        f.locator('#e7-feedback-dialog').wait_for(state='visible')
+        f.locator('#e7-feedback-ok').click()
         page.wait_for_function("""()=>localStorage.getItem(
           'pokesleep-strategy-u3-e3-v1:selected')===null""",timeout=20000)
         page.wait_for_function("""()=>document.getElementById('view-plan').contentDocument

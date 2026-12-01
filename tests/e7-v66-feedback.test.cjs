@@ -31,7 +31,8 @@ test('E7 v66: common confirm is async, default-safe and supports both shell and 
  assert.match(lib,/window\.PokeUI=Object\.freeze/);
  assert.match(lib,/const host=open\.at\(-1\)\|\|document\.body/);
  const U3=read(pages[2]),U4=read(pages[3]),shell=read(pages[0]),settings=read('e7-settings-v56.js');
- assert.match(shell,/async function resetDev\(tab\)/);
+ assert.doesNotMatch(shell,/resetDev|dev-reset/);
+ assert.match(U3,/title:'イベントを削除',okText:'このイベントを削除',danger:true/);
  assert.match(U3,/async function copySleepNights\(day\)/);
  assert.match(U3,/async function e7OpenSavedEvent\(selection\)/);
  assert.match(U4,/addEventListener\('click',async\(\)=>\{/);

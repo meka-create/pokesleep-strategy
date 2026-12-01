@@ -188,49 +188,36 @@ try:
             wait_until='domcontentloaded')
         page.wait_for_url('**/e7-preview/?tab=box',timeout=12000)
         ready('box')
-        # Original E6 developer controls are restored, but remain an
-        # expandable panel INSIDE U2/U3. The footer/icons stay three tabs.
-        marker('box','dev-global-box')
+        # Exactly three tabs; no developer panel in any loaded child.
+        for name in ('plan','prep','box'):
+            frame=tab(name)
+            assert frame.locator('#e6-dev,[data-e6-stage],#e6-reset').count()==0
+        assert page.locator('#tabbar button').count()==3
+        # Diagnostic clock remains available via explicit test URL.
+        page.goto(BASE+'?tab=plan&previewNow=2026-11-16T06:00&devOpen=1',wait_until='domcontentloaded')
+        plan=ready('plan')
+        assert 'previewNow=2026-11-16T06%3A00' in page.locator('#view-plan').evaluate('(f)=>f.contentWindow.location.href')
+        assert plan.locator('#e6-dev').count()==0
+        page.goto(BASE+'?tab=prep&previewNow=2026-11-15T16:00',wait_until='domcontentloaded')
+        prep=ready('prep')
+        assert 'previewNow=2026-11-15T16%3A00' in page.locator('#view-prep').evaluate('(f)=>f.contentWindow.location.href')
         plan=tab('plan')
-        assert plan.locator('#e6-dev').is_visible()
-        assert '開発用・日時切替' in plan.locator('#e6-dev summary').inner_text()
-        assert plan.locator('#e6-dev [data-e6-stage]').count()==3
-        plan.locator('#e6-dev summary').click()
-        plan.locator('#e6-dev [data-e6-stage="start"]').click()
-        page.wait_for_function("""()=>{
-            const f=document.getElementById('view-plan');
-            return new URL(location.href).searchParams.get('previewNow')==='2026-11-16T06:00'
-                && new URL(f.contentWindow.location.href).searchParams.get('previewNow')==='2026-11-16T06:00'
-                && f.contentDocument?.readyState==='complete'
-                && document.getElementById('status').hidden;
-        }""",timeout=15000)
-        assert page.locator('#tab-plan').get_attribute('aria-current')=='page'
-        assert page.frame_locator('#view-plan').locator('#e6-dev').evaluate('(d)=>d.open')
-        box=tab('box')
-        assert get_marker('box')=='dev-global-box','developer clock needlessly reloaded Box'
-        prep=tab('prep')
-        assert prep.locator('#e6-dev').is_visible()
-        prep.locator('#e6-dev summary').click()
-        prep.locator('#e6-dev [data-e6-stage="prep"]').click()
-        page.wait_for_function("""()=>{
-            const f=document.getElementById('view-prep');
-            return new URL(location.href).searchParams.get('previewNow')==='2026-11-15T16:00'
-                && new URL(f.contentWindow.location.href).searchParams.get('previewNow')==='2026-11-15T16:00'
-                && f.contentDocument?.readyState==='complete'
-                && document.getElementById('status').hidden;
-        }""",timeout=15000)
-        assert page.locator('#tab-prep').get_attribute('aria-current')=='page'
-        assert page.frame_locator('#view-prep').locator('#e6-dev').evaluate('(d)=>d.open')
-        plan=tab('plan')
-        assert plan.locator('#e6-dev').is_visible()
+        # Old messages from a trusted child must not mutate clock or data.
+        before=page.evaluate('()=>JSON.stringify(Object.entries(localStorage).sort())')
+        plan.locator('body').evaluate("""()=>{for(const action of ['dev-clock','dev-reset'])
+          parent.postMessage({protocol:'pokesleep-e7-v51',action,stage:'start'},location.origin)}""")
+        page.wait_for_timeout(100)
+        assert page.evaluate('()=>JSON.stringify(Object.entries(localStorage).sort())')==before
+        assert 'previewNow=2026-11-15T16:00' in page.url or 'previewNow=2026-11-15T16%3A00' in page.url
         page.evaluate("""()=>{
             localStorage.setItem('pokesleep-strategy-e7-dev-test-keep','keep-me');
             localStorage.setItem('pokesleep-strategy-u2-e2-v1:2026-11-09:sentinel','unrelated-week');
         }""")
-        plan.locator('#e6-dev #e6-reset').click()
-        page.locator('#e7-feedback-dialog').wait_for(state='visible',timeout=15000)
-        assert page.locator('#e7-feedback-title').inner_text()=='検証データを初期化'
-        page.locator('#e7-feedback-ok').click()
+        plan.locator('#event-details').evaluate('(el)=>el.open=true')
+        plan.locator('#e7-event-delete').click()
+        plan.locator('#e7-feedback-dialog').wait_for(state='visible',timeout=15000)
+        assert plan.locator('#e7-feedback-title').inner_text()=='イベントを削除'
+        plan.locator('#e7-feedback-ok').click()
         page.wait_for_function("""()=>{
             const plan=document.getElementById('view-plan');
             return localStorage.getItem('pokesleep-strategy-u3-e3-v1:selected')===null
