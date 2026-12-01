@@ -50,12 +50,21 @@ test('three chosen categories reserve at least one and never introduce fallback 
   selectedRecipes:{curry:'c1',salad:'s1',dessert:'d1'},
   targetMeals:{curry:2,salad:1,dessert:1}}).reason,'NO_ROOM');
 });
-test('current unrelated stock occupies real bag capacity, no false available slots',()=>{
- const a=Calc.make({...base,currentStock:{milk:190}});
- assert.equal(a.reason,'NO_ROOM');
- const r=Calc.make({...base,currentStock:{apple:110}});
- assert.equal(r.status,'PROVISIONAL');assert.equal(r.counts.curry,3);
- assert.equal(r.topups.apple,70);assert.equal(r.capacity.used,180);
+test('v156: prep recipes, auto counts, manual options and goal capacity ignore saved stock',()=>{
+ const reference=Calc.make(base);
+ for(const currentStock of [{milk:190},{milk:200},{milk:300},{apple:110},{apple:200,milk:100}]){
+  const r=Calc.make({...base,currentStock});
+  assert.equal(r.status,'PROVISIONAL',r.reason);
+  assert.deepEqual(r.counts,reference.counts);
+  assert.deepEqual(r.goals,reference.goals);
+  assert.deepEqual(r.limits,reference.limits);
+  assert.deepEqual(Calc.mealOptions({...base,currentStock},'curry'),Calc.mealOptions(base,'curry'));
+  assert.equal(r.capacity.used,180);assert.equal(r.capacity.free,20);
+  assert.equal(r.capacity.starting,Object.values(currentStock).reduce((a,b)=>a+b,0));
+  assert.equal(r.topups.apple,Math.max(0,180-(currentStock.apple||0)));
+  assert.equal(Calc.make({...base,currentStock,targetMeals:{curry:4}}).reason,'NO_ROOM');
+ }
+ assert.equal(Calc.make({...base,currentStock:{milk:-1}}).reason,'STOCK');
 });
 test('time-aware deficit never borrows post-meal production',()=>{
  const p=Calc.requiredOpeningStock({

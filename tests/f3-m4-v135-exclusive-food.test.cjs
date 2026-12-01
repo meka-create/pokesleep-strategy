@@ -63,16 +63,20 @@ test('automatic servings stay equal across two or three alternatives',()=>{
  const mixed=opt.make({...settings,targetMeals:{curry:'auto',salad:4,dessert:'auto'}});
  assert.deepEqual({...mixed.counts},{curry:2,salad:4,dessert:2});
 });
-test('v135: real bag occupancy includes ALL unrelated stock, not only 277 target',()=>{
- const r=opt.make(input(1,{bagCapacity:800,currentStock:{apple:550}}));
- assert.equal(r.status,'BLOCKED');
- assert.equal(r.reason,'NO_ROOM');
- const fits=opt.make(input(1,{bagCapacity:800,currentStock:{apple:500}}));
- assert.equal(fits.status,'PROVISIONAL');
- assert.equal(fits.capacity.used,777);
- assert.equal(fits.capacity.additional,277);
- assert.equal(fits.capacity.starting,500);
- assert.equal(fits.capacity.free,23);
+test('v156: alternative target and equal auto meals are independent of saved bag occupancy',()=>{
+ for(const currentStock of [{},{apple:550},{apple:800},{apple:1000}]){
+  const r=opt.make(input(1,{bagCapacity:800,currentStock}));
+  assert.equal(r.status,'PROVISIONAL',r.reason);
+  assert.equal(r.capacity.used,277);assert.equal(r.capacity.free,523);
+  assert.equal(r.capacity.additional,277);
+  assert.equal(r.capacity.starting,currentStock.apple||0);
+  const auto=opt.make(input('auto',{bagCapacity:800,currentStock}));
+  assert.deepEqual({...auto.counts},mealCounts(2));
+  assert.equal(auto.capacity.used,554);assert.equal(auto.capacity.free,246);
+  assert.equal(opt.make(input(3,{bagCapacity:800,currentStock})).reason,'NO_ROOM');
+  const all=opt.make(input(1,{bagCapacity:800,currentStock,preparationMode:'ALL_MEALS'}));
+  assert.equal(all.capacity.used,322);assert.equal(all.capacity.free,478);
+ }
 });
 test('v135: original recipes and stock never mutate; all-food event still sums',()=>{
  const input0=input(1),copy=JSON.stringify(input0);

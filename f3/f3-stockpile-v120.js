@@ -52,7 +52,7 @@
    return err('PREPARATION_MODE','備蓄する料理カテゴリの扱いを確認してください。');
   const exclusive=mode==='ALTERNATIVE_WEEKLY_FOOD';
   const stock=validStock(input.currentStock);
-  if(!stock||total(stock)>input.bagCapacity)
+  if(!stock)
    return err('STOCK','現在庫と食材バッグ容量を確認してください。');
   const selected={};
   for(const type of input.categories){
@@ -82,7 +82,7 @@
    const values=Object.values(counts),d=demand(counts);
    return values.every(n=>validInt(n,0,21))&&
     (exclusive||total(counts)<=21)&&
-    FOODS.reduce((n,k)=>n+Math.max(stock[k],d[k]),0)<=input.bagCapacity;
+    total(d)<=input.bagCapacity;
   }
   const count={};
   for(const type of input.categories)count[type]=wanted[type]==='auto'?1:wanted[type];
@@ -107,7 +107,9 @@
   }
   const goals=demand(count);
   const topups=Object.fromEntries(FOODS.map(k=>[k,Math.max(0,goals[k]-stock[k])]));
-  const occupied=FOODS.reduce((s,k)=>s+Math.max(stock[k],goals[k]),0);
+  // A preparation goal is the desired opening stock, not an addition to
+  // today's bag. Current stock is informational; it cannot limit meal counts.
+  const occupied=total(goals);
   const meals=exclusive?Math.max(...Object.values(count)):total(count);
   const production=Object.fromEntries(FOODS.map(k=>[k,0]));
   return {status:'PROVISIONAL',stage:'F3_STOCKPILE_V120',

@@ -101,7 +101,7 @@
       Object.values(currentStock).some(n=>!int(n,0,10000)))
       return fail('M3_OPENING_STOCK_INVALID');
      bagOccupied=FOOD.reduce((n,k)=>n+Math.max(targetDemand[k],currentStock[k]||0),0);
-     if(bagOccupied>bagCapacity)bagCompatible=false;
+     // Diagnostic simultaneous occupancy is not the preparation target capacity.
     }
    }
    const exact=preferenceStatus==='READY'&&missing===0&&outside===0;

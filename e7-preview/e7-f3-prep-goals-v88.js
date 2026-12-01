@@ -138,15 +138,21 @@ function readContext(){
   if(verified?.status!=='EVENT_READY')
    throw Error('イベント補正・鍋容量を照合できません：'+
     (verified?.reason||'M3_EVENT_SOURCE_UNAVAILABLE'));
- const stockRaw=Scope.read(localStorage,week,id);
- const stock=stockRaw?E1.validateInventoryTimeline(stockRaw,week):null;
- const values=stock?.currentInventory?.values||stock?.startInventory?.values||{};
- const current={};
- for(const [name,code] of codes){
-  const n=values[name]??0;
-  if(!Number.isSafeInteger(n)||n<0||n>10000)throw Error('食材在庫の数値を確認してください。');
-  current[code]=n;
- }
+ // Inventory is optional for the independent preparation target. Keep an
+ // unreadable record intact; never treat it as observed zero inventory.
+ let current=null;
+ try{
+  const stockRaw=Scope.read(localStorage,week,id);
+  const stock=stockRaw?E1.validateInventoryTimeline(stockRaw,week):null;
+  const values=stock?.currentInventory?.values||stock?.startInventory?.values||{};
+  const quantities={};
+  for(const [name,code] of codes){
+   const n=values[name]??0;
+   if(!Number.isSafeInteger(n)||n<0||n>10000)throw Error('食材在庫の数値を確認してください。');
+   quantities[code]=n;
+  }
+  current=quantities;
+ }catch(_){}
  return {week,id,revision:ledger.confirmed.revision,
   categories:chosenCategories,foodUnconfirmed:!fields.food,draft:draft?.input||null,
   preparationMode:fields.food==='all'?'ALL_MEALS':'ALTERNATIVE_WEEKLY_FOOD',
@@ -195,7 +201,7 @@ async function applyAdoptedOpening(ctx,base,token){
  const Store=window.PokeF4CRealStoreV112,Bridge=window.PokeF4BE7ReadOnly;
  const Clock=window.PokeF4BGameWeek,IDs=window.PokeF4CStableBoxIDs;
  const Adapter=window.PokeF4F1RosterAdapter,Model=window.PokeF3AdoptedOpeningV124;
- if(!Store||!Bridge||!Clock||!IDs||!Adapter||!Model||ctx.draft)return;
+ if(!Store||!Bridge||!Clock||!IDs||!Adapter||!Model||ctx.draft||!ctx.current)return;
  // v124 requires all selected meals to be actually cooked. Alternative
  // weekly categories are not simultaneously consumed, so its additive
  // production deduction must not reduce this conservative max reserve.
@@ -274,6 +280,7 @@ async function applyAdoptedOpening(ctx,base,token){
    localStorage.getItem(Store.LEDGER)!==ids.ledgerRevision||
    localStorage.getItem(prefs)!==c.prepPreferenceRevision)return;
   drawGoals(result.goals);
+  syncFreeCapacity(result.goals,ctx.bag);
   const saved=Object.values(result.deductedExpected).reduce((a,b)=>a+b,0);
   status.textContent=saved?'採用作戦の生産見込みで '+saved.toLocaleString('ja-JP')+'個控除':'';
   for(const row of productionBody.querySelectorAll('.ingredient-picks')){
@@ -283,6 +290,15 @@ async function applyAdoptedOpening(ctx,base,token){
  }catch(_){explanation('計算原典または保存状態を照合できないため、生産予測は未控除です。');}
 }
 
+// Keep the existing summary's label/layout. Its number always describes
+// the same target displayed in the ingredient grid (including safe v124 deductions).
+function syncFreeCapacity(goals,bag){
+ const free=q('#prep-v121-summary .prep-v121-capacity strong');
+ if(free&&Number.isSafeInteger(bag)){
+  const used=Object.values(goals).reduce((n,v)=>n+v,0);
+  free.textContent=(bag-used).toLocaleString('ja-JP')+' / '+bag.toLocaleString('ja-JP')+'個';
+ }
+}
 function render(){
  const token=++renderToken;
  try{
@@ -295,9 +311,10 @@ function render(){
    preparationMode:ctx.preparationMode,
    currentStock:ctx.current,
    selectedRecipes:ctx.draft?.selectedRecipes||(aligned?pref.selectedRecipes:undefined),
-   targetMeals:ctx.draft?.targetMeals||(aligned?pref.targetMeals:undefined)});
+   targetMeals:ctx.draft?.targetMeals||(aligned?(pref.allocatedMeals??pref.targetMeals):undefined)});
   if(result.status!=='PROVISIONAL')throw Error(result.message);
   drawGoals(result.goals);
+  syncFreeCapacity(result.goals,ctx.bag);
   status.textContent=ctx.draft?'未保存の目標プレビュー':ctx.foodUnconfirmed?'料理未確定':'';
   status.dataset.state='ready';
   currentScenario={ctx,base:result,token};
