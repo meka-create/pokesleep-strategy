@@ -93,6 +93,12 @@ try:
         # invoke its registered handler to exercise the roster view without bypassing app locks.
         plan.locator('#sleep-open').evaluate('(el)=>el.click()')
         assert plan.locator('#sleep-dialog').is_visible()
+        plan.locator('#sleep-change').click()
+        picks=plan.locator('#pick-grid .pick-select')
+        assert picks.count()==7
+        assert picks.evaluate_all('els=>els.map(e=>Number(e.dataset.id))')==[2,1,3,6,4,5,0]
+        for i in range(5):picks.nth(i).click()
+        plan.locator('#edit-save').click()
         assert plan.locator('#sleep-team-preview .mon-level').count()==5
         for width in (320,393,430):
             page.set_viewport_size({'width':width,'height':852})

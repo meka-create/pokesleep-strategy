@@ -122,11 +122,22 @@ test('v126: copied nights, manual mode, deletion and preview use the same player
  const mock=fs.readFileSync(path.resolve(__dirname,'../e7-preview/U3_Strategy_UI_20261109_v50_E7.html'),'utf8');
  const sw=fs.readFileSync(path.resolve(__dirname,'../e7-preview/e7-sw-v50.js'),'utf8');
  assert.match(real,/store\.migrateSleep\(localStorage,c,refs\)/);
- assert.match(real,/store\.saveSleep\(localStorage,c,bound,teams\)/);
+ assert.match(real,/store\.saveSleep\(localStorage,c,s\.refs,teams\)/);
  assert.match(mock,/const MANUAL_SLEEP_GLOBAL='pokesleep-strategy-u3-e3-v1:manual-sleep-template-v126'/);
  assert.match(mock,/let manualSleep=readGlobalManualSleep\(\)/);
  assert.match(mock,/if\(!storeSleepPreference\(\)\)/);
  assert.match(sw,/v126-persistent-sleep/);
  assert(!fs.readFileSync(path.resolve(__dirname,'../e7-preview/e7-event-delete-v71.js'),'utf8')
   .includes('sleep-template-global-v126'),'event deletion cannot target global sleep');
+});
+
+test('v154 player-global sleep can be read and saved without a planning context; plan owner guard remains strict',()=>{
+ const s=storage(),c={status:'SLEEP_CONTEXT_READY',weekStart:null,eventId:null};
+ assert.equal(store.readSleep(s,c,identity).status,'EMPTY');
+ assert.equal(store.saveSleep(s,c,identity,week()).status,'SLEEP_SAVED');
+ assert.deepEqual(JSON.parse(JSON.stringify(store.readSleep(s,ctx(),identity).teams)),week());
+ const partial={...identity,byId:new Map([...identity.byId].filter(([id])=>id!==opaque(5)))};
+ const result=store.readSleep(s,c,partial);
+ assert.equal(result.status,'BLOCKED');
+ assert.deepEqual(JSON.parse(JSON.stringify(result.teams)),[mon,null,null,null,null,null,null]);
 });
