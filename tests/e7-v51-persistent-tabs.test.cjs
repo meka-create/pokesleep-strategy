@@ -7,8 +7,8 @@ const read=name=>fs.readFileSync(path.join(base,name),'utf8');
 const names=['U2_Prep_Local_Ingredients_20261109_v50_E7.html',
  'U3_Strategy_UI_20261109_v50_E7.html',
  'U4_Box_Preview_20261109_v50_E7.html'];
-// v152 audits stock ownership and 19/20-food compatibility across Prep and Strategy.
-const auditedSHA=['dd5f87d6fce88d3f46e0e599fb6bb6ef3e07a9ed', '38345e0e0fe05c433239a6f578f99118f73791a5', '0ddb97205289026c1d719c3094fcdebff2651d42'];
+// v153 reviews U3 heading geometry; retain v152 stock fixes.
+const auditedSHA=['dd5f87d6fce88d3f46e0e599fb6bb6ef3e07a9ed', 'cdf0ad1169155072b4d400ae7bc480b6cafb6012', '0ddb97205289026c1d719c3094fcdebff2651d42'];
 const gitBlobSHA=text=>{
  const bytes=Buffer.from(text,'utf8');
  return crypto.createHash('sha1').update(Buffer.from('blob '+bytes.length+'\0','utf8')).update(bytes).digest('hex');

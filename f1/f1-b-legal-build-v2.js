@@ -46,15 +46,23 @@
  const empty=v=>v===null||v===undefined||norm(v)===''||norm(v)==='-';
  const error=(code)=>Object.assign(new Error('F1-B source snapshot validation failed: '+code),{code});
  const freezeArray=a=>Object.freeze(a.slice());
- // Additional planning form from the same pinned pokemon.json as the original 66.
- const alolaVulpix={name:'ロコン (アローラ)',upstreamName:'Vulpix (Alola)',pokedexId:37,
-  type:'ice',specialty:'Berries',evolutionCount:0,evolutionLeft:1,
-  sourceProfile:{frequency:5600,ingredientRate:23,skillRate:2.8,carryLimit:10,
-   mainSkill:'Extra Helpful S',mainSkillJa:'おてつだいサポートS',
-   ing1:{name:'soy',c1:1,c2:2,c3:4},ing2:{name:'corn',c2:2,c3:3},
-   ing3:{name:'potato',c3:3}}};
+ // Keep the initial 66-form audit frozen; add complete evolution families.
+ const alolaFoods=Object.freeze({
+  ing1:Object.freeze({name:'soy',c1:1,c2:2,c3:4}),
+  ing2:Object.freeze({name:'corn',c2:2,c3:3}),
+  ing3:Object.freeze({name:'potato',c3:3})});
+ const alolaFox=(name,upstreamName,pokedexId,evolutionCount,evolutionLeft,frequency,ingredientRate,carryLimit)=>
+  Object.freeze({name,upstreamName,pokedexId,type:'ice',specialty:'Berries',
+   evolutionCount,evolutionLeft,sourceProfile:Object.freeze({frequency,ingredientRate,
+    skillRate:2.8,carryLimit,mainSkill:'Extra Helpful S',mainSkillJa:'おてつだいサポートS',
+    ...alolaFoods})});
+ const ADDITIONAL_FAMILIES=Object.freeze([Object.freeze([
+  alolaFox('ロコン (アローラ)','Vulpix (Alola)',37,0,1,5600,23,10),
+  alolaFox('キュウコン (アローラ)','Ninetales (Alola)',38,1,0,2900,23.2,20)
+ ])]);
+ const additionalForms=ADDITIONAL_FAMILIES.flat();
  function additionalForm(name){
-  return norm(name)===alolaVulpix.name?alolaVulpix:null;
+  return additionalForms.find(t=>t.name===norm(name))||null;
  }
  function validateSource(snapshot){
   if(snapshot?.schema!==PIN.schema||
@@ -208,5 +216,5 @@
   });
  }
  return Object.freeze({PIN,SUBSKILL_KEYS,MEW_SKILL_KEYS,SPECIAL_FOODS,
-  additionalForm,validateSource,auditBuild,auditRoster});
+  ADDITIONAL_FAMILIES,additionalForm,validateSource,auditBuild,auditRoster});
 });

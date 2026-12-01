@@ -91,8 +91,8 @@ main[data-phase-stage="ended"] #week-content{scroll-margin-top:10px}
 #e3-primary{scroll-margin-top:12px}
 /* Event condition form stays expanded during prep. */
 main:not([data-has-proposed="true"]) #event-details>summary{display:none!important}
-#event-details .e6-conditions-label{display:none;font-size:16px;font-weight:800;margin-bottom:12px}
-main:not([data-has-proposed="true"]) #event-details .e6-conditions-label{display:block}
+#event-details .e6-conditions-label{display:none;margin:0}
+main:not([data-has-proposed="true"]) #event-details .e6-conditions-label{display:flex;align-items:center}
 .e6-stock-config{gap:7px}
 .e6-stock-heading{font-weight:750}
 .e6-stock-count,.e6-stock-types{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
@@ -135,8 +135,6 @@ body{padding-bottom:calc(86px + env(safe-area-inset-bottom,0px))!important}
 #event-details[data-field-art]>.field-heading {position:relative;isolation:isolate;gap:8px}
 #event-details[data-field-art]>.field-heading::before {content:"";position:absolute;z-index:-1;pointer-events:none;inset:-4px -10px;border-radius:14px;background:var(--field-shade),var(--field-art) center 48% / cover;box-shadow:var(--field-ring,none)}
 #event-details[data-field-art][open]>.field-heading::before {bottom:-8px;border-radius:14px 14px 0 0}
-#event-details[data-field-art]>.e6-conditions-label::before {inset:-9px -13px -12px}
-main:not([data-has-proposed="true"]) #event-details[data-field-art]>.e6-conditions-label {display:flex;align-items:center;min-height:36px}
 </style>
 <style id="e6-dev-css">
 #e6-dev{max-width:680px;margin:8px auto 10px;padding:0 12px;color:#f4f6fc;font:14px/1.45 system-ui,"Noto Sans JP",sans-serif}
@@ -207,12 +205,11 @@ main:not([data-has-proposed="true"]) #event-details[data-field-art]>.e6-conditio
 /* In the proposed state, the opened divider occupies the same y-coordinate
    as the closed card's bottom: border 1 + padding 4 + heading 40 + gap 8 + divider 1 = 54px.
    Keep the Box accordion's 8px above the rule and 18px to its first text. */
-main[data-has-proposed="true"] #event-details[open]{padding:4px 10px}
-main[data-has-proposed="true"] #event-details[open]>summary{height:40px;min-height:40px;padding:0;line-height:1.35}
-main[data-has-proposed="true"] #event-details[open]>.event-fields{margin-top:8px;padding-top:18px;border-top-color:#394e65}
+#event-details.card[open]{padding:4px 10px}
+#event-details[open]>.field-heading{height:40px;min-height:40px;padding:0;line-height:1.35}
+#event-details[open]>.event-fields{margin-top:8px;padding-top:18px;border-top-color:#394e65}
 #event-details.card>.field-heading {font-size:15px;font-weight:800;line-height:1.35;letter-spacing:.015em;color:#fff;text-shadow:0 1px 3px #000,0 0 9px #000a}
-#event-details.card {--event-inset:13px}
-main[data-has-proposed="true"] #event-details.card {--event-inset:10px}
+#event-details.card {--event-inset:10px}
 #event-details>.event-fields {margin-inline:calc(-1 * var(--event-inset));padding-inline:var(--event-inset)}
 /* More horizontal room for six full-width nickname characters on phones. */
 #pick-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
