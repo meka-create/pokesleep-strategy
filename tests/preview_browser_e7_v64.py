@@ -2,6 +2,7 @@
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
 from playwright.sync_api import sync_playwright
+from sleep_fixture_v154 import seed_real_box
 import functools, threading
 ROOT=Path(__file__).resolve().parents[1]
 class Quiet(SimpleHTTPRequestHandler):
@@ -17,6 +18,8 @@ try:
   page.on('pageerror',lambda e:errors.append(str(e)))
   # Fix the game-week clock for layout tests; past sleep slots are rightly disabled.
   page.goto(BASE+'?tab=plan&previewNow=2026-11-08T12:00',wait_until='domcontentloaded')
+  seed_real_box(page)
+  page.reload(wait_until='domcontentloaded')
   def tab(name):
    page.locator('#tab-'+name).click()
    page.wait_for_function("""t=>{

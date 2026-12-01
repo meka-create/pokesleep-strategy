@@ -270,3 +270,36 @@ test('v93 requires prior Sunday individual team even when automatic sleep is on'
  assert.equal(f4b.buildNeutralInput(ctx,{...options,previousWeekSleepIndices:[0,1,2,3,99]},
   data).reason,'PREVIOUS_WEEK_SLEEP_REQUIRED');
 });
+
+test('v154 sleep-only read never needs event conditions, inventory or player and never manufactures rows',()=>{
+ const s=storage(),box='pokesleep-strategy-e7-box-v1',sel='pokesleep-strategy-u3-e3-v1:selected';
+ const empty=f4b.readSleepContext(s,deps,instant);
+ assert.equal(empty.status,'SLEEP_CONTEXT_READY');
+ assert.equal(empty.privateBoxRows.length,0);
+ const items=[{pokemon:'ミュウ',nickname:'fixture A',level:60},{pokemon:'キュウコン (アローラ)',level:52}];
+ put(s,box,{version:1,items});put(s,sel,{weekStart:W,id:'manual:'+W});
+ s.writes.length=0;
+ assert.equal(f4b.readContext(s,deps,instant).status,'BLOCKED');
+ const actual=f4b.readSleepContext(s,deps,instant);
+ assert.equal(actual.status,'SLEEP_CONTEXT_READY');
+ assert.deepEqual(JSON.parse(JSON.stringify(actual.privateBoxRows)),items);
+ assert.equal(actual.clock.phase,'BEFORE');
+ assert.equal(f4b.readSleepContext(s,deps,'2026-11-16T04:00:00+09:00').clock.phase,'DURING');
+ assert.equal(s.writes.length,0);
+ put(s,box,{version:1,items:[{pokemon:'ミュウ',level:0}]});
+ assert.equal(f4b.readSleepContext(s,deps,instant).status,'BLOCKED');
+});
+
+test('v154 same-week official/manual and next-week owners all resolve the same global Box independently',()=>{
+ const s=storage(),box='pokesleep-strategy-e7-box-v1',sel='pokesleep-strategy-u3-e3-v1:selected';
+ const items=[{pokemon:'ミュウ',level:60},{pokemon:'キュウコン (アローラ)',level:52}];
+ put(s,box,{version:1,items});
+ for(const [weekStart,id] of [[W,'pokesleep-tool:skill week:'+W],[W,'manual:'+W],
+  ['2026-11-23','manual:2026-11-23']]){
+  put(s,sel,{weekStart,id});
+  const c=f4b.readSleepContext(s,deps,instant);
+  assert.equal(c.status,'SLEEP_CONTEXT_READY');
+  assert.equal(c.eventId,id);
+  assert.deepEqual(JSON.parse(JSON.stringify(c.privateBoxRows)),items);
+ }
+});

@@ -20,6 +20,7 @@ let draftPlanRaw=null,draftFingerprint='',editFingerprint='';
 let targetDay=0,reviewDay=0,sleepDay=0,editPicks=[],pending=false;
 let readToken=0,owner='',lastKey='',error='',sleepBusy=false,detailVersion=0;
 let eligibleIndices=new Set();
+let sleepSession=null,sleepReadToken=0;
 let collapsedRealEvent='';
 const val=(storageKey)=>{try{return JSON.parse(localStorage.getItem(storageKey)||'null');}catch(_){return null;}};
 const selected=()=>val('pokesleep-strategy-u3-e3-v1:selected');
@@ -97,13 +98,13 @@ function flash(msg,bad=false){
  warning.hidden=!msg;warning.textContent=msg||'';
  warning.dataset.error=String(bad);
 }
-function label(i){
- const row=data?.privateBoxRows?.[i];
+function label(i,rows=data?.privateBoxRows){
+ const row=rows?.[i];
  return row?(row.nickname||row.pokemon):'未設定';
 }
-function itemAt(i){return data?.privateBoxRows?.[i]||null;}
-function realAvatar(i){
- const item=itemAt(i),tile=textNode('div',undefined,'mon');
+function itemAt(i,rows=data?.privateBoxRows){return rows?.[i]||null;}
+function realAvatar(i,rows=data?.privateBoxRows,canInspect=null){
+ const item=itemAt(i,rows),tile=textNode('div',undefined,'mon');
  if(!item)return textNode('span','未設定','hint');
  tile.append(textNode('span','Lv.'+item.level,'mon-level'));
  const btn=textNode('button',undefined,'avatar avatar-tap sprite-stage');
@@ -112,8 +113,11 @@ function realAvatar(i){
  if(root.PokeSprite)btn.innerHTML=root.PokeSprite.icon(item);
  else btn.textContent=item.pokemon.slice(0,2);
  btn.setAttribute('aria-label',(item.nickname||item.pokemon)+'のステータス');
- btn.addEventListener('click',()=>showDetail(item));
- tile.append(btn,textNode('span',label(i),'mon-name'));return tile;
+ btn.addEventListener('click',()=>{
+  if(canInspect&&!canInspect()){sleepNotice('ボックスが変更されました。開き直してください。');return;}
+  showDetail(item);
+ });
+ tile.append(btn,textNode('span',label(i,rows),'mon-name'));return tile;
 }
 function patchDetailStats(version,stats){
  const dialog=q('pokemon-dialog');
@@ -144,19 +148,19 @@ function showDetail(item){
   patchDetailStats(version,stats)).catch(()=>patchDetailStats(version,
   {helpTime:'原典未確認',carry:'原典未確認'}));
 }
-function dateOf(day){
- const date=new Date((data?.weekStart||'2026-11-09')+'T12:00:00Z');
+function dateOf(day,week=data?.weekStart){
+ const date=new Date((week||'2026-11-09')+'T12:00:00Z');
  date.setUTCDate(date.getUTCDate()+day);
  return (date.getUTCMonth()+1)+'/'+date.getUTCDate();
 }
-function nav(id,index,cb){
+function nav(id,index,cb,week){
  const rootNode=q(id);rootNode.replaceChildren();
  for(let d=0;d<7;d++){
   const btn=textNode('button',undefined,'daybtn');
   btn.type='button';btn.role='tab';btn.tabIndex=d===index?0:-1;
   btn.setAttribute('aria-selected',String(d===index));
   btn.setAttribute('aria-label',DAYS[d]+'曜日');
-  btn.append(textNode('span',DAYS[d]),textNode('span',dateOf(d),'daydate'));
+  btn.append(textNode('span',DAYS[d]),textNode('span',dateOf(d,week),'daydate'));
   btn.addEventListener('click',()=>cb(d));rootNode.append(btn);
  }
 }
@@ -590,93 +594,169 @@ async function adopt(){
  finally{pending=false;q('review-adopt').disabled=false;renderEffective();
   if(error)flash(error,true);}
 }
-function drawSleep(){
- if(!data||!bound)return;
- q('sleep-title').textContent='睡眠編成';
- nav('sleep-day-nav',sleepDay,d=>{sleepDay=d;drawSleep();});
- const target=q('sleep-team-preview');target.replaceChildren();
- const chosen=sleep?.[sleepDay];
- if(chosen)for(const i of chosen)target.append(realAvatar(i));
- else target.append(textNode('p','この夜の睡眠編成は未設定です。','hint'));
- root.PokeSprite?.enhance(target);
- q('sleep-change').disabled=data.clock?.phase!=='BEFORE';
- q('sleep-copy').disabled=!chosen||data.clock?.phase!=='BEFORE';
+// The sleep editor has its own fresh Box session, independent of planner readiness.
+const sleepAuto=()=>q('auto-sleep')?.getAttribute('aria-checked')==='true';
+const sleepContext=()=>bridge.readSleepContext(localStorage,deps,instant());
+const sleepSelectedKey='pokesleep-strategy-u3-e3-v1:selected';
+const sleepBoxKey='pokesleep-strategy-e7-box-v1';
+function sleepSignature(c){
+ return JSON.stringify([c?.status,c?.weekStart,c?.eventId,c?.clock?.phase,
+  sleepAuto(),localStorage.getItem(sleepSelectedKey),localStorage.getItem(sleepBoxKey),
+  localStorage.getItem(store.LEDGER),localStorage.getItem(store.SLEEP_GLOBAL)]);
 }
-function openSleep(){
- if(!data||!bound){error='ボックスを確認できません。';renderEffective();return;}
- if(data.autoSleep){error='睡眠自動ONでは当週7晩の手動設定は無効です。';renderEffective();return;}
- sleepDay=0;drawSleep();q('sleep-dialog').showModal();
+function sleepNotice(message){
+ q('edit-error').textContent=message;root.PokeUI?.toast(message,true);
+}
+function closeSleepSession(){
+ ++sleepReadToken;sleepBusy=false;sleepSession=null;editPicks=[];editFingerprint='';
+ for(const id of ['edit-dialog','sleep-dialog'])if(q(id)?.open)q(id).close();
+}
+function sleepSnapshotCurrent(c=sleepContext()){
+ return !!sleepSession&&!!sleepSession.refs&&c.status==='SLEEP_CONTEXT_READY'&&
+  !sleepAuto()&&sleepSession.signature===sleepSignature(c);
+}
+function sleepCurrent(){
+ const c=sleepContext();
+ return sleepSnapshotCurrent(c)&&c.clock.phase==='BEFORE';
+}
+function sleepWeek(c){
+ if(c.weekStart)return c.weekStart;
+ const now=new Date(Date.parse(instant())+9*3600000);
+ now.setUTCDate(now.getUTCDate()+(8-now.getUTCDay())%7);
+ return now.toISOString().slice(0,10);
+}
+function drawSleep(){
+ const s=sleepSession;if(!s)return;
+ q('sleep-title').textContent='睡眠編成';
+ nav('sleep-day-nav',sleepDay,d=>{sleepDay=d;drawSleep();},sleepWeek(s.c));
+ const target=q('sleep-team-preview');target.replaceChildren();
+ const chosen=s.teams?.[sleepDay];
+ if(chosen)for(const i of chosen)target.append(realAvatar(i,s.c.privateBoxRows,()=>sleepSnapshotCurrent()));
+ else target.append(textNode('p',s.problem||'この夜の睡眠編成は未設定です。','hint'));
+ root.PokeSprite?.enhance(target);
+ const editable=!!s.refs&&s.c.clock?.phase==='BEFORE'&&!sleepAuto();
+ q('sleep-change').disabled=!editable;
+ q('sleep-copy').disabled=!editable||!chosen;
+}
+async function openSleep(){
+ if(sleepAuto()||sleepBusy)return;
+ closeSleepSession();
+ const token=++sleepReadToken;sleepBusy=true;
+ q('sleep-team-preview').replaceChildren(textNode('p','ボックスを確認中…','hint'));
+ q('sleep-day-nav').replaceChildren();q('sleep-change').disabled=true;q('sleep-copy').disabled=true;
+ q('sleep-dialog').showModal();
+ try{
+  const c=sleepContext();
+  if(c.status!=='SLEEP_CONTEXT_READY'){
+   sleepSession={c:{clock:{phase:'ENDED'}},refs:null,teams:[],problem:c.message||'ボックスを確認できません。'};
+   drawSleep();return;
+  }
+  const empty=()=>Array.from({length:7},()=>null);
+  if(!c.privateBoxRows.length){
+   sleepSession={c,refs:null,teams:empty(),problem:'ボックスにポケモンが登録されていません。'};
+   drawSleep();return;
+  }
+  const raw=localStorage.getItem(sleepBoxKey),selection=localStorage.getItem(sleepSelectedKey);
+  const refs=await store.identities(localStorage,c.privateBoxRows,{identity:deps.identity,crypto:deps.crypto});
+  if(token!==sleepReadToken||!q('sleep-dialog').open)return;
+  if(raw!==localStorage.getItem(sleepBoxKey)||selection!==localStorage.getItem(sleepSelectedKey)||sleepAuto()){
+   closeSleepSession();sleepNotice('ボックスまたはイベントが変更されました。開き直してください。');return;
+  }
+  if(refs.status!=='IDENTITIES_READY'){
+   sleepSession={c,refs:null,teams:empty(),problem:'実個体を照合できません。ボックスを確認してください。'};
+   drawSleep();return;
+  }
+  const nights=store.migrateSleep(localStorage,c,refs);
+  const signature=sleepSignature(c);
+  // Fixed original-data fetch is OPTIONAL for sleep display/editing. A slow
+  // or offline calculation model may delay advisory badges, never the Box.
+  const session={c,refs,eligible:null,signature,teams:nights.teams||empty(),
+   problem:nights.status==='BLOCKED'?'保存済み睡眠編成を照合できません。個体を選び直してください。':''};
+  sleepSession=session;sleepDay=0;drawSleep();
+  void models().then(mods=>{
+   if(token!==sleepReadToken||sleepSession!==session||!sleepSnapshotCurrent())return;
+   const result=deps.roster.adapt({items:c.privateBoxRows,camp:false,fieldBonus:0,favoriteTypes:[]},
+    {snapshot:mods.snapshot,traits:mods.traits,legal:deps.legal,rates:deps.rates,master:deps.master});
+   if(result.status!=='READY')return;
+   session.eligible=new Set(result.profiles.map(p=>Number(p.id.slice(1))));
+   if(q('edit-dialog').open)for(const button of q('pick-grid').querySelectorAll('.pick-select')){
+    const meta=button.querySelector('.pick-meta');
+    if(meta&&!session.eligible.has(Number(button.dataset.id))&&!meta.querySelector('.sleep-ineligible'))
+     meta.append(textNode('span','作戦計算対象外','hint sleep-ineligible'));
+   }
+  }).catch(()=>{});
+ }catch(_){
+  if(token!==sleepReadToken||!q('sleep-dialog').open)return;
+  sleepSession={c:{clock:{phase:'ENDED'}},refs:null,teams:[],problem:'ボックスを読み込めません。'};
+  drawSleep();
+ }finally{if(token===sleepReadToken)sleepBusy=false;}
 }
 function drawEditor(){
+ const s=sleepSession;if(!s?.refs)return;
  const grid=q('pick-grid');grid.replaceChildren();
  q('select-count').textContent=editPicks.length+' / 5';
  q('edit-save').disabled=editPicks.length!==5;
  q('edit-save').textContent='この夜を保存';
- const sorted=data.privateBoxRows.map((item,index)=>({item,index}))
+ const sorted=s.c.privateBoxRows.map((item,index)=>({item,index}))
   .sort((a,b)=>b.item.level-a.item.level||a.index-b.index);
  for(const {item,index:i} of sorted){
   const on=editPicks.includes(i),entry=textNode('div',undefined,'pick');
   entry.dataset.selected=String(on);
   const pic=textNode('button',undefined,'pick-status sprite-stage');
-  pic.type='button';pic.setAttribute('aria-label',label(i)+'の個体詳細');
+  pic.type='button';pic.setAttribute('aria-label',label(i,s.c.privateBoxRows)+'の個体詳細');
   pic.innerHTML=root.PokeSprite?.icon(item)||item.pokemon.slice(0,1);
-  pic.addEventListener('click',()=>showDetail(item));
+  pic.addEventListener('click',()=>{if(sleepCurrent())showDetail(item);else sleepNotice('ボックスが変更されました。開き直してください。');});
   const choose=textNode('button',undefined,'pick-select');
   choose.type='button';choose.dataset.id=String(i);
   choose.setAttribute('aria-pressed',String(on));
+  choose.setAttribute('aria-label',label(i,s.c.privateBoxRows)+(on?'を選択解除':'を選択'));
   choose.disabled=!on&&editPicks.length>=5;
   const meta=textNode('span',undefined,'pick-meta');
   meta.append(textNode('span','Lv.'+item.level,'pick-level'),
-   textNode('span',label(i),'pick-name'));
-  if(!eligibleIndices.has(i))meta.append(textNode('span','作戦計算対象外','pick-level'));
+   textNode('span',label(i,s.c.privateBoxRows),'pick-name'));
+  if(s.eligible&&!s.eligible.has(i))meta.append(textNode('span','作戦計算対象外','hint sleep-ineligible'));
   choose.append(meta,textNode('span',on?'✓':'','selected-check'));
   choose.addEventListener('click',()=>{
+   if(!sleepCurrent()){sleepNotice('ボックスが変更されました。開き直してください。');return;}
    editPicks=on?editPicks.filter(v=>v!==i):[...editPicks,i];
    drawEditor();
   });
   entry.append(pic,choose);grid.append(entry);
  }
  root.PokeSprite?.enhance(grid);
-
 }
 function beginEdit(){
- editFingerprint=lastKey;
- editPicks=sleep?.[sleepDay]?[...sleep[sleepDay]]:[];
+ if(!sleepCurrent()){sleepNotice('睡眠編成を開き直してください。');return;}
+ editFingerprint=sleepSession.signature;
+ editPicks=sleepSession.teams?.[sleepDay]?[...sleepSession.teams[sleepDay]]:[];
+ q('edit-error').textContent='';
  q('edit-title').textContent=DAYS[sleepDay]+'曜日 · 睡眠編成';
  drawEditor();q('edit-dialog').showModal();
 }
 function saveNight(teams,fingerprint){
- const c=ctx();
- if(c.clock?.phase!=='BEFORE'){
-  error='開始済み週の睡眠編成変更はF5で対応します。';renderEffective();return false;
+ const s=sleepSession,c=sleepContext();
+ if(!sleepCurrent()||fingerprint!==s?.signature){
+  sleepNotice('編集中に保存内容が変わりました。睡眠編成を開き直してください。');return false;
  }
- if(c.status!=='CONTEXT_READY'||c.eventId!==data?.eventId||
-  !bound)return false;
- if(c.autoSleep||fingerprint!==dataFingerprint(c)){
-  error='編集中に保存内容が変わりました。睡眠編成を開き直してください。';
-  flash(error,true);return false;
- }
- const saved=store.saveSleep(localStorage,c,bound,teams);
+ const saved=store.saveSleep(localStorage,c,s.refs,teams);
  if(saved.status!=='SLEEP_SAVED'){
-  error='睡眠編成を保存できませんでした：'+saved.reason;renderEffective();return false;
+  sleepNotice('睡眠編成を保存できませんでした：'+saved.reason);return false;
  }
- sleep=teams;draft=null;lastKey='';
- void synchronize(true);
- return true;
+ s.teams=teams;s.problem='';s.signature=sleepSignature(c);draft=null;lastKey='';
+ void synchronize(true);return true;
 }
 function saveEdit(){
- if(editPicks.length!==5||new Set(editPicks).size!==5)return;
- const teams=sleep.map(x=>x?[...x]:null);
+ if(!sleepSession||editPicks.length!==5||new Set(editPicks).size!==5)return;
+ const teams=sleepSession.teams.map(x=>x?[...x]:null);
  teams[sleepDay]=[...editPicks];
  if(saveNight(teams,editFingerprint)){
-  q('edit-dialog').close();drawSleep();
-  root.PokeUI?.toast('睡眠編成を保存しました');
+  q('edit-dialog').close();drawSleep();root.PokeUI?.toast('睡眠編成を保存しました');
  }
 }
 async function copyNights(){
- const fingerprint=lastKey;
- const current=sleep?.[sleepDay];if(!current)return;
- const shouldCopy=sleep.some(x=>JSON.stringify(x)!==JSON.stringify(current));
+ if(!sleepCurrent())return;
+ const s=sleepSession,fingerprint=s.signature,current=s.teams?.[sleepDay];if(!current)return;
+ const shouldCopy=s.teams.some(x=>JSON.stringify(x)!==JSON.stringify(current));
  if(shouldCopy&&!(await root.PokeUI.confirm(
   'この5匹を未開始の7晩すべてに設定しますか？',{
    title:'睡眠編成を一括設定',okText:'設定する'})))return;
@@ -704,13 +784,14 @@ hijack('generate',propose);
 hijack('review-adopt',adopt);
 hijack('review-close',()=>{draft=null;draftPlanRaw=null;q('review-dialog').close();});
 hijack('review-cancel',()=>{draft=null;draftPlanRaw=null;q('review-dialog').close();});
-// Preserve the accepted E7 sleeping interface while no real Box is loaded.
-// Once a legal real Box is ready, use the exact same existing modal controls.
-const realReady=()=>data?.status==='CONTEXT_READY'&&!!bound;
-hijack('sleep-open',openSleep,realReady);
-hijack('sleep-change',beginEdit,realReady);
-hijack('sleep-copy',copyNights,realReady);
-hijack('edit-save',saveEdit,realReady);
+// No blocked-planner fallback to the old demo or its save key.
+hijack('sleep-open',openSleep);
+hijack('sleep-change',beginEdit);
+hijack('sleep-copy',copyNights);
+hijack('edit-save',saveEdit);
+q('sleep-dialog')?.addEventListener('close',()=>{
+ if(!q('sleep-dialog').open){++sleepReadToken;sleepBusy=false;sleepSession=null;editPicks=[];editFingerprint='';}
+});
 const realDrop=q('review-dialog');
 if(realDrop)realDrop.addEventListener('close',()=>{
  if(!plan||plan.status!=='ADOPTED'){draft=null;draftPlanRaw=null;}
@@ -719,7 +800,12 @@ doc.addEventListener('click',e=>{
  if(e.target?.closest?.('#event-save,#e7-cal-weeks,#auto-sleep,#e7-event-delete'))
   Promise.resolve().then(()=>synchronize(true));
 },false);
-root.addEventListener('storage',refresh);
+root.addEventListener('storage',e=>{
+ if(q('sleep-dialog')?.open&&(!e.key||[sleepBoxKey,sleepSelectedKey,store.LEDGER,store.SLEEP_GLOBAL].includes(e.key))){
+  closeSleepSession();sleepNotice('保存内容が変更されました。睡眠編成を開き直してください。');
+ }
+ refresh();
+});
 root.addEventListener('pageshow',refresh);
 root.PokeF4CIntegratedUI=Object.freeze({refresh,
  status:()=>({context:data?.status||'NONE',identityReady:!!bound,

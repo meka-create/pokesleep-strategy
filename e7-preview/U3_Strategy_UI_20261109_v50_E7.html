@@ -1357,8 +1357,8 @@ function saveEdit(){
 }
 $('#edit-close').onclick=$('#edit-cancel').onclick=()=>$('#edit-dialog').close();
 $('#edit-dialog').addEventListener('close',()=>{edit=null;});
-$('#edit-save').onclick=saveEdit;
-$('#sleep-open').onclick=()=>{if(switchOn('auto-sleep'))return;selectedSleepDay=firstFutureDay();renderSleepSettings();$('#sleep-dialog').showModal();};
+// No legacy demo fallback if the real sleep module cannot load.
+$('#edit-save').onclick=$('#sleep-open').onclick=()=>showToast('実ボックスの読込機能を確認できません。再読み込みしてください。',true);
 $('#sleep-close').onclick=()=>$('#sleep-dialog').close();
 $('#auto-sleep').onclick=()=>{
  const was=switchOn('auto-sleep');
@@ -1369,8 +1369,7 @@ $('#auto-sleep').onclick=()=>{
  }
  render();
 };
-$('#sleep-change').onclick=()=>openEdit(selectedSleepDay,'sleep');
-$('#sleep-copy').onclick=()=>copySleepNights(selectedSleepDay);
+$('#sleep-change').onclick=$('#sleep-copy').onclick=()=>showToast('実ボックスの読込機能を確認できません。再読み込みしてください。',true);
 $('#generate').onclick=()=>showProposal();
 $('#repropose').onclick=()=>showProposal();
 $('#resume-draft').onclick=()=>{

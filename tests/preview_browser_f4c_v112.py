@@ -276,8 +276,17 @@ try:
                      'pokesleep-strategy-e7-box-v1':json.dumps({**box,'items':picker_items})}
         picker.evaluate('(entries)=>Object.entries(entries).forEach(([k,v])=>localStorage.setItem(k,v))',picker_seed)
         picker.reload(wait_until='domcontentloaded')
+        # Manual event BEFORE stock/player are ready: planner is blocked but
+        # sleep must still use the complete real Box, including unsupported Mew.
+        picker.evaluate("""()=>{for(const k of Object.keys(localStorage))
+          if(k.startsWith('pokesleep-strategy-u2-e2-v1:')||k==='pokesleep-strategy-e7-player-v1')
+            localStorage.removeItem(k);}""")
+        picker.reload(wait_until='domcontentloaded')
+        picker.wait_for_function("()=>window.PokeF4CIntegratedUI?.status().context==='BLOCKED'")
+        mock_key='pokesleep-strategy-u3-e3-v1:manual-sleep-template-v126'
+        global_key='pokesleep-strategy-f4c-v112:sleep-template-global-v126'
+        old_mock=picker.evaluate('k=>localStorage.getItem(k)',mock_key)
         def open_picker():
-            picker.locator('#e3-next[data-action="F4C_PROPOSE"]:not([disabled])').wait_for()
             picker.locator('#sleep-open').click()
             picker.locator('#sleep-change').click()
         open_picker()
@@ -292,6 +301,64 @@ try:
         open_picker()
         assert buttons.evaluate_all('(els)=>els.filter(e=>e.getAttribute("aria-pressed")==="true").map(e=>Number(e.dataset.id))')==expected[:5]
         assert picker.evaluate("()=>localStorage.getItem('pokesleep-strategy-e7-box-v1')")==picker_seed['pokesleep-strategy-e7-box-v1']
+        assert picker.evaluate('k=>localStorage.getItem(k)',mock_key)==old_mock,'mock sleep save must not change'
+        saved_global=picker.evaluate('k=>localStorage.getItem(k)',global_key)
+        assert json.loads(saved_global)['kind']=='GLOBAL_MANUAL_SLEEP_V126'
+        # Reordering while the picker is open must never reinterpret indices.
+        picker.evaluate("""()=>{const k='pokesleep-strategy-e7-box-v1',b=JSON.parse(localStorage.getItem(k));
+          b.items.reverse();localStorage.setItem(k,JSON.stringify(b))}""")
+        picker.locator('#edit-save').click()
+        assert picker.locator('#edit-dialog').is_visible()
+        assert picker.evaluate('k=>localStorage.getItem(k)',global_key)==saved_global
+        picker.locator('#edit-close').click()
+        picker.locator('#sleep-close').click()
+        open_picker()
+        assert buttons.count()==len(picker_items)
+        selected_names=buttons.evaluate_all("""els=>els.filter(e=>e.getAttribute('aria-pressed')==='true')
+          .map(e=>e.querySelector('.pick-name').textContent).sort()""")
+        assert selected_names==sorted(picker_items[i]['nickname'] for i in expected[:5]),selected_names
+        picker.locator('#edit-close').click()
+        picker.locator('#sleep-copy').click()
+        picker.locator('#e7-feedback-ok').click()
+        picker.locator('#sleep-close').click()
+        copied=picker.evaluate('k=>JSON.parse(localStorage.getItem(k))',global_key)
+        assert len(copied['teams'])==7 and all(t==copied['teams'][0] for t in copied['teams'])
+        picker.locator('#auto-sleep').click()
+        assert picker.locator('#sleep-open').is_disabled()
+        picker.locator('#auto-sleep').click()
+        open_picker()
+        assert buttons.evaluate_all("els=>els.filter(e=>e.getAttribute('aria-pressed')==='true').length")==5
+        picker.locator('#edit-close').click()
+        picker.locator('#sleep-close').click()
+        # A corrupt or empty Box must not show any demo Pokémon or overwrite the template.
+        before_empty=picker.evaluate('k=>localStorage.getItem(k)',global_key)
+        picker.evaluate("""()=>localStorage.setItem('pokesleep-strategy-e7-box-v1',
+          JSON.stringify({version:1,items:[]}))""")
+        picker.locator('#sleep-open').click()
+        assert '登録されていません' in picker.locator('#sleep-team-preview').inner_text()
+        assert picker.locator('#sleep-change').is_disabled()
+        assert picker.locator('#sleep-team-preview .avatar-tap').count()==0
+        assert picker.evaluate('k=>localStorage.getItem(k)',global_key)==before_empty
+        # Exercise the actual manual-event form save for another week, before
+        # stock or player setup, not just a pre-seeded event record.
+        picker.locator('#sleep-close').click()
+        picker.evaluate("raw=>localStorage.setItem('pokesleep-strategy-e7-box-v1',raw)",picker_seed['pokesleep-strategy-e7-box-v1'])
+        picker.locator('#event-details').evaluate('(el)=>el.open=true')
+        picker.locator('#event-source-select').select_option('',force=True)
+        picker.locator('#event-start').fill('2026-11-23')
+        picker.locator('#event-field').select_option('トープ洞窟',force=True)
+        picker.locator('#event-food').select_option('salad',force=True)
+        picker.locator('#event-save').click()
+        picker.wait_for_function("""()=>JSON.parse(localStorage.getItem('pokesleep-strategy-u3-e3-v1:selected'))?.id
+          ==='manual:2026-11-23'""")
+        picker.wait_for_function("()=>window.PokeF4CIntegratedUI?.status().context==='BLOCKED'")
+        open_picker()
+        assert buttons.count()==len(picker_items)
+        assert buttons.evaluate_all("els=>els.map(e=>Number(e.dataset.id))")==expected
+        assert buttons.evaluate_all("els=>els.filter(e=>e.getAttribute('aria-pressed')==='true').map(e=>Number(e.dataset.id))")==expected[:5]
+        assert picker.evaluate('k=>localStorage.getItem(k)',global_key)==before_empty
+        picker.locator('#edit-close').click()
+        picker.locator('#sleep-close').click()
         picker_context.close()
         browser.close()
 finally:

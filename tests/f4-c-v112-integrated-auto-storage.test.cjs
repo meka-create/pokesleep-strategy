@@ -269,3 +269,15 @@ test('v118 UI passes exact reviewed plan revision and never upgrades past to obs
  assert.match(src,/deps\.recipes,c\.clock,draftPlanRaw/);
  assert.doesNotMatch(src,/localStorage\.setItem\(/);
 });
+
+test('v154 when planning becomes ready the exact seven real manual nights feed the solver, not mock rows',()=>{
+ const {deps,state}=fake(),c=getCtx();
+ c.autoSleep=false;
+ const nights=Array.from({length:7},(_,d)=>Array.from({length:5},(_,i)=>(d+i)%6));
+ const result=auto.propose(c,{manualNights:nights,previousWeekSleepIndices:null},deps);
+ assert.equal(result.status,'PROVISIONAL',result.reason);
+ assert.deepEqual(JSON.parse(JSON.stringify(state.nights)),nights);
+ for(const w of result.slots.filter(w=>w.slot==='sleep'&&w.day>=0))
+  assert.deepEqual(Array.from(w.team),nights[w.day].map(i=>'p'+i));
+ assert.equal(auto.propose(c,{manualNights:null},deps).reason,'SLEEP_PARTIES_NOT_CONFIGURED');
+});

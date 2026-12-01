@@ -204,27 +204,44 @@ try:
             assert not errors,'Box errors: '+str(errors[:3])
             # Strategy and Box now draw the same modal sections, with separate
             # data adapters and Box-only destructive action.
-            page.goto(BASE+'U3_Strategy_UI_20261109_v50_E7.html',wait_until='domcontentloaded')
+            # The old demo roster is no longer a valid fixture. Use the same
+            # registered specimen for Strategy detail, with four teammates.
+            extra=item('エーフィ','モーモーミルク','リラックスカカオ','モーモーミルク','予備個体')
+            extra['level']=48
+            page.evaluate("""items=>{
+              localStorage.setItem('pokesleep-strategy-e7-box-v1',
+                JSON.stringify({version:1,source:'pokesleep-tool-header-mapped',items}));
+              localStorage.removeItem('pokesleep-strategy-u3-e3-v1:selected');
+            }""",box['items']+[extra])
+            page.goto(BASE+'U3_Strategy_UI_20261109_v50_E7.html?previewNow=2026-11-08T12:00',wait_until='domcontentloaded')
             assert page.evaluate('()=>Boolean(window.PokeE7PokemonDetail)')
             # Date/phase gate may hide settings before an event is selected.
             # Trigger the existing handler without altering saved conditions.
             page.locator('#sleep-open').evaluate('(el)=>el.click()')
+            page.locator('#sleep-change').click()
+            picks=page.locator('#pick-grid .pick-select')
+            assert picks.count()==5
+            for i in range(5):picks.nth(i).click()
+            page.locator('#edit-save').click()
             first=page.locator('#sleep-team-preview .avatar-tap').first
-            species=first.get_attribute('aria-label').replace('のステータス','')
+            species=box['items'][0]['pokemon']
             first.click()
             plan_dialog=page.locator('#pokemon-dialog')
             assert plan_dialog.is_visible()
             assert plan_dialog.locator('.iv-ingredient').count()==3
+            assert plan_dialog.locator('.iv-ingredient-quantity').all_text_contents()==['×1','×1','×4']
             assert plan_dialog.locator('#pokemon-extra .iv-key').all_inner_texts()==['一緒に眠った時間：']
-            assert plan_dialog.locator('#pokemon-extra .iv-value').all_inner_texts()==['—']
+            assert plan_dialog.locator('#pokemon-extra .iv-value').all_inner_texts()==['200時間未満']
             assert plan_dialog.locator('#box-delete').count()==0
             expected_tone=page.evaluate('(name)=>window.PokeE7PokemonDetail.tone(name)',species)
             actual_tone=plan_dialog.locator('#pokemon-sprite').evaluate(
                 '(el)=>el.style.getPropertyValue("--tone")')
             assert actual_tone==expected_tone,('Strategy portrait type color',species,actual_tone,expected_tone)
+            # Real nickname differs from species, unlike the old demo.
             assert plan_dialog.locator('#pokemon-base-rows>.iv-key').all_inner_texts()==[
-                '食材：','おてつだい時間：','最大所持数：'
+                'ポケモン：','食材：','おてつだい時間：','最大所持数：'
             ]
+            assert plan_dialog.locator('#pokemon-base-rows>.iv-value').first.inner_text()=='エーフィ'
             plan_shape=plan_dialog.evaluate("""(el)=>{
               const c=getComputedStyle(el),backdrop=getComputedStyle(el,'::backdrop');
               return {position:c.position,bottom:c.bottom,left:c.left,right:c.right,
