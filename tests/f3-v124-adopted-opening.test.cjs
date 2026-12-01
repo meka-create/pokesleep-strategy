@@ -125,3 +125,15 @@ test('v124: Prep uses same verified Box/recipe plan, original 5:4 UI is pinned',
  assert.match(sw,/'\.\.\/f3\/f3-adopted-opening-v124\.js'/);
  assert.match(read('e7-preview/e7-ingredient-size-v123.css'),/scale\(1\.13\)/);
 });
+
+test('v157: F3 adopted-opening verification shares retired carry and manual-night freshness policy',()=>{
+ const ui=read('e7-preview/e7-f3-prep-goals-v88.js'),strategy=read('e7-preview/e7-f4c-integrated-v112.js');
+ for(const source of [ui,strategy])assert.match(source,/previousCarryRevision:null/);
+ assert.doesNotMatch(ui,/Store\.key\('carry'|carryRaw/);
+ assert.match(ui,/adopted\.plan\?\.previousWeekCarryUnknown!==true/);
+ assert.match(ui,/Store\.readSleep\(localStorage,c,ids\)/);
+ assert.match(ui,/nights\.status!=='SLEEP_READY'\|\|adopted\.slots\.some/);
+ assert.match(ui,/fresh\.bag!==ctx\.bag/);
+ assert.match(ui,/syncFreeCapacity\(result\.goals,ctx\.bag\)/);
+ assert.match(ui,/latest\.inventoryRevision!==c\.inventoryRevision/);
+});

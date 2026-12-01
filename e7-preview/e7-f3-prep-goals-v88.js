@@ -224,11 +224,10 @@ async function applyAdoptedOpening(ctx,base,token){
    explanation('採用済み作戦の条件を照合できないため、時間別生産は未控除です。');return;
   }
   const prefs='pokesleep-strategy-f3-v120:prep:'+ctx.week+':'+encodeURIComponent(ctx.id);
-  const carry=Store.key('carry',ctx.week,ctx.id);
-  const carryRaw=localStorage.getItem(carry);
+  // v136 retired prior-Sunday input. Match the actual F4 context;
+  // retain any legacy carry record without reading or interpreting it.
   const c={...original,
-   previousCarryRevision:carryRaw?
-    (JSON.parse(carryRaw)?.revision||'INVALID_CARRY'):null,
+   previousCarryRevision:null,
    prepPreferenceRevision:localStorage.getItem(prefs)||null};
   const model=await sourceModels();
   const ids=await Store.verifyExistingIdentities(localStorage,c.privateBoxRows,{
@@ -255,8 +254,17 @@ async function applyAdoptedOpening(ctx,base,token){
    }
    const adopted=Store.readPlan(localStorage,c,ids,roster.sourceCommit,
    window.PokeRecipes,c.clock);
-  if(adopted.status!=='ADOPTED'){
+  if(adopted.status!=='ADOPTED'||adopted.plan?.previousWeekCarryUnknown!==true){
    explanation('採用済み作戦が現在の条件と一致しないため、生産予測を控除していません。再提案・採用後に更新されます。');return;
+  }
+  // Match U3's adopted-plan freshness gate: a changed or unresolved manual
+  // sleep template must not fund a lower preparation target.
+  if(!c.autoSleep){
+   const nights=Store.readSleep(localStorage,c,ids);
+   if(nights.status!=='SLEEP_READY'||adopted.slots.some(w=>w.slot==='sleep'&&w.day>=0&&
+    (!nights.teams[w.day]||w.teamIndices.join('|')!==nights.teams[w.day].join('|')))){
+    explanation('採用済み作戦と睡眠編成が一致しないため、生産予測は未控除です。');return;
+   }
   }
   const result=Model.calculate({ctx:c,plan:adopted.plan,identity:ids,
    roster:{...roster,profiles:adjusted.profiles},recipes:window.PokeRecipes,
@@ -271,10 +279,15 @@ async function applyAdoptedOpening(ctx,base,token){
   }
   // Check immutable owner inputs once more after all async work.
   const fresh=readContext();
-   if(fresh.week!==ctx.week||fresh.id!==ctx.id||
-    fresh.revision!==ctx.revision||fresh.pot!==ctx.pot||
+   if(fresh.week!==ctx.week||fresh.id!==ctx.id||fresh.draft||
+    fresh.revision!==ctx.revision||fresh.pot!==ctx.pot||fresh.bag!==ctx.bag||
     JSON.stringify(fresh.current)!==JSON.stringify(ctx.current)||
     fresh.eventPotMultiplier!==ctx.eventPotMultiplier)return;
+   const latest=Bridge.readContext(localStorage,{scope:Scope,e1:E1,weekClock:Clock},instant);
+   if(latest.status!=='CONTEXT_READY'||latest.weekStart!==c.weekStart||latest.eventId!==c.eventId||
+    latest.conditionRevision!==c.conditionRevision||latest.inventoryRevision!==c.inventoryRevision||
+    latest.autoSleep!==c.autoSleep||JSON.stringify(latest.player)!==JSON.stringify(c.player)||
+    JSON.stringify(latest.savedBerrySetup)!==JSON.stringify(c.savedBerrySetup))return;
    if(localStorage.getItem(k)!==adopted.revision||
     localStorage.getItem('pokesleep-strategy-e7-box-v1')!==ids.boxRaw||
    localStorage.getItem(Store.LEDGER)!==ids.ledgerRevision||

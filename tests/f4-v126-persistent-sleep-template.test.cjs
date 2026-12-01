@@ -122,7 +122,8 @@ test('v126: copied nights, manual mode, deletion and preview use the same player
  const mock=fs.readFileSync(path.resolve(__dirname,'../e7-preview/U3_Strategy_UI_20261109_v50_E7.html'),'utf8');
  const sw=fs.readFileSync(path.resolve(__dirname,'../e7-preview/e7-sw-v50.js'),'utf8');
  assert.match(real,/store\.migrateSleep\(localStorage,c,refs\)/);
- assert.match(real,/store\.saveSleep\(localStorage,c,s\.refs,teams\)/);
+ assert.match(real,/store\.saveSleep\(localStorage,c,s\.refs,teams,\{changedDays,expectedRaw:s\.globalRaw\}\)/);
+ assert.match(real,/saveNight\(teams,editFingerprint,\[sleepDay\]\)/);
  assert.match(mock,/const MANUAL_SLEEP_GLOBAL='pokesleep-strategy-u3-e3-v1:manual-sleep-template-v126'/);
  assert.match(mock,/let manualSleep=readGlobalManualSleep\(\)/);
  assert.match(mock,/if\(!storeSleepPreference\(\)\)/);
@@ -140,4 +141,47 @@ test('v154 player-global sleep can be read and saved without a planning context;
  const result=store.readSleep(s,c,partial);
  assert.equal(result.status,'BLOCKED');
  assert.deepEqual(JSON.parse(JSON.stringify(result.teams)),[mon,null,null,null,null,null,null]);
+});
+
+test('v157: editing one night preserves unmapped stable-ID rows and only explicit copy replaces them',()=>{
+ const s=storage(),c={status:'SLEEP_CONTEXT_READY',weekStart:null,eventId:null};
+ assert.equal(store.saveSleep(s,c,identity,week()).status,'SLEEP_SAVED');
+ const raw=s.getItem(store.SLEEP_GLOBAL),original=JSON.parse(raw).teams;
+ const partial={...identity,byId:new Map([...identity.byId].filter(([id])=>id!==opaque(5)))};
+ const mapped=store.readSleep(s,c,partial);
+ assert.equal(mapped.status,'BLOCKED');
+ const edited=JSON.parse(JSON.stringify(mapped.teams));edited[0]=[0,1,2,3,6];
+ assert.equal(store.saveSleep(s,c,partial,edited,{changedDays:[0],expectedRaw:raw}).status,'SLEEP_SAVED');
+ const preserved=JSON.parse(s.getItem(store.SLEEP_GLOBAL)).teams;
+ assert.deepEqual(preserved.slice(1),original.slice(1),'unmapped nights must be preserved exactly');
+ assert.deepEqual(preserved[0],edited[0].map(i=>identity.ids[i]));
+ assert.equal(store.readSleep(s,c,partial).status,'BLOCKED');
+ assert.deepEqual(JSON.parse(JSON.stringify(store.readSleep(s,c,identity).teams))[1],tue);
+ assert.equal(store.saveSleep(s,c,partial,edited,{changedDays:[0],expectedRaw:raw}).reason,'SLEEP_CONCURRENT_UPDATE');
+ const all=Array.from({length:7},()=>[...mon]);
+ assert.equal(store.saveSleep(s,c,partial,all,{expectedRaw:s.getItem(store.SLEEP_GLOBAL)}).status,'SLEEP_SAVED');
+ assert.equal(store.readSleep(s,c,partial).status,'SLEEP_READY');
+});
+test('v157: partial legacy night edit preserves other rows without mutating the source',()=>{
+ const s=storage(),c=ctx(),k=store.key('sleep',c.weekStart,c.eventId);
+ const old={version:1,weekStart:c.weekStart,eventId:c.eventId,teams:week().map(row=>row&&row.map(i=>identity.ids[i]))};
+ s.setItem(k,JSON.stringify(old));
+ const partial={...identity,byId:new Map([...identity.byId].filter(([id])=>id!==opaque(5)))};
+ const mapped=store.migrateSleep(s,c,partial);
+ assert.equal(mapped.status,'BLOCKED');assert.equal(s.getItem(store.SLEEP_GLOBAL),null);
+ const edit=JSON.parse(JSON.stringify(mapped.teams));edit[0]=[0,1,2,3,6];
+ assert.equal(store.saveSleep(s,c,partial,edit,{changedDays:[0],expectedRaw:null}).status,'SLEEP_SAVED');
+ assert.deepEqual(JSON.parse(s.getItem(store.SLEEP_GLOBAL)).teams.slice(1),old.teams.slice(1));
+ assert.equal(s.getItem(k),JSON.stringify(old));
+});
+
+test('v157: ambiguous legacy source cannot be silently replaced by a single-night edit',()=>{
+ const s=storage(),c={status:'SLEEP_CONTEXT_READY',weekStart:null,eventId:null};
+ for(const id of ['event:A','event:B']){
+  const k=store.key('sleep',week1,id);
+  s.setItem(k,JSON.stringify({version:1,weekStart:week1,eventId:id,teams:week().map(row=>row&&row.map(i=>identity.ids[i]))}));
+ }
+ const before=JSON.stringify([...s.db]);
+ assert.equal(store.saveSleep(s,c,identity,week(),{changedDays:[0],expectedRaw:null}).reason,'LEGACY_SLEEP_EDIT_SCOPE_UNVERIFIED');
+ assert.equal(JSON.stringify([...s.db]),before);
 });

@@ -671,7 +671,7 @@ async function openSleep(){
   const signature=sleepSignature(c);
   // Fixed original-data fetch is OPTIONAL for sleep display/editing. A slow
   // or offline calculation model may delay advisory badges, never the Box.
-  const session={c,refs,eligible:null,signature,teams:nights.teams||empty(),
+  const session={c,refs,eligible:null,signature,globalRaw:localStorage.getItem(store.SLEEP_GLOBAL),teams:nights.teams||empty(),
    problem:nights.status==='BLOCKED'?'保存済み睡眠編成を照合できません。個体を選び直してください。':''};
   sleepSession=session;sleepDay=0;drawSleep();
   void models().then(mods=>{
@@ -734,23 +734,27 @@ function beginEdit(){
  q('edit-title').textContent=DAYS[sleepDay]+'曜日 · 睡眠編成';
  drawEditor();q('edit-dialog').showModal();
 }
-function saveNight(teams,fingerprint){
+function saveNight(teams,fingerprint,changedDays){
  const s=sleepSession,c=sleepContext();
  if(!sleepCurrent()||fingerprint!==s?.signature){
   sleepNotice('編集中に保存内容が変わりました。睡眠編成を開き直してください。');return false;
  }
- const saved=store.saveSleep(localStorage,c,s.refs,teams);
+ const saved=store.saveSleep(localStorage,c,s.refs,teams,{changedDays,expectedRaw:s.globalRaw});
  if(saved.status!=='SLEEP_SAVED'){
   sleepNotice('睡眠編成を保存できませんでした：'+saved.reason);return false;
  }
- s.teams=teams;s.problem='';s.signature=sleepSignature(c);draft=null;lastKey='';
+ const restored=store.readSleep(localStorage,c,s.refs);
+ s.teams=restored.teams||teams;
+ s.problem=restored.status==='BLOCKED'?'保存済み睡眠編成を照合できません。個体を選び直してください。':'';
+ s.globalRaw=localStorage.getItem(store.SLEEP_GLOBAL);
+ s.signature=sleepSignature(c);draft=null;lastKey='';
  void synchronize(true);return true;
 }
 function saveEdit(){
  if(!sleepSession||editPicks.length!==5||new Set(editPicks).size!==5)return;
  const teams=sleepSession.teams.map(x=>x?[...x]:null);
  teams[sleepDay]=[...editPicks];
- if(saveNight(teams,editFingerprint)){
+ if(saveNight(teams,editFingerprint,[sleepDay])){
   q('edit-dialog').close();drawSleep();root.PokeUI?.toast('睡眠編成を保存しました');
  }
 }

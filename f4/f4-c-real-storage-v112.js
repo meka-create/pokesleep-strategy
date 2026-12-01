@@ -293,10 +293,11 @@
   if(!sleepShape(v))return fail('SLEEP_SAVE_INVALID');
   if(!uniqueUsed(v.teams.filter(Boolean).flat(),identity))
    return {...fail('SAVED_SLEEP_INDIVIDUAL_CHANGED'),
-    teams:v.teams.map(row=>row&&uniqueUsed(row,identity)?row.map(id=>identity.byId.get(id)):null)};
+    teams:v.teams.map(row=>row&&uniqueUsed(row,identity)?row.map(id=>identity.byId.get(id)):null),
+    stableTeams:v.teams.map(row=>row&&[...row])};
   return {status:'SLEEP_READY',source:scope,
    teams:v.teams.map(row=>row===null?null:row.map(id=>identity.byId.get(id))),
-   revision:v.revision??null};
+   revision:v.revision??null,stableTeams:v.teams.map(row=>row&&[...row])};
  }
  function legacySleep(storage,ctx,identity){
   const own=ctx.weekStart&&ctx.eventId?entry(storage,key('sleep',ctx.weekStart,ctx.eventId)):{value:null};
@@ -342,7 +343,7 @@
    return legacySleep(storage,ctx,identity);
   }catch(_){return fail('SAVED_SLEEP_READ_FAILED');}
  }
- function saveSleep(storage,ctx,identity,teams){
+ function saveSleep(storage,ctx,identity,teams,options={}){
   try{
    if(!sleepOwnerOK(ctx)||identity?.status!=='IDENTITIES_READY')
     return fail('BOX_NOT_VERIFIED');
@@ -352,12 +353,33 @@
       storage.getItem(LEDGER)!==identity.ledgerRevision)
     return fail('BOX_CHANGED_BEFORE_SLEEP_SAVE');
    const before=entry(storage,SLEEP_GLOBAL);
+   if(Object.hasOwn(options,'expectedRaw')&&before.raw!==options.expectedRaw)
+    return fail('SLEEP_CONCURRENT_UPDATE');
    if(before.raw!==null){
     if(before.value?.kind!=='GLOBAL_MANUAL_SLEEP_V126'||
-     !sleepShape(before.value))return fail('GLOBAL_SLEEP_SAVE_INVALID');
+     !sleepShape(before.value)||typeof before.value.revision!=='string'||!before.value.revision)
+     return fail('GLOBAL_SLEEP_SAVE_INVALID');
+   }
+   let next=ids;
+   // Single-night edits replace ONLY explicitly edited nights. An unmapped
+   // stable-ID row in another night is not the same thing as an empty night.
+   // Keep its opaque IDs without permitting them as a real plan.
+   if(options.changedDays!==undefined){
+    const days=options.changedDays;
+    if(!Array.isArray(days)||!days.length||new Set(days).size!==days.length||
+     days.some(d=>!Number.isInteger(d)||d<0||d>6||ids[d]===null))
+     return fail('SLEEP_EDIT_SCOPE_INVALID');
+    let prior=before.value?.teams;
+    if(!prior){
+     const legacy=legacySleep(storage,ctx,identity);
+     if(legacy.status!=='EMPTY'&&!legacy.stableTeams)
+      return fail('LEGACY_SLEEP_EDIT_SCOPE_UNVERIFIED');
+     prior=legacy.stableTeams||Array(7).fill(null);
+    }
+    next=prior.map((row,d)=>days.includes(d)?ids[d]:row);
    }
    const raw=JSON.stringify({version:1,kind:'GLOBAL_MANUAL_SLEEP_V126',
-     teams:ids,revision:depsRevision()});
+     teams:next,revision:depsRevision()});
    if(storage.getItem(SLEEP_GLOBAL)!==before.raw)
     return fail('SLEEP_CONCURRENT_UPDATE');
    storage.setItem(SLEEP_GLOBAL,raw);
