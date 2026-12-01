@@ -282,6 +282,7 @@ try:
           if(k.startsWith('pokesleep-strategy-u2-e2-v1:')||k==='pokesleep-strategy-e7-player-v1')
             localStorage.removeItem(k);}""")
         picker.reload(wait_until='domcontentloaded')
+        picker.wait_for_function("()=>window.PokeF4CIntegratedUI?.status().context==='BLOCKED'")
         mock_key='pokesleep-strategy-u3-e3-v1:manual-sleep-template-v126'
         global_key='pokesleep-strategy-f4c-v112:sleep-template-global-v126'
         old_mock=picker.evaluate('k=>localStorage.getItem(k)',mock_key)
@@ -338,6 +339,26 @@ try:
         assert picker.locator('#sleep-change').is_disabled()
         assert picker.locator('#sleep-team-preview .avatar-tap').count()==0
         assert picker.evaluate('k=>localStorage.getItem(k)',global_key)==before_empty
+        # Exercise the actual manual-event form save for another week, before
+        # stock or player setup, not just a pre-seeded event record.
+        picker.locator('#sleep-close').click()
+        picker.evaluate("raw=>localStorage.setItem('pokesleep-strategy-e7-box-v1',raw)",picker_seed['pokesleep-strategy-e7-box-v1'])
+        picker.locator('#event-details').evaluate('(el)=>el.open=true')
+        picker.locator('#event-source-select').select_option('',force=True)
+        picker.locator('#event-start').fill('2026-11-23')
+        picker.locator('#event-field').select_option('トープ洞窟',force=True)
+        picker.locator('#event-food').select_option('salad',force=True)
+        picker.locator('#event-save').click()
+        picker.wait_for_function("""()=>JSON.parse(localStorage.getItem('pokesleep-strategy-u3-e3-v1:selected'))?.id
+          ==='manual:2026-11-23'""")
+        picker.wait_for_function("()=>window.PokeF4CIntegratedUI?.status().context==='BLOCKED'")
+        open_picker()
+        assert buttons.count()==len(picker_items)
+        assert buttons.evaluate_all("els=>els.map(e=>Number(e.dataset.id))")==expected
+        assert buttons.evaluate_all("els=>els.filter(e=>e.getAttribute('aria-pressed')==='true').map(e=>Number(e.dataset.id))")==expected[:5]
+        assert picker.evaluate('k=>localStorage.getItem(k)',global_key)==before_empty
+        picker.locator('#edit-close').click()
+        picker.locator('#sleep-close').click()
         picker_context.close()
         browser.close()
 finally:

@@ -103,7 +103,7 @@ function label(i,rows=data?.privateBoxRows){
  return row?(row.nickname||row.pokemon):'未設定';
 }
 function itemAt(i,rows=data?.privateBoxRows){return rows?.[i]||null;}
-function realAvatar(i,rows=data?.privateBoxRows){
+function realAvatar(i,rows=data?.privateBoxRows,canInspect=null){
  const item=itemAt(i,rows),tile=textNode('div',undefined,'mon');
  if(!item)return textNode('span','未設定','hint');
  tile.append(textNode('span','Lv.'+item.level,'mon-level'));
@@ -113,7 +113,10 @@ function realAvatar(i,rows=data?.privateBoxRows){
  if(root.PokeSprite)btn.innerHTML=root.PokeSprite.icon(item);
  else btn.textContent=item.pokemon.slice(0,2);
  btn.setAttribute('aria-label',(item.nickname||item.pokemon)+'のステータス');
- btn.addEventListener('click',()=>showDetail(item));
+ btn.addEventListener('click',()=>{
+  if(canInspect&&!canInspect()){sleepNotice('ボックスが変更されました。開き直してください。');return;}
+  showDetail(item);
+ });
  tile.append(btn,textNode('span',label(i,rows),'mon-name'));return tile;
 }
 function patchDetailStats(version,stats){
@@ -608,10 +611,13 @@ function closeSleepSession(){
  ++sleepReadToken;sleepBusy=false;sleepSession=null;editPicks=[];editFingerprint='';
  for(const id of ['edit-dialog','sleep-dialog'])if(q(id)?.open)q(id).close();
 }
+function sleepSnapshotCurrent(c=sleepContext()){
+ return !!sleepSession&&!!sleepSession.refs&&c.status==='SLEEP_CONTEXT_READY'&&
+  !sleepAuto()&&sleepSession.signature===sleepSignature(c);
+}
 function sleepCurrent(){
  const c=sleepContext();
- return !!sleepSession&&!!sleepSession.refs&&c.status==='SLEEP_CONTEXT_READY'&&
-  c.clock.phase==='BEFORE'&&!sleepAuto()&&sleepSession.signature===sleepSignature(c);
+ return sleepSnapshotCurrent(c)&&c.clock.phase==='BEFORE';
 }
 function sleepWeek(c){
  if(c.weekStart)return c.weekStart;
@@ -625,7 +631,7 @@ function drawSleep(){
  nav('sleep-day-nav',sleepDay,d=>{sleepDay=d;drawSleep();},sleepWeek(s.c));
  const target=q('sleep-team-preview');target.replaceChildren();
  const chosen=s.teams?.[sleepDay];
- if(chosen)for(const i of chosen)target.append(realAvatar(i,s.c.privateBoxRows));
+ if(chosen)for(const i of chosen)target.append(realAvatar(i,s.c.privateBoxRows,()=>sleepSnapshotCurrent()));
  else target.append(textNode('p',s.problem||'この夜の睡眠編成は未設定です。','hint'));
  root.PokeSprite?.enhance(target);
  const editable=!!s.refs&&s.c.clock?.phase==='BEFORE'&&!sleepAuto();
@@ -662,20 +668,23 @@ async function openSleep(){
   }
   const nights=store.migrateSleep(localStorage,c,refs);
   const signature=sleepSignature(c);
-  let eligible=null;
-  try{
-   const mods=await models();
+  // Fixed original-data fetch is OPTIONAL for sleep display/editing. A slow
+  // or offline calculation model may delay advisory badges, never the Box.
+  const session={c,refs,eligible:null,signature,teams:nights.teams||empty(),
+   problem:nights.status==='BLOCKED'?'保存済み睡眠編成を照合できません。個体を選び直してください。':''};
+  sleepSession=session;sleepDay=0;drawSleep();
+  void models().then(mods=>{
+   if(token!==sleepReadToken||sleepSession!==session||!sleepSnapshotCurrent())return;
    const result=deps.roster.adapt({items:c.privateBoxRows,camp:false,fieldBonus:0,favoriteTypes:[]},
     {snapshot:mods.snapshot,traits:mods.traits,legal:deps.legal,rates:deps.rates,master:deps.master});
-   if(result.status==='READY')eligible=new Set(result.profiles.map(p=>Number(p.id.slice(1))));
-  }catch(_){}
-  if(token!==sleepReadToken||!q('sleep-dialog').open)return;
-  if(signature!==sleepSignature(sleepContext())){
-   closeSleepSession();sleepNotice('保存内容が変更されました。睡眠編成を開き直してください。');return;
-  }
-  sleepSession={c,refs,eligible,signature,teams:nights.teams||empty(),
-   problem:nights.status==='BLOCKED'?'保存済み睡眠編成を照合できません。個体を選び直してください。':''};
-  sleepDay=0;drawSleep();
+   if(result.status!=='READY')return;
+   session.eligible=new Set(result.profiles.map(p=>Number(p.id.slice(1))));
+   if(q('edit-dialog').open)for(const button of q('pick-grid').querySelectorAll('.pick-select')){
+    const meta=button.querySelector('.pick-meta');
+    if(meta&&!session.eligible.has(Number(button.dataset.id))&&!meta.querySelector('.sleep-ineligible'))
+     meta.append(textNode('span','作戦計算対象外','hint sleep-ineligible'));
+   }
+  }).catch(()=>{});
  }catch(_){
   if(token!==sleepReadToken||!q('sleep-dialog').open)return;
   sleepSession={c:{clock:{phase:'ENDED'}},refs:null,teams:[],problem:'ボックスを読み込めません。'};
@@ -705,7 +714,7 @@ function drawEditor(){
   const meta=textNode('span',undefined,'pick-meta');
   meta.append(textNode('span','Lv.'+item.level,'pick-level'),
    textNode('span',label(i,s.c.privateBoxRows),'pick-name'));
-  if(s.eligible&&!s.eligible.has(i))meta.append(textNode('span','作戦計算対象外','hint'));
+  if(s.eligible&&!s.eligible.has(i))meta.append(textNode('span','作戦計算対象外','hint sleep-ineligible'));
   choose.append(meta,textNode('span',on?'✓':'','selected-check'));
   choose.addEventListener('click',()=>{
    if(!sleepCurrent()){sleepNotice('ボックスが変更されました。開き直してください。');return;}

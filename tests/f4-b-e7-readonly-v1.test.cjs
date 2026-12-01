@@ -289,3 +289,17 @@ test('v154 sleep-only read never needs event conditions, inventory or player and
  put(s,box,{version:1,items:[{pokemon:'ミュウ',level:0}]});
  assert.equal(f4b.readSleepContext(s,deps,instant).status,'BLOCKED');
 });
+
+test('v154 same-week official/manual and next-week owners all resolve the same global Box independently',()=>{
+ const s=storage(),box='pokesleep-strategy-e7-box-v1',sel='pokesleep-strategy-u3-e3-v1:selected';
+ const items=[{pokemon:'ミュウ',level:60},{pokemon:'キュウコン (アローラ)',level:52}];
+ put(s,box,{version:1,items});
+ for(const [weekStart,id] of [[W,'pokesleep-tool:skill week:'+W],[W,'manual:'+W],
+  ['2026-11-23','manual:2026-11-23']]){
+  put(s,sel,{weekStart,id});
+  const c=f4b.readSleepContext(s,deps,instant);
+  assert.equal(c.status,'SLEEP_CONTEXT_READY');
+  assert.equal(c.eventId,id);
+  assert.deepEqual(JSON.parse(JSON.stringify(c.privateBoxRows)),items);
+ }
+});

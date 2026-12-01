@@ -237,9 +237,11 @@ try:
             actual_tone=plan_dialog.locator('#pokemon-sprite').evaluate(
                 '(el)=>el.style.getPropertyValue("--tone")')
             assert actual_tone==expected_tone,('Strategy portrait type color',species,actual_tone,expected_tone)
+            # Real nickname differs from species, unlike the old demo.
             assert plan_dialog.locator('#pokemon-base-rows>.iv-key').all_inner_texts()==[
-                '食材：','おてつだい時間：','最大所持数：'
+                'ポケモン：','食材：','おてつだい時間：','最大所持数：'
             ]
+            assert plan_dialog.locator('#pokemon-base-rows>.iv-value').first.inner_text()=='エーフィ'
             plan_shape=plan_dialog.evaluate("""(el)=>{
               const c=getComputedStyle(el),backdrop=getComputedStyle(el,'::backdrop');
               return {position:c.position,bottom:c.bottom,left:c.left,right:c.right,
