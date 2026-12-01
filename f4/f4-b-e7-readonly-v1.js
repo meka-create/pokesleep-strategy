@@ -106,6 +106,27 @@
    return fail('INVALID_SAVED_DATA','イベント別の保存情報を検証できません。');
   }
  }
+ // Manual sleep is player-global: event stock/conditions/player are NOT prerequisites.
+ function readSleepContext(storage,deps={},instant){
+  try{
+   if(!storage?.getItem||!deps.weekClock?.build||!deps.scope?.validWeek||
+    !deps.scope?.validEventId)return fail('SLEEP_DEPENDENCIES_MISSING');
+   const sel=readJson(storage,K.selected);
+   if(sel&&(!deps.scope.validWeek(sel.weekStart)||!deps.scope.validEventId(sel.id)))
+    return fail('SLEEP_EVENT_INVALID','イベントの選択情報を確認してください。');
+   const clock=sel?deps.weekClock.build(sel.weekStart,instant):null;
+   if(sel&&clock?.status!=='TIMELINE_READY')
+    return fail('INVALID_CLOCK','ゲーム週の時刻を確認してください。');
+   const box=readJson(storage,K.box);
+   if(box!==null&&(box.version!==1||!Array.isArray(box.items)||
+    box.items.length>10000||box.items.some(x=>!plain(x)||typeof x.pokemon!=='string'||
+      !x.pokemon.trim()||!Number.isSafeInteger(x.level)||x.level<1||x.level>100)))
+    return fail('BOX_INVALID','ボックスの登録状態を確認してください。');
+   return {status:'SLEEP_CONTEXT_READY',weekStart:sel?.weekStart||null,
+    eventId:sel?.id||null,clock:clock||{phase:'BEFORE'},privateBoxRows:box?.items||[],
+    writesSavedData:false,weeklyEnergyCertified:false};
+  }catch(_){return fail('INVALID_SLEEP_DATA','睡眠編成用のボックスを読み込めません。');}
+ }
  function publicStatus(ctx){
   if(ctx?.status!=='CONTEXT_READY')return ctx||fail('NO_CONTEXT');
   return Object.freeze({status:'CONTEXT_READY',weekStart:ctx.weekStart,
@@ -427,7 +448,7 @@
    weeklyEnergyCertified:false,writesSavedData:false,
    privateIndividualDataInResult:false};
  }
- return Object.freeze({readContext,publicStatus,buildNeutralInput,reference,
+ return Object.freeze({readContext,readSleepContext,publicStatus,buildNeutralInput,reference,
   statefulScenario,healerFirstReference,itemAwareReference,
   banquetReleaseReadiness,keyFor});
 });

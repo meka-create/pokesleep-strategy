@@ -25,6 +25,9 @@
  const ownerOK=ctx=>ctx?.status==='CONTEXT_READY'&&weekOK(ctx.weekStart)&&
   typeof ctx.eventId==='string'&&ctx.eventId.length>0&&ctx.eventId.length<=160&&
   typeof ctx.conditionRevision==='string'&&typeof ctx.inventoryRevision==='string';
+ const sleepOwnerOK=ctx=>ownerOK(ctx)||ctx?.status==='SLEEP_CONTEXT_READY'&&
+  (ctx.weekStart===null&&ctx.eventId===null||weekOK(ctx.weekStart)&&
+   typeof ctx.eventId==='string'&&ctx.eventId.length>0&&ctx.eventId.length<=160);
  const planningBasis=ctx=>JSON.stringify([ctx.fields,ctx.player,
   ctx.savedBerrySetup??null,ctx.autoSleep,ctx.previousCarryRevision??null,
   ...(ctx.prepPreferenceRevision?[ctx.prepPreferenceRevision]:[])]);
@@ -38,7 +41,7 @@
  };
  const hex=bytes=>[...bytes].map(b=>b.toString(16).padStart(2,'0')).join('');
  async function hashes(rows,salt,crypto){
-  if(!Array.isArray(rows)||rows.length<5||rows.length>10000||
+  if(!Array.isArray(rows)||rows.length<1||rows.length>10000||
    !/^[0-9a-f]{32}$/.test(salt)||!crypto?.subtle||
    typeof TextEncoder==='undefined')return null;
   const encoder=new TextEncoder(),out=[];
@@ -289,13 +292,14 @@
  function mapSleep(v,identity,scope){
   if(!sleepShape(v))return fail('SLEEP_SAVE_INVALID');
   if(!uniqueUsed(v.teams.filter(Boolean).flat(),identity))
-   return fail('SAVED_SLEEP_INDIVIDUAL_CHANGED');
+   return {...fail('SAVED_SLEEP_INDIVIDUAL_CHANGED'),
+    teams:v.teams.map(row=>row&&uniqueUsed(row,identity)?row.map(id=>identity.byId.get(id)):null)};
   return {status:'SLEEP_READY',source:scope,
    teams:v.teams.map(row=>row===null?null:row.map(id=>identity.byId.get(id))),
    revision:v.revision??null};
  }
  function legacySleep(storage,ctx,identity){
-  const own=entry(storage,key('sleep',ctx.weekStart,ctx.eventId));
+  const own=ctx.weekStart&&ctx.eventId?entry(storage,key('sleep',ctx.weekStart,ctx.eventId)):{value:null};
   if(own.value){
    const v=own.value;
    if(v.version!==1||v.weekStart!==ctx.weekStart||v.eventId!==ctx.eventId)
@@ -325,7 +329,7 @@
  }
  function readSleep(storage,ctx,identity){
   try{
-   if(!ownerOK(ctx)||identity?.status!=='IDENTITIES_READY')
+   if(!sleepOwnerOK(ctx)||identity?.status!=='IDENTITIES_READY')
     return fail('BOX_NOT_VERIFIED');
    const current=entry(storage,SLEEP_GLOBAL);
    if(current.raw!==null){
@@ -340,7 +344,7 @@
  }
  function saveSleep(storage,ctx,identity,teams){
   try{
-   if(!ownerOK(ctx)||identity?.status!=='IDENTITIES_READY')
+   if(!sleepOwnerOK(ctx)||identity?.status!=='IDENTITIES_READY')
     return fail('BOX_NOT_VERIFIED');
    const ids=sleepIDs(teams,identity);
    if(!ids||!ids.some(Boolean))return fail('SLEEP_INPUT_INVALID');
