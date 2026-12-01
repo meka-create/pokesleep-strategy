@@ -40,6 +40,14 @@ test('M3: 29 windows, two preferred meals, 19 deliberately empty meals are expli
  const expected=Object.values(chosen.requirements).reduce((a,b)=>a+b,0)*2;
  assert.equal(Object.values(x.targetDemand).reduce((a,b)=>a+b,0),expected);
  assert(x.bagOccupied>=expected);
+ const full=fixture();full.bagCapacity=expected;
+ const unrelated=model.FOOD.find(k=>!Object.hasOwn(chosen.requirements,k));
+ assert(unrelated);full.currentStock={[unrelated]:expected};
+ // The hypothetical combined bag may not fit, but the target itself does.
+ const independent=model.report(full);
+ assert.equal(independent.status,'ALIGNMENT_READY',independent.reason);
+ assert.equal(independent.bagCompatible,true);
+ assert.equal(independent.bagOccupied,expected*2);
 });
 test('M3: an additional different dish never masquerades as the chosen F3 target',()=>{
  const f=fixture();f.slots[3].recipeId=outside.id;

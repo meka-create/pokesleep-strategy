@@ -301,6 +301,58 @@ try:
         assert all(s in names for s in
           ['とびはねるカレーうどん','ごろごろねっとうサラダ','みつあつめチョコワッフル']),names
         assert page.evaluate('key=>localStorage.getItem(key)',prep_key)==before_prep
+        assert page.locator('#prep-v121-summary .prep-v121-capacity strong').inner_text()=='523 / 800個'
+        # v156: actual full bag, including an unrelated ingredient, must not
+        # block editing/saving or reduce the goal. Use the REAL inventory UI.
+        page.locator('#btn-inventory').click()
+        page.locator('input[data-key="apple"]').fill('800')
+        page.locator('#save-inventory').click()
+        stock_key=INV+suffix+':timeline'
+        saved_stock=page.evaluate('k=>localStorage.getItem(k)',stock_key)
+        assert saved_stock and json.loads(saved_stock)['currentInventory']['values']['とくせんリンゴ']==800
+        page.locator('#btn-goal').click()
+        page.reload(wait_until='domcontentloaded')
+        page.locator('#f3-prep-status[data-state="ready"]').wait_for(state='attached')
+        assert check_goals(page)==277
+        assert page.locator('#prep-v121-summary .prep-v121-capacity strong').inner_text()=='523 / 800個'
+        page.locator('#e6-prep-save').click()
+        assert page.locator('#prep-meal-curry option[value="2"]').count()==1
+        page.locator('#e6-prep-save').click()
+        assert page.locator('#e6-prep-save').inner_text()=='料理・食数を変更'
+        assert check_goals(page)==277
+        assert page.evaluate('k=>localStorage.getItem(k)',stock_key)==saved_stock
+        # Saved auto allocations remain authoritative until the user edits them.
+        page.evaluate("""k=>{
+          const v=JSON.parse(localStorage.getItem(k));
+          v.targetMeals={curry:'auto',salad:'auto',dessert:'auto'};
+          localStorage.setItem(k,JSON.stringify(v));
+        }""",prep_key)
+        page.reload(wait_until='domcontentloaded')
+        assert check_goals(page)==277
+        assert page.locator('#prep-v121-summary .prep-v121-capacity strong').inner_text()=='523 / 800個'
+        page.locator('#e6-prep-save').click()
+        assert check_goals(page)==554
+        assert page.locator('#prep-v121-summary .prep-v121-capacity strong').inner_text()=='246 / 800個'
+        page.locator('#prep-v121-cancel').click()
+        assert check_goals(page)==277
+        assert page.evaluate('k=>localStorage.getItem(k)',stock_key)==saved_stock
+        # First-time proposal with the same full saved bag and no preferences.
+        legacy_pref=PREP+suffix
+        saved_legacy=page.evaluate('k=>localStorage.getItem(k)',legacy_pref)
+        page.evaluate('keys=>keys.forEach(k=>localStorage.removeItem(k))',[prep_key,legacy_pref])
+        page.reload(wait_until='domcontentloaded')
+        page.locator('[data-stock-count="1"]').click()
+        page.locator('[data-stock-type="curry"]').click()
+        page.locator('#f3-prep-status[data-state="ready"]').wait_for(state='attached')
+        n=check_goals(page)
+        assert page.locator('#prep-v121-summary .prep-v121-capacity strong').inner_text()==f'{800-n:,} / 800個'
+        page.locator('#e6-prep-save').click()
+        assert page.locator('#e6-prep-save').inner_text()=='料理・食数を変更'
+        assert page.evaluate('k=>localStorage.getItem(k)',stock_key)==saved_stock
+        # Restore the exact original preference before the existing all-meals test.
+        page.evaluate('rows=>rows.forEach(([k,v])=>localStorage.setItem(k,v))',[[prep_key,before_prep],[legacy_pref,saved_legacy]])
+        page.reload(wait_until='domcontentloaded')
+        assert check_goals(page)==277
         # When all cuisine types can actually be cooked, we must not
         # silently treat three simultaneously planned dishes as exclusive.
         page.evaluate("""key=>{
