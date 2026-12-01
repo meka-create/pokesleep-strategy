@@ -49,7 +49,8 @@ const selected=()=>val('pokesleep-strategy-u3-e3-v1:selected');
     (c.fields.food==='all'&&
      p.categories.reduce((n,cat)=>n+p.allocatedMeals[cat],0)>21))
     return {status:'BLOCKED',reason:'備蓄レシピまたは食数が現在の条件と一致しません。準備タブで保存し直してください。'};
-    // In BEFORE, F3 targets must fit real bag capacity. The three saved
+    // In BEFORE, F3 targets alone must fit bag capacity. Actual stock stays
+    // independently validated by F4 preflight. The three saved
     // category dishes are alternatives if only one weekly food can be cooked.
     // A during-week snapshot is never confused with opening inventory.
     if(c.clock?.phase==='BEFORE'){

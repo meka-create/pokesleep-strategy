@@ -66,19 +66,6 @@
       'イベント補正・鍋容量を照合できません：'+verified.reason:null};
   }catch(_){return {};}
  }
- function current(){
-  try{
-   const raw=root.PokeE7InventoryScope.read(localStorage,week,id);
-   const data=raw?root.PokeE7E1.validateInventoryTimeline(raw,week):null;
-   const values=data?.currentInventory?.values||data?.startInventory?.values||{};
-   const stock={};
-   for(const cell of document.querySelectorAll('#inventory-panel .actual-grid .food')){
-    const code=cell.dataset.item,name=cell.querySelector('.name')?.textContent?.trim();
-    stock[code]=values[name]??0;
-   }
-   return stock;
-  }catch(_){return null;}
- }
  function categories(){
   const count=Number(q('[data-stock-count][aria-pressed="true"]')?.dataset.stockCount||0);
   if(count===3)return [...types];
@@ -156,7 +143,7 @@
   return ranked.filter((r,index)=>index<5||r.id===saved?.selectedRecipes?.[type]);
  }
  function build(){
-  const cats=categories(),conf=cfg(),stock=current();
+  const cats=categories(),conf=cfg();
   const chosen={},wanted={};
   for(const c of cats){
    const top=recipeOptions(c,conf);
@@ -164,23 +151,21 @@
     recipes[c]:top[0].id;
    wanted[c]=meals[c]??'auto';
   }
-  return {categories:cats,...conf,currentStock:stock,recipes:allRecipes,
+  return {categories:cats,...conf,recipes:allRecipes,
    selectedRecipes:chosen,targetMeals:wanted};
  }
  function calculate(input){
-   if(!input.currentStock)return {status:'BLOCKED',message:'食材在庫を確認してください。'};
    if(input.eventBlocked)return {status:'BLOCKED',message:input.eventBlocked};
    return calc.make(input);
  }
  function savedResult(){
   const cats=oldCategories();
   if(!cats.length)return null;
-  const setting=cfg(),stock=current();
-  if(!stock)return {status:'BLOCKED',message:'食材在庫を確認してください。'};
+  const setting=cfg();
    if(setting.eventBlocked)return {status:'BLOCKED',message:setting.eventBlocked};
-   return calc.make({recipes:allRecipes,categories:cats,...setting,currentStock:stock,
+   return calc.make({recipes:allRecipes,categories:cats,...setting,
    selectedRecipes:saved?.selectedRecipes,
-   targetMeals:saved?.targetMeals});
+   targetMeals:saved?.allocatedMeals??saved?.targetMeals});
  }
  function preview(){if(!editing||!valid)return null;const input=build();
   return {input,result:calculate(input)};}
