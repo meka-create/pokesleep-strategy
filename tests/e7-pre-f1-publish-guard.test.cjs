@@ -97,6 +97,14 @@ test('v157: entire precache manifest and installed-app icons exist, not only dir
   assert(fs.statSync(file).isFile()&&fs.statSync(file).size>0,'missing or empty: '+rel);
  }
  const manifest=JSON.parse(read('e7-preview/e7-manifest-v50.webmanifest'));
- for(const icon of manifest.icons)assert(files.includes(icon.src),'manifest icon not precached: '+icon.src);
+ // Match the service worker's cache key: versioned manifest icon URLs
+ // deliberately carry query strings, but must resolve to a precached file.
+ const scope='https://example.test/e7-preview/';
+ const cacheKey=rel=>{
+  const url=new URL(rel,scope);url.search='';url.hash='';return url.href;
+ };
+ const precached=new Set(files.map(cacheKey));
+ for(const icon of manifest.icons)
+  assert(precached.has(cacheKey(icon.src)),'manifest icon not precached: '+icon.src);
  for(let i=1;i<=20;i++)assert(files.includes('assets/ingredients/ingredient-'+String(i).padStart(2,'0')+'.png'));
 });
