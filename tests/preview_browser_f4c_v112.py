@@ -192,6 +192,33 @@ try:
         assert page.evaluate('k=>localStorage.getItem(k)',legacy)=='{legacy-invalid-json'
         after=page.evaluate('(keys)=>Object.fromEntries(keys.map(k=>[k,localStorage.getItem(k)]))',list(seed))
         assert before==after,'Adoption must not mutate legacy mock plan or Box'
+        # Synthetic saved-plan gap; restore original fixture before remaining checks.
+        plan_key='pokesleep-strategy-f4c-v112:plan:2026-11-16:manual%3A2026-11-16'
+        original=page.evaluate('k=>localStorage.getItem(k)',plan_key)
+        gap=json.loads(original)
+        later=next(s['recipeId'] for s in gap['slots'][2:] if s['recipeId'])
+        gap['slots'][1]['recipeId']=None
+        gap['slots'][2]['recipeId']=later
+        page.evaluate('([k,v])=>localStorage.setItem(k,v)',[plan_key,json.dumps(gap)])
+        page.reload(wait_until='domcontentloaded')
+        page.locator('#week-content').wait_for(state='visible',timeout=30000)
+        missing=page.locator('#slots .slot[data-slot="morning"] details.meal-details')
+        assert missing.locator('summary').inner_text().strip()=='料理なし'
+        assert not missing.locator('.m2-reserve').is_visible()
+        expected=page.evaluate("""slots=>{
+          const catalog=new Map(PokeRecipes.map(r=>[r.id,r])),sum={};
+          for(const s of slots.slice(2))if(s.recipeId)
+            for(const [k,n] of Object.entries(catalog.get(s.recipeId).requirements))
+              sum[PokeMaster.ingredients[k]]=(sum[PokeMaster.ingredients[k]]||0)+n;
+          return Object.entries(sum).map(([name,n])=>name+'：最低'+n+'個').sort();
+        }""",gap['slots'])
+        missing.locator('summary').click()
+        assert missing.locator('.m2-reserve-title').inner_text()=='最低残す（この枠の終了時）'
+        actual_titles=sorted(missing.locator('.m2-reserve-item').evaluate_all("els=>els.map(el=>el.title)"))
+        assert actual_titles==expected,(actual_titles,expected)
+        missing.locator('summary').click()
+        assert not missing.locator('.m2-reserve').is_visible()
+        page.evaluate('([k,v])=>localStorage.setItem(k,v)',[plan_key,original])
         page.reload(wait_until='domcontentloaded')
         page.locator('#week-content').wait_for(state='visible',timeout=30000)
         assert 'Lv.' in page.locator('#slots').inner_text()

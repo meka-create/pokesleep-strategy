@@ -10,7 +10,7 @@ const load=p=>{
 const counts=load('e7-preview/e7-ingredient-quantities-v79.js');
 const legality=load('f1/f1-b-legal-build-v2.js');
 const snapshot=JSON.parse(read('f1/f1-b-target-source-v1.json'));
-test('E7 v79 has pinned ingredient quantities for 66 scoped species/forms, no user Pokémon data',()=>{
+test('E7 ingredient quantities cover the frozen scope plus all added families, no user Pokémon data',()=>{
  const names=[...snapshot.targets,...legality.ADDITIONAL_FAMILIES.flat()].map(t=>t.name);
  assert.equal(new Set(names).size,names.length);
  assert.equal(counts.speciesCount,names.length);
@@ -20,7 +20,7 @@ test('E7 v79 has pinned ingredient quantities for 66 scoped species/forms, no us
  assert(src.includes(snapshot.upstream.pokemonJson.gitBlob));
  assert.doesNotMatch(src,/nickname\s*:|localStorage|sessionStorage|setItem\(/);
 });
-test('E7 v79 64 regular species return all 3 slot count candidates, never slot 1 counts for slot 3',()=>{
+test('E7 all supported regular species return all 3 slot count candidates, never slot 1 counts for slot 3',()=>{
  let checked=0;
  for(const target of [...snapshot.targets,...legality.ADDITIONAL_FAMILIES.flat()]){
   if(Object.hasOwn(legality.SPECIAL_FOODS,target.name))continue;
