@@ -162,7 +162,7 @@ test('v157: editing one night preserves unmapped stable-ID rows and only explici
  assert.equal(store.saveSleep(s,c,partial,all,{expectedRaw:s.getItem(store.SLEEP_GLOBAL)}).status,'SLEEP_SAVED');
  assert.equal(store.readSleep(s,c,partial).status,'SLEEP_READY');
 });
-test('v157: partial legacy night edit preserves other rows; ambiguous source fails without mutation',()=>{
+test('v157: partial legacy night edit preserves other rows without mutating the source',()=>{
  const s=storage(),c=ctx(),k=store.key('sleep',c.weekStart,c.eventId);
  const old={version:1,weekStart:c.weekStart,eventId:c.eventId,teams:week().map(row=>row&&row.map(i=>identity.ids[i]))};
  s.setItem(k,JSON.stringify(old));
@@ -173,4 +173,15 @@ test('v157: partial legacy night edit preserves other rows; ambiguous source fai
  assert.equal(store.saveSleep(s,c,partial,edit,{changedDays:[0],expectedRaw:null}).status,'SLEEP_SAVED');
  assert.deepEqual(JSON.parse(s.getItem(store.SLEEP_GLOBAL)).teams.slice(1),old.teams.slice(1));
  assert.equal(s.getItem(k),JSON.stringify(old));
+});
+
+test('v157: ambiguous legacy source cannot be silently replaced by a single-night edit',()=>{
+ const s=storage(),c={status:'SLEEP_CONTEXT_READY',weekStart:null,eventId:null};
+ for(const id of ['event:A','event:B']){
+  const k=store.key('sleep',week1,id);
+  s.setItem(k,JSON.stringify({version:1,weekStart:week1,eventId:id,teams:week().map(row=>row&&row.map(i=>identity.ids[i]))}));
+ }
+ const before=JSON.stringify([...s.db]);
+ assert.equal(store.saveSleep(s,c,identity,week(),{changedDays:[0],expectedRaw:null}).reason,'LEGACY_SLEEP_EDIT_SCOPE_UNVERIFIED');
+ assert.equal(JSON.stringify([...s.db]),before);
 });
