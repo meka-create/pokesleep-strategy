@@ -72,6 +72,28 @@ try:
                page.evaluate('(k)=>JSON.parse(localStorage.getItem(k)).currentInventory.values','pokesleep-strategy-u2-e2-v1:'+WEEK+':timeline')
         field=open_event(page,B)
         assert field.input_value()=='47', 'B must remain intact after A legacy migration'
+        # The former developer-panel listener protected post-start stock
+        # from saves at a simulated pre-start instant. Check the REAL save
+        # path now, with no selected-event pointer or developer UI needed.
+        saved=page.evaluate("keys=>keys.map(k=>localStorage.getItem(k))",[key(A),key(B)])
+        page.goto(BASE+'U2_Prep_Local_Ingredients_20261109_v50_E7.html?eventStart='+WEEK+
+          '&eventId='+quote(B,safe='')+'&previewNow=2026-11-08T16:00',wait_until='domcontentloaded')
+        assert page.locator('#e6-dev').count()==0
+        page.locator('#btn-inventory').click()
+        page.locator('#inventory-panel input[data-key]').first.fill('99')
+        page.locator('#save-inventory').click()
+        page.locator('#e7-feedback-dialog').wait_for(state='visible')
+        assert page.locator('#e7-feedback-title').inner_text()=='在庫を保護しました'
+        page.locator('#e7-feedback-ok').click()
+        assert page.evaluate("keys=>keys.map(k=>localStorage.getItem(k))",[key(A),key(B)])==saved
+        # Old bookmarked reset URL is still explicitly non-destructive.
+        page.goto(BASE+'U2_Prep_Local_Ingredients_20261109_v50_E7.html?eventStart='+WEEK+
+          '&eventId='+quote(B,safe='')+'&previewNow=2026-11-10T09:00&e6Reset=1',wait_until='domcontentloaded')
+        page.locator('#e7-feedback-dialog').wait_for(state='visible')
+        assert page.locator('#e7-feedback-title').inner_text()=='操作を中止しました'
+        page.locator('#e7-feedback-ok').click()
+        assert page.evaluate("keys=>keys.map(k=>localStorage.getItem(k))",[key(A),key(B)])==saved
+        assert 'e6Reset' not in page.url
         assert not errors,'Page errors: '+str(errors)
         print('E7 v78 Chromium: A/B same-week inventory isolation, migration and reload PASS')
         browser.close()

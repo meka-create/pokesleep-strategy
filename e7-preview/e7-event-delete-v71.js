@@ -1,4 +1,4 @@
-/* E7 v71: event-scoped deletion; shared by the calendar and developer reset.
+/* E7 v71: event-scoped deletion; used by the calendar; development reset UI retired in v155.
  * Never delete records by matching a week prefix. This module does not
  * mutate until the caller has displayed an explicit confirmation.
  */

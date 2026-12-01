@@ -127,7 +127,6 @@ body{padding-bottom:calc(86px + env(safe-area-inset-bottom,0px))!important}
 #event-details [aria-invalid="true"].custom-trigger,#event-details input[aria-invalid="true"],#event-details select[aria-invalid="true"],#event-save[data-attention="true"]{border:2px solid #eda59b!important;box-shadow:0 0 0 1px #eda59b55!important}
 #event-save[data-attention="true"]{outline-offset:2px}
 @media(max-width:360px){#e6-footer a{font-size:11px}}
-#e6-dev:not([open]){margin-bottom:6px}
 .u2-transfer,#phase-intro-u2,#e3-update-stock{display:none!important}
 @media(max-width:360px){#e6-footer a{font-size:11px}#e6-footer a small{font-size:9px}}
 #event-details[data-field-art] {overflow:hidden;--field-shade:linear-gradient(90deg,rgba(8,18,30,.84),rgba(8,18,30,.63) 56%,rgba(8,18,30,.5))}
@@ -136,20 +135,7 @@ body{padding-bottom:calc(86px + env(safe-area-inset-bottom,0px))!important}
 #event-details[data-field-art]>.field-heading::before {content:"";position:absolute;z-index:-1;pointer-events:none;inset:-4px -10px;border-radius:14px;background:var(--field-shade),var(--field-art) center 48% / cover;box-shadow:var(--field-ring,none)}
 #event-details[data-field-art][open]>.field-heading::before {bottom:-8px;border-radius:14px 14px 0 0}
 </style>
-<style id="e6-dev-css">
-#e6-dev{max-width:680px;margin:8px auto 10px;padding:0 12px;color:#f4f6fc;font:14px/1.45 system-ui,"Noto Sans JP",sans-serif}
-#e6-dev>summary{display:block;cursor:pointer;border:1px solid #c79e4c;border-radius:11px;background:#283c52;padding:10px 13px;font-weight:750;list-style:none;min-height:44px}
-#e6-dev>summary::-webkit-details-marker{display:none}
-#e6-dev>summary::before{content:"⚙ ";color:#ffd480}
-#e6-dev .e6-body{padding:11px;border:1px solid #5b6a7e;background:#142337;border-radius:0 0 12px 12px}
-#e6-dev .e6-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:8px 0}
-#e6-dev button{font:inherit;min-width:0;min-height:44px;border-radius:8px;padding:7px 3px;background:#354c62;border:1px solid #70879e;color:white;font-size:12px;cursor:pointer}
-#e6-dev button[aria-pressed="true"]{background:#f5cd75;border-color:#f5cd75;color:#131d2e;font-weight:800}
-#e6-dev #e6-reset{width:100%;background:none;border-color:#a77575;color:#ffd6ce}
-#e6-dev .e6-note{font-size:12px;color:#d2dce6;margin:6px 0}
-#e6-dev .e6-info{color:#ffdc91;font-weight:650}
-#e6-dev strong{color:#fff}
-</style>
+
 <style id="e6-v41-berry-colors">
 /* Native values remain authoritative; custom combobox follows the other U3 fields. */
 .e6-berry-choices .custom-select{width:100%}
@@ -287,19 +273,7 @@ body{padding-bottom:calc(86px + env(safe-area-inset-bottom,0px))!important}
 @media(max-width:370px){.sleep-settings .sleep-controls{gap:4px}}
 </style>
 <link rel="stylesheet" href="e7-select.css"><script src="e7-select.js"></script></head>
-<body><details id="e6-dev">
-<summary>開発用・日時切替</summary>
-<div class="e6-body">
-<div class="e6-note">現在のタブのまま検証日時を変更します。保存済みの作戦・在庫は維持します。</div>
-<div class="e6-row">
-<button type="button" data-e6-stage="prep">開始前</button>
-<button type="button" data-e6-stage="start">開始後</button>
-<button type="button" data-e6-stage="during">週途中</button>
-</div>
-<div class="e6-note e6-info" id="e6-current"></div>
-<div class="e6-note" id="e6-history"></div>
-<button type="button" id="e6-reset">検証データを初期化して、最初から</button>
-</div></details><div class="shell"><header class="header"><div><div class="smallcap">POKÉMON SLEEP</div><div class="brand">✦ ポケスリ作戦室</div></div><span class="mock-tag">U3 v51 / E7</span></header>
+<body><div class="shell"><header class="header"><div><div class="smallcap">POKÉMON SLEEP</div><div class="brand">✦ ポケスリ作戦室</div></div><span class="mock-tag">U3 v51 / E7</span></header>
 <main>
 <section id="e3-primary" class="card" hidden><button type="button" id="e3-next" class="btn full"></button><p id="e3-warning" class="hint" hidden></p></section>
 <section class="phase-intro card" id="phase-intro" hidden aria-label="イベントの進行段階">
@@ -729,7 +703,7 @@ function storeSleepPreference(){
  }
 }
 function storeState(){
- // A developer reset must never be undone by the old iframe's beforeunload save.
+ // Event deletion, switching and backup restore must not be undone by stale beforeunload saves.
  if(window.__pokesleepE7ResetRevoked)return false;
  if(!e3Selected)return false;
  try{
@@ -2016,92 +1990,6 @@ window.addEventListener('beforeunload',storeState);
 render();renderE7Calendar();
 // Automatically load event candidates; choosing one never commits inventory goals.
 autoLoadEventCandidates();
-})();
-</script><script id="e6-dev-behavior">
-(()=>{
-'use strict';
-// E6 only: date simulation never changes the active footer tab.
-const U2='U2_Prep_Local_Ingredients_20261109_v50_E7.html';
-const qs=new URLSearchParams(location.search);
-function validWeekStart(value){
- if(!/^\d{4}-\d{2}-\d{2}$/.test(value||''))return false;
- const date=new Date(value+'T12:00:00Z');
- return Number.isFinite(date.valueOf())&&date.toISOString().slice(0,10)===value&&date.getUTCDay()===1;
-}
-let savedWeek=null;
-try{savedWeek=JSON.parse(localStorage.getItem('pokesleep-strategy-u3-e3-v1:selected')||'null')?.weekStart||null;}catch(e){}
-const WEEK=validWeekStart(qs.get('eventStart'))?qs.get('eventStart'):
- validWeekStart(savedWeek)?savedWeek:'2026-11-09';
-function dateAt(dayOffset,clock){
- const date=new Date(WEEK+'T12:00:00Z');date.setUTCDate(date.getUTCDate()+dayOffset);
- return date.toISOString().slice(0,10)+'T'+clock;
-}
-const CLOCKS={prep:dateAt(-1,'16:00'),start:dateAt(0,'06:00'),
- during:dateAt(2,'15:00'),ended:dateAt(7,'04:00')};
-const labels={prep:'開始前',start:'開始後',
- during:'週途中',ended:'イベント終了後'};
-const panel=document.getElementById('e6-dev');
-const clock=qs.get('previewNow')||CLOCKS.prep;
-const current=clock<CLOCKS.start?'prep':clock<CLOCKS.during?'start':
- clock<CLOCKS.ended?'during':'ended';
-for(const button of panel.querySelectorAll('[data-e6-stage]')){
- button.setAttribute('aria-pressed',String(button.dataset.e6Stage===current));
- button.addEventListener('click',()=>{
-  const stage=button.dataset.e6Stage;
-  if(!Object.prototype.hasOwnProperty.call(CLOCKS,stage))return;
-  const url=new URL(location.href);
-  url.searchParams.set('previewNow',CLOCKS[stage]);
-  url.searchParams.set('eventStart',WEEK);
-  url.searchParams.delete('e6Reset');
-  location.assign(url.href);
- });
-}
-document.getElementById('e6-current').textContent=
- '表示日時：'+labels[current]+'／'+clock.replace('T',' ')+' JST';
-let adopted=false;
-try{
- const selected=JSON.parse(localStorage.getItem('pokesleep-strategy-u3-e3-v1:selected')||'null');
- if(selected?.weekStart===WEEK){
-  const key='pokesleep-strategy-u3-e3-v1:'+WEEK+':'+encodeURIComponent(selected.id)+':plan';
-  adopted=Boolean(JSON.parse(localStorage.getItem(key)||'null')?.hasApplied);
- }
-}catch(e){}
-document.getElementById('e6-history').textContent=adopted?
- '採用済み作戦あり。日時切替では削除しません。初回から試す場合のみ初期化してください。':
- '採用済み作戦なし。条件・在庫を保存して初回提案できます。';
-document.getElementById('e6-reset').addEventListener('click',async()=>{
- const selection=(()=>{try{return JSON.parse(localStorage.getItem('pokesleep-strategy-u3-e3-v1:selected')||'null');}catch(e){return null;}})();
- if(!PokeE7EventDeletion.valid(selection)||selection.weekStart!==WEEK){
-  await PokeUI.alert('初期化するイベントを先に選択してください。別イベントのデータは変更しません。',{title:'初期化できませんでした'});return;
- }
- let before;
- try{before=PokeE7EventDeletion.snapshot(localStorage,selection,{requireSelected:true});}
- catch(e){await PokeUI.alert(e.message,{title:'初期化できませんでした'});return;}
- if(!(await PokeUI.confirm('選択中のイベント（'+WEEK+'）だけを初期化しますか？\n同じ週の別イベントは保持します。',{
-  title:'検証データを初期化',okText:'このイベントだけ初期化',danger:true})))return;
- try{PokeE7EventDeletion.remove(localStorage,before);}
- catch(e){await PokeUI.alert(e.message,{title:'初期化できませんでした'});return;}
- window.__pokesleepE7ResetRevoked=true;
- const url=new URL(location.href,location.href);
- for(const key of ['eventStart','eventId','pokesleepStock','pokesleepPrep','pokesleepPlanWatch','e6Reset'])url.searchParams.delete(key);
- url.searchParams.set('previewNow',CLOCKS.prep);
- location.replace(url.href);
-});
-const save=document.getElementById('save-inventory');
-save?.addEventListener('click',e=>{
- if(current!=='prep')return;
- try{
-  const selected=JSON.parse(localStorage.getItem('pokesleep-strategy-u3-e3-v1:selected')||'null');
-  const timeline=PokeE7InventoryScope.read(localStorage,WEEK,
-   selected?.weekStart===WEEK?selected.id:null);
-  const when=Date.parse(timeline?.currentInventory?.savedAt||'');
-  const start=Date.parse(WEEK+'T04:00:00+09:00');
-  if(Number.isFinite(when)&&when>=start){
-   e.preventDefault();e.stopImmediatePropagation();
-   PokeUI.alert('イベント開始後の在庫記録があります。過去の値は上書きせず保護しました。再試験する場合は「検証データを初期化」を使用してください。',{title:'在庫を保護しました'});
-  }
- }catch(err){}
-},true);
 })();
 </script>
 <script src="../f5/f5-midweek-v119.js"></script><script src="../f4/f4-m2-meal-reserves-v129.js"></script><script src="../f4/f4-m2-pot-scenarios-v130.js"></script><script src="../f4/f4-m3-plan-alignment-v132.js"></script><script src="../f3/f3-m4-food-preference-v133.js"></script><script src="e7-f4c-integrated-v112.js"></script><script src="e7-footer-nav-v84.js"></script><script id="e6-v35-footer-nav">PokeE7FooterNav.attach('plan');</script><script src="e7-unified-bridge-v51.js"></script></body></html>

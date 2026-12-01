@@ -160,9 +160,10 @@ test('E7 v78: UI, shell, service worker and legacy paths use scoped deletion',()
  assert.match(u3,/PokeE7EventDeletion\.snapshot\(localStorage,selected,\{requireSelected:true\}\)/);
  assert.match(u3,/action:'event-deleted'/);
  assert.match(parent,/event\.data\.action==='event-deleted'/);
- assert.match(parent,/PokeE7EventDeletion\.remove\(localStorage,before\)/);
- assert.match(parent,/win\.__pokesleepE7ResetRevoked=true/);
- assert.match(u2,/PokeE7EventDeletion\.remove\(localStorage,before\)/);
+ assert.doesNotMatch(parent,/resetDev|dev-reset/);
+ assert.match(u3,/PokeE7EventDeletion\.remove\(localStorage,before\)/);
+ assert.match(u3,/window\.__pokesleepE7ResetRevoked=true/);
+ assert.doesNotMatch(u2,/PokeE7EventDeletion\.remove\(localStorage,before\)/);
  assert.match(u3,/旧形式の週一括初期化リンクは無効/);
  assert.match(u2,/旧形式の週一括初期化リンクは無効/);
  for(const f of [u2,u3,parent])assert.match(f,/e7-event-delete-v71\.js/);

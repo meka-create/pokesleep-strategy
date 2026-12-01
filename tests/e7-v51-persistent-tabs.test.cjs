@@ -8,7 +8,7 @@ const names=['U2_Prep_Local_Ingredients_20261109_v50_E7.html',
  'U3_Strategy_UI_20261109_v50_E7.html',
  'U4_Box_Preview_20261109_v50_E7.html'];
 // v153 reviews U3 heading geometry; retain v152 stock fixes.
-const auditedSHA=['dd5f87d6fce88d3f46e0e599fb6bb6ef3e07a9ed', '7cfe6fc1ee9027fe2dd5f5245684ede686b38fef', '0ddb97205289026c1d719c3094fcdebff2651d42'];
+const auditedSHA=['bf2980981e488aac524c687ece604e3610776198', '23e751b4ce1112fe9b5fda4e72e51e2911bad5ad', '0ddb97205289026c1d719c3094fcdebff2651d42'];
 const gitBlobSHA=text=>{
  const bytes=Buffer.from(text,'utf8');
  return crypto.createHash('sha1').update(Buffer.from('blob '+bytes.length+'\0','utf8')).update(bytes).digest('hex');
@@ -29,11 +29,9 @@ test('E7 v51 architecture: one persistent frame per tab, one common footer',()=>
  assert.equal((html.match(/id="tabbar"/g)||[]).length,1);
  assert.match(html,/function activate\(tab/);
  assert.match(html,/function stampFor\(tab\)/);
- assert.match(html,/function setDevClock\(tab,stage\)/);
- assert.match(html,/function resetDev\(tab\)/);
- assert.match(html,/if\(tab!=='box'&&state\[tab\]\.devOpen\)/);
- assert.match(html,/setDevClock\(originTab,event\.data\.stage\)/);
- assert.match(html,/resetDev\(originTab\)/);
+ assert.doesNotMatch(html,/setDevClock|resetDev|devOpen|dev-clock|dev-reset/);
+ assert.match(html,/new URLSearchParams\(location\.search\)\.get\('previewNow'\)/);
+ assert.match(html,/searchParams\.set\('previewNow',p\)/);
  assert.match(html,/grid-template-columns:repeat\(3,1fr\)/);
  for(const x of ['tab-plan','tab-prep','tab-box'])assert.ok(html.includes('id="'+x+'"'));
  assert.match(html,/tab==='box'\?'global-box-v1':stamp\(\)/);
@@ -74,10 +72,7 @@ test('E7 v51 bridge navigates only trusted internal child pages; hides duplicate
  const s=read('e7-unified-bridge-v51.js');
  assert.match(s,/if\(window\.parent===window\)return/);
  assert.match(s,/#e6-footer\{display:none!important\}/);
- assert.doesNotMatch(s,/#e6-dev\{display:none!important\}/);
- assert.match(s,/const dev=document\.getElementById\('e6-dev'\)/);
- assert.match(s,/event\.target\?\.closest\?\.\('button\[data-e6-stage\],button#e6-reset'\)/);
- assert.match(s,/action:button\.id==='e6-reset'\?'dev-reset':'dev-clock'/);
+ assert.doesNotMatch(s,/e6-dev|data-e6-stage|devOpen|dev-clock|dev-reset/);
  assert.match(s,/event\.preventDefault\(\);event\.stopImmediatePropagation\(\)/);
  assert.match(s,/window\.parent\.postMessage\(\{protocol:'pokesleep-e7-v51'/);
  assert.match(s,/window\.addEventListener\('message'/);
@@ -109,24 +104,27 @@ test('E7 v51 preview cache updates online and supports offline, independent of p
  assert.match(redirect,/location\.replace\('\.\/'\+location\.search\+location\.hash\)/);
 });
 
-test('E7 v52 reset revokes stale event frames before deleting event-week storage',()=>{
- const html=read('index.html');
- const plan=read(names[1]);
- const begin=html.indexOf('function resetDev(tab){');
- const end=html.indexOf('function begin(tab){',begin);
+test('v155 normal event deletion revokes stale plan frames and old reset links remain non-destructive',()=>{
+ const html=read('index.html'),plan=read(names[1]),prep=read(names[0]);
+ const begin=plan.indexOf("$('#e7-event-delete').addEventListener('click'");
+ const end=plan.indexOf("$('#e7-cal-prev')",begin);
  assert.ok(begin>0&&end>begin);
- const reset=html.slice(begin,end);
- assert.match(reset,/win\.__pokesleepE7ResetRevoked=true/);
- assert.ok(reset.indexOf('win.__pokesleepE7ResetRevoked=true')<
-   reset.indexOf('PokeE7EventDeletion.remove(localStorage,before)'),'iframe must be revoked before event-scoped deletion');
- assert.match(reset,/PokeE7EventDeletion\.snapshot\(localStorage,selection/);
- assert.doesNotMatch(reset,/startsWith\('pokesleep-strategy-u3-e3-v1:'\+week/);
- assert.match(reset,/state\[id\]\.hard=true/);
- assert.match(reset,/activate\('plan',\{fromHistory:true\}\)/);
- assert.match(reset,/url\.searchParams\.delete\(key\)/);
- assert.match(plan,/function storeState\(\)\{\s*\/\/ A developer reset must never be undone/);
+ const deletion=plan.slice(begin,end);
+ assert.match(deletion,/PokeE7EventDeletion\.snapshot\(localStorage,selected/);
+ assert.match(deletion,/PokeE7EventDeletion\.remove\(localStorage,before\)/);
+ assert.ok(deletion.indexOf('window.__pokesleepE7ResetRevoked=true')<deletion.indexOf("action:'event-deleted'"));
+ assert.match(html,/event\.data\.action==='event-deleted'/);
+ assert.match(html,/state\[id\]\.hard=true/);
+ assert.match(html,/activate\('plan',\{fromHistory:true\}\)/);
  assert.match(plan,/if\(window\.__pokesleepE7ResetRevoked\)return false/);
  assert.match(plan,/window\.addEventListener\('beforeunload',storeState\)/);
+ for(const s of [plan,prep]){
+  assert.doesNotMatch(s,/id="e6-dev"|data-e6-stage|id="e6-reset"|id="e6-dev-behavior"|id="e6-dev-css"/);
+  const legacy=s.match(/<script id="e6-dev-reset-bootstrap">([\s\S]*?)<\/script>/)[1];
+  assert.match(legacy,/旧形式の週一括初期化リンクは無効/);
+  assert.doesNotMatch(legacy,/localStorage\.|PokeE7EventDeletion\.remove/);
+ }
+ assert.match(prep,/Date\.parse\(instant\)<start&&Date\.parse\(prev\.currentInventory\?\.savedAt/);
 });
 
 test('E7 v54 images: 40 placements reuse 20 real external PNGs; no embedded base64',()=>{
