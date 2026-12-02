@@ -20,7 +20,7 @@
  const species=new Map((root.PokeMaster?.species||[]).map(p=>[p.name,p.id]));
  const CACHE='pokesleep-strategy-sprites-v1';
  const MAX_ACTIVE=3,GAP_MS=150,MAX_RETRIES=2;
- const loaded=new Map(),pending=new Map(),waiting=[];
+ const loaded=new Map(),cachePending=new Map(),remoteJobs=new Map(),waiting=[];
  let active=0,lastStarted=0,timer=null;
  const observer=typeof root.IntersectionObserver==='function'
   ?new root.IntersectionObserver(entries=>{
@@ -47,42 +47,55 @@
   if(header){const secs=Number(header);ms=Number.isFinite(secs)?secs*1000:Date.parse(header)-Date.now();}
   return Number.isFinite(ms)&&ms>=0?Math.min(60000,Math.max(1000,ms)):1000*2**attempt;
  }
- async function load(url){
+ // CacheStorage survives app termination. Never put a local hit into the
+ // remote rate-limiter, even when this frame's in-memory Blob map is empty.
+ function validBlob(blob){return blob?.size>0&&blob.size<=2*1024*1024&&blob.type.startsWith('image/');}
+ async function readCached(url){
   if(loaded.has(url))return loaded.get(url);
-  if(pending.has(url))return pending.get(url);
+  if(cachePending.has(url))return cachePending.get(url);
+  if(typeof root.caches==='undefined')return null;
   const job=(async()=>{
-   let cached=null;
-   if(typeof root.caches!=='undefined'){
-    try{
-     cached=await root.caches.open(CACHE);const hit=await cached.match(url);
-     if(hit?.ok){const blob=await hit.blob();if(blob.size&&blob.type.startsWith('image/')){
-       const value=URL.createObjectURL(blob);loaded.set(url,value);return value;
-     }await cached.delete(url);}
-    }catch{cached=null;}
-   }
-   for(let attempt=0;attempt<=MAX_RETRIES;attempt++){
-    try{
-     const response=await fetch(url,{mode:'cors',cache:'force-cache'});
-     if(response.ok){
-      const type=response.headers?.get('Content-Type')||'';
-      if(!type.toLowerCase().startsWith('image/'))return null;
-      const blob=await response.blob();
-      if(!blob.size||blob.size>2*1024*1024)return null;
-      if(cached)try{await cached.put(url,new Response(blob,{status:200,headers:{'Content-Type':blob.type}}));}catch{}
+   try{
+    const cache=await root.caches.open(CACHE),hit=await cache.match(url);
+    if(!hit)return null;
+    if(hit.ok){
+     const blob=await hit.blob();
+     if(validBlob(blob)){
       const value=URL.createObjectURL(blob);loaded.set(url,value);return value;
      }
-     if(response.status===404||response.status===400||response.status===403)return null;
-     if(response.status!==429&&response.status<500)return null;
-     if(attempt===MAX_RETRIES)return null;
-     await pause(retryDelay(response,attempt));
-    }catch{
-     if(attempt===MAX_RETRIES)return null;
-     await pause(1000*2**attempt);
     }
-   }
+    await cache.delete(url);
+   }catch{}
    return null;
-  })().finally(()=>pending.delete(url));
-  pending.set(url,job);return job;
+  })().finally(()=>cachePending.delete(url));
+  cachePending.set(url,job);return job;
+ }
+ async function loadRemote(url){
+  if(loaded.has(url))return loaded.get(url);
+  for(let attempt=0;attempt<=MAX_RETRIES;attempt++){
+   try{
+    const response=await fetch(url,{mode:'cors',cache:'force-cache'});
+    if(response.ok){
+     const type=response.headers?.get('Content-Type')||'';
+     if(!type.toLowerCase().startsWith('image/'))return null;
+     const blob=await response.blob();
+     if(!validBlob(blob))return null;
+     if(typeof root.caches!=='undefined')try{
+      const cache=await root.caches.open(CACHE);
+      await cache.put(url,new Response(blob,{status:200,headers:{'Content-Type':blob.type}}));
+     }catch{}
+     const value=URL.createObjectURL(blob);loaded.set(url,value);return value;
+    }
+    if(response.status===404||response.status===400||response.status===403)return null;
+    if(response.status!==429&&response.status<500)return null;
+    if(attempt===MAX_RETRIES)return null;
+    await pause(retryDelay(response,attempt));
+   }catch{
+    if(attempt===MAX_RETRIES)return null;
+    await pause(1000*2**attempt);
+   }
+  }
+  return null;
  }
  function apply(img,url){
   if(!img.isConnected)return;
@@ -91,25 +104,47 @@
   img.onerror=()=>{img.closest('.poke-art')?.classList.remove('is-loaded');img.dataset.spriteState='failed';};
   img.src=url;img.dataset.spriteState='loaded';
  }
+ function connected(job){return [...job.images].some(img=>img.isConnected);}
+ function finish(job,value){
+  remoteJobs.delete(job.url);
+  for(const img of job.images)apply(img,value);
+ }
  function pump(){
   if(timer||active>=MAX_ACTIVE)return;
-  while(waiting.length&&!waiting[0].isConnected)waiting.shift();
+  while(waiting.length&&!connected(waiting[0])){
+   remoteJobs.delete(waiting.shift().url);
+  }
   if(!waiting.length)return;
   const delay=Math.max(0,lastStarted+GAP_MS-Date.now());
   timer=setTimeout(()=>{
    timer=null;
    if(active>=MAX_ACTIVE){pump();return;}
-   const img=waiting.shift();
-   if(!img?.isConnected){pump();return;}
+   const job=waiting.shift();
+   if(!job)return;
+   if(!connected(job)){remoteJobs.delete(job.url);pump();return;}
+   if(loaded.has(job.url)){finish(job,loaded.get(job.url));pump();return;}
    active++;lastStarted=Date.now();
-   const url=img.dataset.spriteUrl;
-   Promise.resolve().then(()=>load(url)).then(res=>apply(img,res),()=>apply(img,null)).finally(()=>{active--;pump();});
+   Promise.resolve().then(()=>loadRemote(job.url)).then(res=>finish(job,res),()=>finish(job,null)).finally(()=>{active--;pump();});
    pump();
   },delay);
  }
- function enqueue(img){
+ function queueRemote(img){
+  if(!img.isConnected)return;
+  const url=img.dataset.spriteUrl;
+  if(loaded.has(url)){apply(img,loaded.get(url));return;}
+  img.dataset.spriteState='queued';
+  const existing=remoteJobs.get(url);
+  if(existing){existing.images.add(img);return;}
+  const job={url,images:new Set([img])};
+  remoteJobs.set(url,job);waiting.push(job);pump();
+ }
+ async function enqueue(img){
   if(!img?.isConnected||img.dataset.spriteState)return;
-  img.dataset.spriteState='queued';waiting.push(img);pump();
+  img.dataset.spriteState='checking';
+  const local=await readCached(img.dataset.spriteUrl);
+  if(!img.isConnected){delete img.dataset.spriteState;return;}
+  if(local){apply(img,local);return;}
+  queueRemote(img);
  }
  function enhance(container){
   if(!container||typeof fetch!=='function'||typeof URL.createObjectURL!=='function')return;
