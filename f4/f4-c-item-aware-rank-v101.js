@@ -191,6 +191,7 @@
       (input.previousWeekCarryUnknown===true&&w.source==='PREVIOUS_WEEK_SLEEP'&&s.team.length===0?false:new Set(s.team).size!==5)||s.team.some(id=>!source.has(id))||
       (w.slot==='sleep'&&s.recipeId!==null))
       return fail('PATH_MISMATCH');
+     const beforeBerry=berries,beforeSkill=skills;
      const tap=SLOTS.includes(w.slot);
      if(tap){
       const error=collect();
@@ -312,6 +313,11 @@
       cookedRecipeId:cooked,recipeSkippedForStock:missed,
       ...(cookingMode?{recommendedRecipeId:cooked,
        potCapacityAtMeal:pot,unconsumedPotBonus:cooking.potExtra}:{}),
+      // Attribute collected berries/skills and cooking to the assumed tap;
+      // the sneaky tail accrues within the window.
+      energyForecast:{version:1,from:w.startsAt,before:{berry:0,meal:0,skill:0},
+       instant:{berry:Math.max(0,berries-beforeBerry),meal,skill:Math.max(0,skills-beforeSkill)},
+       spread:{berry:windowSneaky,meal:0,skill:0}},
       mealEnergyExpected:R(meal),sneakyBerryEnergy:R(windowSneaky),
       helpsExpected:R(helps),bagAfter:R(sum(bag)),
       overflowItemExpectation:R(overflowInWindow)});

@@ -59,6 +59,11 @@ test('M1 v128 F4 real 29-window reranker prices level70 meals and dish event mul
  assert.equal(common.tastyChanceExpectedIncluded,true);
  assert(common.mealsExpected>0);
  assert(common.criticalEnergyExpected>0);
+ const summary=load('f5/f5-midweek-v119.js').energySummary(common.slots);
+ assert(summary.weekly);
+ for(const [key,expected] of [['berry',common.berryEnergyExpected],['meal',common.mealsExpected],['skill',common.directSkillEnergyExpected]])
+  assert(Math.abs(summary.weekly[key]-expected)<0.001,key);
+ assert(Math.abs(Object.values(summary.weekly).reduce((a,b)=>a+b,0)-common.energyExpected)<0.001);
  const boosted=ranker.rank(fixture(1.5),deps);
  assert.equal(boosted.status,'PROVISIONAL',boosted.reason);
  assert.equal(boosted.slotCount,29);

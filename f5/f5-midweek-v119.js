@@ -34,6 +34,43 @@
  }
  const idsOK=(ids,identity)=>Array.isArray(ids)&&ids.every(id=>identity.byId.has(id));
  const sameLine=(a,b)=>a.join('|')===b.join('|');
+ // Display-only predictions, never observations. "before" freezes the
+ // elapsed portion of THIS window (null if unknown). "instant" is the
+ // assumed tap/meal at from; "spread" is linear within the remaining window.
+ const zero=()=>({berry:0,meal:0,skill:0});
+ const validEnergy=x=>plain(x)&&['berry','meal','skill'].every(k=>finite(x[k])&&x[k]>=0);
+ const plus=(a,b)=>({berry:a.berry+b.berry,meal:a.meal+b.meal,skill:a.skill+b.skill});
+ const scale=(a,f)=>({berry:a.berry*f,meal:a.meal*f,skill:a.skill*f});
+ const energySum=a=>a.berry+a.meal+a.skill;
+ function validForecast(w){
+  const e=w?.energyForecast,start=Date.parse(w?.startsAt),end=Date.parse(w?.endsAt),from=Date.parse(e?.from);
+  return e?.version===1&&Number.isFinite(start)&&Number.isFinite(end)&&
+   from>=start&&from<end&&(e.before===null||validEnergy(e.before))&&
+   validEnergy(e.instant)&&validEnergy(e.spread);
+ }
+ function elapsedForecast(w,anchor){
+  if(!validForecast(w))return null;
+  const e=w.energyForecast,from=Date.parse(e.from),end=Date.parse(w.endsAt);
+  if(e.before===null||anchor<from)return null;
+  // Active slot's scheduled tap/meal is assumed already performed even
+  // at exact start, consistent with F5 not cooking again at anchor.
+  return plus(plus(e.before,e.instant),scale(e.spread,Math.max(0,Math.min(1,(anchor-from)/(end-from)))));
+ }
+ function energySummary(slots){
+  if(!Array.isArray(slots)||slots.length!==29)return {weekly:null,remaining:null};
+  let weekly=zero(),remaining=zero(),known=true,remainingKnown=true;
+  for(const w of slots){
+   if(!validForecast(w)){
+    known=false;if(w?.windowPhase!=='PAST_FORECAST_ONLY')remainingKnown=false;
+    continue;
+   }
+   const e=w.energyForecast,rest=plus(e.instant,e.spread);
+   if(e.before===null)known=false;else weekly=plus(weekly,plus(e.before,rest));
+   if(w.windowPhase!=='PAST_FORECAST_ONLY')remaining=plus(remaining,rest);
+  }
+  return {weekly:known&&validEnergy(weekly)?weekly:null,
+   remaining:remainingKnown&&validEnergy(remaining)?remaining:null};
+ }
  function reference(ctx,previous,identity,deps={}){
   try{
    if(ctx?.status!=='CONTEXT_READY'||ctx.clock?.phase!=='DURING'||
@@ -124,7 +161,8 @@
        clock.windows[i].slot==='sleep'&&w.recipeId!==null)
      throw Error('PRIOR_SLOT_ID_INVALID');
     return {day:w.day,slot:w.slot,source:w.source,startsAt:w.startsAt,
-     endsAt:w.endsAt,team,recipeId:w.recipeId??null};
+     endsAt:w.endsAt,team,recipeId:w.recipeId??null,
+     ...(validForecast(w)?{energyForecast:w.energyForecast}:{})};
    });
    const anchorIndex=clock.windows.findIndex(w=>Date.parse(w.endsAt)>anchor);
    if(anchorIndex<0)return fail('F5_NO_REMAINING_WINDOWS');
@@ -324,6 +362,10 @@
          {...old[i]};
         row.windowPhase=future?'FUTURE_FORECAST':'ACTIVE_REMAINDER';
         row.remainingHours=remaining;
+        row.energyForecast={version:1,from:future?w.startsAt:clock.asOf,
+         before:future?zero():elapsedForecast(old[i],anchor),
+         instant:{berry:0,meal,skill:0},
+         spread:{berry:estimated.berry,meal:0,skill:estimated.skillEnergy}};
         expanded.push({stock:estimated.stock,
          nextMealCredit:lookahead?lookahead[i](estimated.stock,estimated.tasty):0,
          energy:state.energy+meal+estimated.berry+estimated.skillEnergy,
@@ -491,7 +533,8 @@
     day:w.day,slot:w.slot,source:w.source,
     startsAt:w.startsAt,endsAt:w.endsAt,teamIds:translate(w.team),
     recipeId:w.recipeId,windowPhase:w.windowPhase,
-    remainingHours:w.remainingHours
+    remainingHours:w.remainingHours,
+    ...(w.energyForecast?{energyForecast:w.energyForecast}:{})
    }));
    const record={kind:'F5_PARTIAL_PLAN_V119',version:1,
     weekStart:ctx.weekStart,eventId:ctx.eventId,
@@ -519,6 +562,22 @@
     if(a.recipeId!==b.recipeId||!sameLine(a.teamIds,b.teamIds))
      return fail('F5_PAST_OR_ACTIVE_TEAM_CHANGED');
    }
+   // Validate display ledger without changing existing ranking or legacy reads.
+   if(record.slots.some(w=>w.energyForecast)){
+    const summary=energySummary(record.slots),at=Date.parse(record.anchorAt);
+    if(!summary.remaining||!finite(record.expectedRemainingEnergy)||
+     Math.abs(energySum(summary.remaining)-record.expectedRemainingEnergy)>0.001)
+     return fail('F5_ENERGY_FORECAST_MISMATCH');
+    for(let i=0;i<record.anchorIndex;i++){
+     const previous=validForecast(baseline.slots[i])?baseline.slots[i].energyForecast:undefined;
+     if(JSON.stringify(record.slots[i].energyForecast)!==JSON.stringify(previous))
+      return fail('F5_PAST_ENERGY_FORECAST_CHANGED');
+    }
+    const active=record.slots[record.anchorIndex];
+    if(Date.parse(active.energyForecast?.from)!==at||
+     JSON.stringify(active.energyForecast?.before)!==JSON.stringify(elapsedForecast(baseline.slots[record.anchorIndex],at)))
+     return fail('F5_ACTIVE_ENERGY_FORECAST_CHANGED');
+   }
    const dup=record.slots.flatMap(w=>w.teamIds)
     .concat(record.primaryId,record.secondaryId);
    if(!idsOK(dup,identity))return fail('F5_IDENTITY_INVALID');
@@ -531,5 +590,5 @@
    return read(storage,ctx,identity,sourceCommit,recipes,clock,store);
   }catch(_){return fail('F5_ADOPTION_FAILED_WITHOUT_CONFIRMED_SAVE');}
  }
- return Object.freeze({key,reference,read,adopt,shape});
+ return Object.freeze({key,reference,read,adopt,shape,energySummary,elapsedForecast});
 });
