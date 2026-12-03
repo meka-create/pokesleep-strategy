@@ -351,12 +351,14 @@ function drawEnergy(container,source){
 // View-only state: no persistence or planner mutation. Retain expansion on
 // weekday changes, but reset for a new event, new adoption or page load.
 function drawAdoptedEnergy(){
- const panel=q('e159-adopted-energy'),toggle=q('current-state-title');
+ const panel=q('e159-adopted-energy'),toggle=q('e161-energy-toggle');
  if(!panel||!toggle)return;
  const ready=['ADOPTED','STALE_ADOPTED'].includes(plan?.status);
  if(!ready||forecastOwner!==owner){forecastOwner=ready?owner:'';forecastExpanded=false;}
+ toggle.hidden=!ready;
  toggle.disabled=!ready;
  toggle.setAttribute('aria-expanded',String(ready&&forecastExpanded));
+ toggle.setAttribute('aria-label',ready&&forecastExpanded?'予測エナジーを非表示':'予測エナジーを表示');
  if(ready&&forecastExpanded)drawEnergy(panel,plan.plan);
  else{panel.hidden=true;panel.replaceChildren();}
 }
@@ -409,7 +411,6 @@ function drawAdopted(){
  // No unverified weekly energy exposed as an authoritative figure.
  q('e4-result-energy').hidden=true;
  drawAdoptedEnergy();
- q('e4-changed').hidden=!stale;
 }
 function renderEffective(){
  const sel=selected();
@@ -825,7 +826,7 @@ hijack('e3-next',async()=>{
  flash(error,true);
 },()=>['F4C_PROPOSE','F4C_REPROPOSE','F5_REPROPOSE','PROPOSE','REPROPOSE','RESUME_DRAFT']
  .includes(q('e3-next')?.dataset.action));
-q('current-state-title')?.addEventListener('click',()=>{
+q('e161-energy-toggle')?.addEventListener('click',()=>{
  const sel=selected();
  if(!['ADOPTED','STALE_ADOPTED'].includes(plan?.status)||!sel||
     sel.weekStart!==data?.weekStart||sel.id!==data?.eventId)return;
