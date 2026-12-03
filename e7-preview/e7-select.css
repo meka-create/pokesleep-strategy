@@ -2,9 +2,8 @@
 .custom-trigger{display:flex;align-items:center;justify-content:space-between;gap:9px;background:#112237;color:var(--text);border:1px solid #64778a;border-radius:9px;width:100%;min-height:44px;padding:9px 11px;text-align:left}
 .custom-trigger[aria-expanded=true]{border-color:#e8c27e;background:#243d51}
 .custom-trigger::after{content:"";width:8px;height:8px;flex:0 0 8px;border-right:2px solid #d9e1e8;border-bottom:2px solid #d9e1e8;transform:rotate(45deg) translateY(-2px)}
-.custom-menu{position:absolute;z-index:200;left:0;right:0;top:calc(100% + 4px);max-height:242px;overflow:auto;overscroll-behavior:contain;scrollbar-width:none;background:#1a3045;border:1px solid #70849b;border-radius:11px;box-shadow:0 12px 32px #0009;padding:5px}
+.custom-menu{position:fixed;z-index:200;inset:auto;margin:0;box-sizing:border-box;min-width:0;max-width:none;max-height:242px;overflow:auto;overscroll-behavior:contain;scrollbar-width:none;background:#1a3045;border:1px solid #70849b;border-radius:11px;box-shadow:0 12px 32px #0009;padding:5px}
 .custom-menu::-webkit-scrollbar{display:none}
-.custom-menu.up{top:auto;bottom:calc(100% + 4px)}
 .custom-opt{display:block;width:100%;min-height:41px;padding:9px 12px;color:var(--text);background:transparent;border:0;border-radius:7px;text-align:left;font-size:13px}
 .custom-opt[aria-selected=true]{background:#574b38;color:#ffdda1;font-weight:750}
 .custom-opt.active{background:#394f64}

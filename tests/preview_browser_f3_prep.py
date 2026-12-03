@@ -118,6 +118,24 @@ try:
         row=page.locator('#f3-v120-controls .prep-v121-row').first
         recipe,meals=row.get_by_role('combobox').all()
         assert '自動（' in meals.inner_text()
+        # v162: the shared listbox must remain fully reachable, including
+        # the final item at a short viewport and across a row rebuild.
+        page.set_viewport_size({'width':320,'height':480})
+        for control in [recipe,meals]:
+            control.click()
+            check=control.evaluate("""button=>{
+              const m=button.parentElement.querySelector('.custom-menu'),r=m.getBoundingClientRect(),bad=[];
+              for(const e of m.children){
+                const a=e.getBoundingClientRect();
+                m.scrollTop+=a.top+a.height/2-(r.top+m.clientHeight/2);
+                const b=e.getBoundingClientRect(),y=Math.max(r.top+2,Math.min(r.bottom-2,b.top+b.height/2));
+                if(!e.contains(document.elementFromPoint(b.left+b.width/2,y)))bad.push(e.textContent);
+              }
+              return {bad,top:r.top,bottom:r.bottom,view:innerHeight};
+            }""")
+            assert not check['bad'] and check['top']>=0 and check['bottom']<=check['view']+1,check
+            control.press('Escape')
+        page.set_viewport_size({'width':393,'height':852})
         recipe.click()
         option=row.get_by_role('option').nth(1)
         choice=option.inner_text()
