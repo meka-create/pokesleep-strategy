@@ -319,23 +319,55 @@ function viewForDraft(){
   teamIndices:w.team.map(s=>Number(s.slice(1)))}));
  return {slots:ids};
 }
+function drawEnergy(container,source){
+ if(!container)return;
+ container.replaceChildren();
+ const partial=source?.stage==='F5_REMAINING_V119'||source?.kind==='F5_PARTIAL_PLAN_V119';
+ const summary=mid.energySummary(source?.slots),full=summary.weekly;
+ const values=full||(partial?summary.remaining:null);
+ const labels=['きのみ期待エナジー','料理期待エナジー','スキル期待エナジー'];
+ const keys=['berry','meal','skill'];
+ const fmt=n=>Number.isFinite(n)&&n>=0?Math.round(n).toLocaleString('ja-JP'):'—';
+ const whole=values?keys.map(k=>Math.round(values[k])):null;
+ const total=whole?whole.reduce((a,b)=>a+b,0):partial?source?.expectedRemainingEnergy:source?.expectedEnergy;
+ const heading=textNode('div',undefined,'forecast-heading');
+ heading.append(textNode('span',partial&&!full?'残期間予測総エナジー':'週間予測総エナジー'),
+  textNode('b',fmt(total),'forecast-total'));
+ container.append(heading);
+ if(whole&&total>0){
+  const bar=textNode('div',undefined,'forecast-bar');bar.setAttribute('aria-hidden','true');
+  for(let i=0;i<3;i++){
+   const part=textNode('span',undefined,keys[i]);part.style.flexGrow=String(whole[i]);bar.append(part);
+  }
+  container.append(bar);
+ }
+ for(let i=0;i<3;i++){
+  const row=textNode('div',undefined,'forecast-row');
+  row.append(textNode('span',labels[i],'forecast-label '+keys[i]),textNode('b',whole?fmt(whole[i]):'—'));container.append(row);
+ }
+ const caption=partial&&!full?'参考値・過去の内訳なし':
+  partial?'参考値・経過分は採用時の予測':'参考値・実績ではありません';
+ container.append(textNode('p',caption,'forecast-caption'));
+ if(partial&&full&&summary.remaining){
+  const remaining=keys.reduce((n,k)=>n+Math.round(summary.remaining[k]),0);
+  container.append(textNode('p','残期間予測：'+fmt(remaining),'forecast-caption'));
+ }
+ container.hidden=false;
+}
 function drawReview(){
  if(!draft)return;
  const note=q('review-dialog')?.querySelector('.review-note');
- if(note&&draft.stage==='F5_REMAINING_V119')note.textContent=
-  '在庫確定後の残り時間を再計算。過去の枠は採用時の予測です。未確認のイベント効果は未反映。';
- else if(note)note.textContent=draft.officialEffectsExcluded?
-  '一部のイベント補正・新食材・新料理は未反映です。':
-  'げんきは高い状態を仮定し、きのみ・食材・スキルは期待値で試算します。';
- if(note&&draft.slots.some(slot=>slot.slot==='sleep'&&
-  slot.team.some(id=>itemAt(Number(id.slice(1)))?.pokemon==='ダークライ'))){
-  note.textContent+=' ダークライのスキルによる味方のげんき低下は試算に含みません。';
- }
+ drawEnergy(note,draft);
  const alignment=mealAlignment(draft,data);
-  const alignedNote=mealAlignmentMessage(alignment);
-  if(note&&alignedNote)note.textContent+=' '+alignedNote+'。';
-  const adopt=q('review-adopt');
-  adopt.disabled=alignment.status!=='ALIGNMENT_READY';
+ if(note&&alignment.status!=='ALIGNMENT_READY')
+  note.append(textNode('p',mealAlignmentMessage(alignment),'forecast-warning'));
+ if(note&&draft.officialEffectsExcluded)
+  note.append(textNode('p','未確認のイベント効果あり','forecast-warning'));
+ if(note&&draft.slots.some(slot=>slot.slot==='sleep'&&
+  slot.team.some(id=>itemAt(Number(id.slice(1)))?.pokemon==='ダークライ')))
+  note.append(textNode('p','ダークライのげんき低下は未評価','forecast-caption'));
+ const adopt=q('review-adopt');
+ adopt.disabled=alignment.status!=='ALIGNMENT_READY';
   adopt.textContent='この作戦を採用';
  nav('review-day-nav',reviewDay,day=>{reviewDay=day;drawReview();});
  drawSlots(q('review-slots'),viewForDraft(),reviewDay);
@@ -370,6 +402,7 @@ function drawAdopted(){
  drawSlots(q('slots'),plan,targetDay);
  // No unverified weekly energy exposed as an authoritative figure.
  q('e4-result-energy').hidden=true;
+ drawEnergy(q('e159-adopted-energy'),plan.plan);
  q('e4-changed').hidden=!stale;
 }
 function renderEffective(){

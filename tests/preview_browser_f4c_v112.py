@@ -149,6 +149,13 @@ try:
                 'action':page.locator('#e3-next').get_attribute('data-action')
             }
             raise AssertionError('F4-C v112 real propose unavailable: '+repr(detail)) from exc
+        forecast=page.locator('#review-dialog .review-note')
+        assert '週間予測総エナジー' in forecast.inner_text()
+        assert '備蓄3カテゴリ' not in forecast.inner_text()
+        assert forecast.locator('.forecast-row').count()==3
+        total=int(forecast.locator('.forecast-total').inner_text().replace(',',''))
+        parts=[int(x.replace(',','')) for x in forecast.locator('.forecast-row b').all_inner_texts()]
+        assert total==sum(parts) and total>0
         assert_mobile_geometry(page,'#review-slots .avatar','#review-dialog')
         shown=page.locator('#review-slots').inner_text()
         assert 'サーナイト' in shown or 'ニンフィア' in shown,shown[:500]
@@ -165,6 +172,8 @@ try:
         assert mid==before,'Proposal should never write legacy E7 event/box/inventory'
         page.locator('#review-adopt').click()
         page.locator('#week-content').wait_for(state='visible',timeout=30000)
+        assert page.locator('#e159-adopted-energy').is_visible()
+        assert page.locator('#e159-adopted-energy .forecast-total').inner_text().replace(',','')==str(total)
         assert_mobile_geometry(page,'#slots .avatar')
         assert page.locator('#week-content #m3-week-alignment').count()==0
         details=page.locator('#slots details.meal-details').filter(has=page.locator('.m2-reserve')).first

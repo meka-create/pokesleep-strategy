@@ -217,7 +217,8 @@
    autoSleep:proposal.autoSleep===true,
    slots:slots.map(s=>({day:s.day,slot:s.slot,source:s.source,
     startsAt:s.startsAt,endsAt:s.endsAt,
-    teamIds:s.teamIds,recipeId:s.recipeId}))};
+    teamIds:s.teamIds,recipeId:s.recipeId,
+    ...(s.energyForecast?{energyForecast:s.energyForecast}:{})}))};
   return planShape(out)?{status:'PLAN_READY',plan:out}:fail('PLAN_SHAPE_INVALID');
  }
  function readPlan(storage,ctx,identity,sourceCommit,recipes,clock){

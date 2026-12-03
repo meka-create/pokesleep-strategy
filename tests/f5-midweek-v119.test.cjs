@@ -285,3 +285,40 @@ test('M4 v133 F5: 3 stored prep categories with single curry week remain re-plan
    selectedRecipes:all.selectedRecipes,targetCounts:all.targetCounts}});
  assert.equal(unfiltered.reason,'F5_PREFERRED_RECIPES_INVALID');
 });
+
+test('v159: legacy has no invented weekly forecast; remaining breakdown matches ranking energy',()=>{
+ const f=make(),p=build(f);assert.equal(p.status,'PROVISIONAL',p.reason);
+ const s=mid.energySummary(p.slots);assert.equal(s.weekly,null);assert(s.remaining);
+ assert(Math.abs(Object.values(s.remaining).reduce((a,b)=>a+b,0)-p.expectedRemainingEnergy)<0.001);
+});
+test('v159: elapsed predictions survive consecutive replans without double counting',()=>{
+ const f=make(),zero={berry:0,meal:0,skill:0};
+ for(const [i,w] of f.previous.slots.entries())w.energyForecast={
+  version:1,from:w.startsAt,before:{...zero},
+  instant:{berry:i?10:0,meal:w.recipeId?100:0,skill:i?5:0},
+  spread:{berry:i?60:0,meal:0,skill:0}};
+ const root=JSON.stringify(f.previous.plan);f.previous.revision=root;
+ f.storage.setItem(store.key('plan',W,ID),root);
+ const p=build(f);assert.equal(p.status,'PROVISIONAL',p.reason);
+ const ix=p.anchorIndex,a=p.slots[ix],before=a.energyForecast.before;
+ assert.equal(before.meal,100);assert.equal(before.skill,5);
+ const prior=f.previous.slots[ix],fraction=(Date.parse(p.anchorAt)-Date.parse(prior.startsAt))/
+  (Date.parse(prior.endsAt)-Date.parse(prior.startsAt));
+ assert(Math.abs(before.berry-(10+60*fraction))<1e-8);
+ const summary=mid.energySummary(p.slots);assert(summary.weekly&&summary.remaining);
+ const past=p.slots.slice(0,ix).map(w=>JSON.stringify(w.energyForecast));
+ const saved=mid.adopt(f.storage,f.ctx,p,identity,COMMIT,recipes,f.ctx.clock,store);
+ assert.equal(saved.status,'ADOPTED',saved.reason);
+ assert.equal(JSON.stringify(mid.energySummary(saved.slots)),JSON.stringify(summary));
+ f.previous=saved;f.ctx={...f.ctx,inventorySavedAt:'2026-11-18T13:38:00+09:00'};
+ const next=build(f);assert.equal(next.status,'PROVISIONAL',next.reason);
+ assert.deepEqual(Array.from(next.slots.slice(0,ix),w=>JSON.stringify(w.energyForecast)),Array.from(past));
+ const updated=next.slots[ix].energyForecast.before;
+ const dt=(Date.parse(next.anchorAt)-Date.parse(p.anchorAt))/(Date.parse(a.endsAt)-Date.parse(p.anchorAt));
+ assert(Math.abs(updated.berry-(before.berry+a.energyForecast.spread.berry*dt))<1e-8);
+ assert.equal(updated.meal,before.meal);
+ assert(Math.abs(updated.skill-(before.skill+a.energyForecast.spread.skill*dt))<1e-8);
+ const wrong={...next,slots:next.slots.map((w,i)=>i===1?{...w,energyForecast:{...w.energyForecast,instant:{berry:999,meal:0,skill:0}}}:w)};
+ assert.equal(mid.adopt(f.storage,f.ctx,wrong,identity,COMMIT,recipes,f.ctx.clock,store).status,'BLOCKED');
+ assert.equal(mid.adopt(f.storage,f.ctx,next,identity,COMMIT,recipes,f.ctx.clock,store).status,'ADOPTED');
+});
