@@ -194,12 +194,21 @@ try:
         page.locator('#review-adopt').click()
         page.locator('#week-content').wait_for(state='visible',timeout=30000)
         energy=page.locator('#e159-adopted-energy')
-        toggle=page.locator('#current-state-title')
+        toggle=page.locator('#e161-energy-toggle')
+        heading=page.locator('#current-state-title')
+        assert heading.evaluate('el=>el.tagName')=='H2'
+        assert toggle.locator('svg').count()==1
+        assert toggle.get_attribute('aria-controls')=='e159-adopted-energy'
+        assert toggle.get_attribute('aria-label')=='予測エナジーを表示'
+        heading.click()
+        assert not energy.is_visible()
         assert not energy.is_visible()
         assert toggle.get_attribute('aria-expanded')=='false'
         toggle.click()
         assert energy.is_visible()
         assert toggle.get_attribute('aria-expanded')=='true'
+        assert toggle.get_attribute('aria-label')=='予測エナジーを非表示'
+        assert toggle.evaluate('el=>getComputedStyle(el).color')=='rgb(245, 202, 120)'
         assert energy.locator('.forecast-total').inner_text().replace(',','')==str(total)
         assert_forecast_style(energy)
         page.locator('#day-nav button').nth(1).click()
@@ -246,7 +255,7 @@ try:
         page.reload(wait_until='domcontentloaded')
         page.locator('#week-content').wait_for(state='visible',timeout=30000)
         assert not page.locator('#e159-adopted-energy').is_visible()
-        assert page.locator('#current-state-title').get_attribute('aria-expanded')=='false'
+        assert page.locator('#e161-energy-toggle').get_attribute('aria-expanded')=='false'
         missing=page.locator('#slots .slot[data-slot="morning"] details.meal-details')
         assert missing.locator('summary').inner_text().strip()=='料理なし'
         assert not missing.locator('.m2-reserve').is_visible()
@@ -280,7 +289,11 @@ try:
         page.locator('#week-content').wait_for(state='visible',timeout=30000)
         page.locator('#e3-next[data-action="F4C_REPROPOSE"]').wait_for(state='visible',timeout=15000)
         assert 'Lv.' in page.locator('#slots').inner_text()
-        assert page.locator('#e4-changed').is_visible()
+        assert page.locator('#e4-changed').count()==0
+        assert '更新前の作戦' not in page.locator('#week-content').inner_text()
+        assert page.locator('#e161-energy-toggle').is_visible()
+        assert page.locator('#e3-next').is_enabled()
+        assert '再提案' in page.locator('#e3-warning').inner_text()
         page.locator('#e3-next').click()
         page.locator('#review-dialog').wait_for(state='visible',timeout=90000)
         # A review contains temporary Box indices. Reordering the Box while
