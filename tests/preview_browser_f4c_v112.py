@@ -156,6 +156,27 @@ try:
         total=int(forecast.locator('.forecast-total').inner_text().replace(',',''))
         parts=[int(x.replace(',','')) for x in forecast.locator('.forecast-row b').all_inner_texts()]
         assert total==sum(parts) and total>0
+        def assert_forecast_style(panel):
+            info=panel.evaluate("""el=>{
+              const labels=[...el.querySelectorAll('.forecast-label')],bars=[...el.querySelectorAll('.forecast-bar>span')];
+              return {labels:labels.map(e=>({text:e.textContent,x:e.getBoundingClientRect().x,
+                height:e.getBoundingClientRect().height,margin:getComputedStyle(e).marginTop,
+                padding:getComputedStyle(e).paddingTop,border:getComputedStyle(e).borderTopWidth,
+                color:getComputedStyle(e,'::before').backgroundColor})),
+                bars:bars.map(e=>getComputedStyle(e).backgroundColor),
+                captions:el.querySelectorAll('.forecast-caption').length,
+                collision:el.querySelectorAll('.forecast-label.meal,.forecast-bar>.meal').length};
+            }""")
+            assert [x['text'] for x in info['labels']]==['きのみ期待エナジー','料理期待エナジー','スキル期待エナジー'],info
+            assert len(set(x['x'] for x in info['labels']))==1,info
+            assert len(set(x['height'] for x in info['labels']))==1,info
+            assert all(x['margin']==x['padding']==x['border']=='0px' for x in info['labels']),info
+            colors=['rgb(114, 173, 101)','rgb(232, 170, 86)','rgb(119, 154, 205)']
+            assert info['bars']==[x['color'] for x in info['labels']]==colors,info
+            assert info['captions']==info['collision']==0,info
+            assert '参考値・実績ではありません' not in panel.inner_text()
+            assert '残期間予測：' not in panel.inner_text()
+        assert_forecast_style(forecast)
         assert_mobile_geometry(page,'#review-slots .avatar','#review-dialog')
         shown=page.locator('#review-slots').inner_text()
         assert 'サーナイト' in shown or 'ニンフィア' in shown,shown[:500]
@@ -172,8 +193,21 @@ try:
         assert mid==before,'Proposal should never write legacy E7 event/box/inventory'
         page.locator('#review-adopt').click()
         page.locator('#week-content').wait_for(state='visible',timeout=30000)
-        assert page.locator('#e159-adopted-energy').is_visible()
-        assert page.locator('#e159-adopted-energy .forecast-total').inner_text().replace(',','')==str(total)
+        energy=page.locator('#e159-adopted-energy')
+        toggle=page.locator('#current-state-title')
+        assert not energy.is_visible()
+        assert toggle.get_attribute('aria-expanded')=='false'
+        toggle.click()
+        assert energy.is_visible()
+        assert toggle.get_attribute('aria-expanded')=='true'
+        assert energy.locator('.forecast-total').inner_text().replace(',','')==str(total)
+        assert_forecast_style(energy)
+        page.locator('#day-nav button').nth(1).click()
+        assert energy.is_visible()
+        page.locator('#day-nav button').nth(0).click()
+        toggle.click()
+        assert not energy.is_visible()
+        assert toggle.get_attribute('aria-expanded')=='false'
         assert_mobile_geometry(page,'#slots .avatar')
         assert page.locator('#week-content #m3-week-alignment').count()==0
         details=page.locator('#slots details.meal-details').filter(has=page.locator('.m2-reserve')).first
@@ -211,6 +245,8 @@ try:
         page.evaluate('([k,v])=>localStorage.setItem(k,v)',[plan_key,json.dumps(gap)])
         page.reload(wait_until='domcontentloaded')
         page.locator('#week-content').wait_for(state='visible',timeout=30000)
+        assert not page.locator('#e159-adopted-energy').is_visible()
+        assert page.locator('#current-state-title').get_attribute('aria-expanded')=='false'
         missing=page.locator('#slots .slot[data-slot="morning"] details.meal-details')
         assert missing.locator('summary').inner_text().strip()=='料理なし'
         assert not missing.locator('.m2-reserve').is_visible()

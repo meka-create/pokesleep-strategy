@@ -22,6 +22,7 @@ let readToken=0,owner='',lastKey='',error='',sleepBusy=false,detailVersion=0;
 let eligibleIndices=new Set();
 let sleepSession=null,sleepReadToken=0;
 let collapsedRealEvent='';
+let forecastOwner='',forecastExpanded=false;
 const val=(storageKey)=>{try{return JSON.parse(localStorage.getItem(storageKey)||'null');}catch(_){return null;}};
 const selected=()=>val('pokesleep-strategy-u3-e3-v1:selected');
  const prepKey=c=>'pokesleep-strategy-f3-v120:prep:'+c.weekStart+':'+encodeURIComponent(c.eventId);
@@ -337,22 +338,27 @@ function drawEnergy(container,source){
  if(whole&&total>0){
   const bar=textNode('div',undefined,'forecast-bar');bar.setAttribute('aria-hidden','true');
   for(let i=0;i<3;i++){
-   const part=textNode('span',undefined,keys[i]);part.style.flexGrow=String(whole[i]);bar.append(part);
+   const part=textNode('span',undefined,'forecast-kind-'+keys[i]);part.style.flexGrow=String(whole[i]);bar.append(part);
   }
   container.append(bar);
  }
  for(let i=0;i<3;i++){
   const row=textNode('div',undefined,'forecast-row');
-  row.append(textNode('span',labels[i],'forecast-label '+keys[i]),textNode('b',whole?fmt(whole[i]):'—'));container.append(row);
- }
- const caption=partial&&!full?'参考値・過去の内訳なし':
-  partial?'参考値・経過分は採用時の予測':'参考値・実績ではありません';
- container.append(textNode('p',caption,'forecast-caption'));
- if(partial&&full&&summary.remaining){
-  const remaining=keys.reduce((n,k)=>n+Math.round(summary.remaining[k]),0);
-  container.append(textNode('p','残期間予測：'+fmt(remaining),'forecast-caption'));
+  row.append(textNode('span',labels[i],'forecast-label forecast-kind-'+keys[i]),textNode('b',whole?fmt(whole[i]):'—'));container.append(row);
  }
  container.hidden=false;
+}
+// View-only state: no persistence or planner mutation. Retain expansion on
+// weekday changes, but reset for a new event, new adoption or page load.
+function drawAdoptedEnergy(){
+ const panel=q('e159-adopted-energy'),toggle=q('current-state-title');
+ if(!panel||!toggle)return;
+ const ready=['ADOPTED','STALE_ADOPTED'].includes(plan?.status);
+ if(!ready||forecastOwner!==owner){forecastOwner=ready?owner:'';forecastExpanded=false;}
+ toggle.disabled=!ready;
+ toggle.setAttribute('aria-expanded',String(ready&&forecastExpanded));
+ if(ready&&forecastExpanded)drawEnergy(panel,plan.plan);
+ else{panel.hidden=true;panel.replaceChildren();}
 }
 function drawReview(){
  if(!draft)return;
@@ -365,7 +371,7 @@ function drawReview(){
   note.append(textNode('p','未確認のイベント効果あり','forecast-warning'));
  if(note&&draft.slots.some(slot=>slot.slot==='sleep'&&
   slot.team.some(id=>itemAt(Number(id.slice(1)))?.pokemon==='ダークライ')))
-  note.append(textNode('p','ダークライのげんき低下は未評価','forecast-caption'));
+  note.append(textNode('p','ダークライのげんき低下は未評価','forecast-warning'));
  const adopt=q('review-adopt');
  adopt.disabled=alignment.status!=='ALIGNMENT_READY';
   adopt.textContent='この作戦を採用';
@@ -402,7 +408,7 @@ function drawAdopted(){
  drawSlots(q('slots'),plan,targetDay);
  // No unverified weekly energy exposed as an authoritative figure.
  q('e4-result-energy').hidden=true;
- drawEnergy(q('e159-adopted-energy'),plan.plan);
+ drawAdoptedEnergy();
  q('e4-changed').hidden=!stale;
 }
 function renderEffective(){
@@ -412,6 +418,7 @@ function renderEffective(){
   drawAdopted();return;
  }
  q('week-content').hidden=true;
+ drawAdoptedEnergy();
  const button=q('e3-next'),card=q('e3-primary');
  if(data.clock?.phase==='ENDED'){card.hidden=true;return;}
  if(!card||!button)return;
@@ -619,7 +626,7 @@ async function adopt(){
    store.adopt(localStorage,c,draft,refs,
     mods.snapshot.upstream.commit,deps.recipes,c.clock,draftPlanRaw);
   if(adopted.status!=='ADOPTED'){error='採用保存できませんでした：'+adopted.reason;return;}
-  data=c;bound=refs;plan=adopted;draft=null;draftPlanRaw=null;
+  data=c;bound=refs;plan=adopted;draft=null;draftPlanRaw=null;forecastExpanded=false;
   q('review-dialog').close();lastKey='';
   await synchronize(true);
   if(plan?.status==='ADOPTED')root.PokeUI?.toast(partial?
@@ -818,6 +825,12 @@ hijack('e3-next',async()=>{
  flash(error,true);
 },()=>['F4C_PROPOSE','F4C_REPROPOSE','F5_REPROPOSE','PROPOSE','REPROPOSE','RESUME_DRAFT']
  .includes(q('e3-next')?.dataset.action));
+q('current-state-title')?.addEventListener('click',()=>{
+ const sel=selected();
+ if(!['ADOPTED','STALE_ADOPTED'].includes(plan?.status)||!sel||
+    sel.weekStart!==data?.weekStart||sel.id!==data?.eventId)return;
+ forecastExpanded=!forecastExpanded;drawAdoptedEnergy();
+});
 hijack('generate',propose);
 hijack('review-adopt',adopt);
 hijack('review-close',()=>{draft=null;draftPlanRaw=null;q('review-dialog').close();});
