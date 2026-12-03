@@ -17,8 +17,14 @@ function viewport(){
  }
  return {left,top,right,bottom};
 }
+function triggerVisible(item){
+ const b=item.button;
+ return b.isConnected&&item.menu.isConnected&&b.getClientRects().length&&
+  (!b.checkVisibility||b.checkVisibility({contentVisibilityAuto:true,visibilityProperty:true}))&&
+  !b.closest('details:not([open])');
+}
 function placeMenu(item){
- if(!item.button.isConnected||!item.menu.isConnected||!item.button.getClientRects().length){
+ if(!triggerVisible(item)){
   closeSelect(item);return false;
  }
  const b=item.button.getBoundingClientRect(),v=viewport();
@@ -148,12 +154,15 @@ window.visualViewport?.addEventListener('scroll',schedulePlace);
 document.addEventListener('scroll',event=>{
  if(openSelect&&!openSelect.menu.contains(event.target))schedulePlace();
 },true);
-document.addEventListener('toggle',schedulePlace,true);
+document.addEventListener('toggle',()=>{
+ if(openSelect&&!triggerVisible(openSelect))closeSelect(openSelect);
+ else schedulePlace();
+},true);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)closeSelect(openSelect);});
 window.addEventListener('pagehide',()=>closeSelect(openSelect));
 new MutationObserver(()=>{
  // A redraw or collapsed details may detach/hide the current trigger.
- if(openSelect&&(!openSelect.button.isConnected||!openSelect.button.getClientRects().length))closeSelect(openSelect);
+ if(openSelect&&!triggerVisible(openSelect))closeSelect(openSelect);
  else if(openSelect)schedulePlace();
 }).observe(document.documentElement,{childList:true,subtree:true});
 return {buildSelect,refreshSelect,closeSelect,customMenus};

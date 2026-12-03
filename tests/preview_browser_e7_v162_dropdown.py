@@ -94,10 +94,11 @@ try:
          copy.removeAttribute('popover');copy.removeAttribute('id');copy.hidden=false;
          copy.style.cssText='position:absolute;left:0;right:0;width:auto;top:calc(100% + 4px);bottom:auto;max-height:242px';
          m.parentElement.append(copy);
+         const visibility=m.style.visibility;m.style.visibility='hidden';
          const r=copy.getBoundingClientRect(),card=copy.closest('#event-details').getBoundingClientRect();
          const y=Math.min(r.bottom-4,innerHeight-4),x=r.left+r.width/2;
          const out=y>card.bottom&&!copy.contains(document.elementFromPoint(x,y));
-         copy.remove();return {out,menuBottom:r.bottom,cardBottom:card.bottom};
+         copy.remove();m.style.visibility=visibility;return {out,menuBottom:r.bottom,cardBottom:card.bottom};
         }""")
         assert old['out'],old
         all_reachable(f,'event-field')
@@ -137,6 +138,9 @@ try:
             t.tap()
             f.locator('#event-details').evaluate('(e)=>e.open=false')
             menu(f,'event-field').wait_for(state='hidden')
+            page.wait_for_timeout(100)
+            assert menu(f,'event-field').get_attribute('hidden') is not None
+            assert t.get_attribute('aria-expanded')=='false'
             f.locator('#event-details').evaluate('(e)=>e.open=true')
             choose(f,'event-field',NORMAL)
         assert page.evaluate('k=>localStorage.getItem(k)',key)==saved,'draft edits changed confirmed ledger'
