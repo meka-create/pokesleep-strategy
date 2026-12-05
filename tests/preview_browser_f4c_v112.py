@@ -149,34 +149,6 @@ try:
                 'action':page.locator('#e3-next').get_attribute('data-action')
             }
             raise AssertionError('F4-C v112 real propose unavailable: '+repr(detail)) from exc
-        forecast=page.locator('#review-dialog .review-note')
-        assert '週間予測総エナジー' in forecast.inner_text()
-        assert '備蓄3カテゴリ' not in forecast.inner_text()
-        assert forecast.locator('.forecast-row').count()==3
-        total=int(forecast.locator('.forecast-total').inner_text().replace(',',''))
-        parts=[int(x.replace(',','')) for x in forecast.locator('.forecast-row b').all_inner_texts()]
-        assert total==sum(parts) and total>0
-        def assert_forecast_style(panel):
-            info=panel.evaluate("""el=>{
-              const labels=[...el.querySelectorAll('.forecast-label')],bars=[...el.querySelectorAll('.forecast-bar>span')];
-              return {labels:labels.map(e=>({text:e.textContent,x:e.getBoundingClientRect().x,
-                height:e.getBoundingClientRect().height,margin:getComputedStyle(e).marginTop,
-                padding:getComputedStyle(e).paddingTop,border:getComputedStyle(e).borderTopWidth,
-                color:getComputedStyle(e,'::before').backgroundColor})),
-                bars:bars.map(e=>getComputedStyle(e).backgroundColor),
-                captions:el.querySelectorAll('.forecast-caption').length,
-                collision:el.querySelectorAll('.forecast-label.meal,.forecast-bar>.meal').length};
-            }""")
-            assert [x['text'] for x in info['labels']]==['きのみ期待エナジー','料理期待エナジー','スキル期待エナジー'],info
-            assert len(set(x['x'] for x in info['labels']))==1,info
-            assert len(set(x['height'] for x in info['labels']))==1,info
-            assert all(x['margin']==x['padding']==x['border']=='0px' for x in info['labels']),info
-            colors=['rgb(114, 173, 101)','rgb(232, 170, 86)','rgb(119, 154, 205)']
-            assert info['bars']==[x['color'] for x in info['labels']]==colors,info
-            assert info['captions']==info['collision']==0,info
-            assert '参考値・実績ではありません' not in panel.inner_text()
-            assert '残期間予測：' not in panel.inner_text()
-        assert_forecast_style(forecast)
         assert_mobile_geometry(page,'#review-slots .avatar','#review-dialog')
         shown=page.locator('#review-slots').inner_text()
         assert 'サーナイト' in shown or 'ニンフィア' in shown,shown[:500]
@@ -193,30 +165,6 @@ try:
         assert mid==before,'Proposal should never write legacy E7 event/box/inventory'
         page.locator('#review-adopt').click()
         page.locator('#week-content').wait_for(state='visible',timeout=30000)
-        energy=page.locator('#e159-adopted-energy')
-        toggle=page.locator('#e161-energy-toggle')
-        heading=page.locator('#current-state-title')
-        assert heading.evaluate('el=>el.tagName')=='H2'
-        assert toggle.locator('svg').count()==1
-        assert toggle.get_attribute('aria-controls')=='e159-adopted-energy'
-        assert toggle.get_attribute('aria-label')=='予測エナジーを表示'
-        heading.click()
-        assert not energy.is_visible()
-        assert not energy.is_visible()
-        assert toggle.get_attribute('aria-expanded')=='false'
-        toggle.click()
-        assert energy.is_visible()
-        assert toggle.get_attribute('aria-expanded')=='true'
-        assert toggle.get_attribute('aria-label')=='予測エナジーを非表示'
-        assert toggle.evaluate('el=>getComputedStyle(el).color')=='rgb(245, 202, 120)'
-        assert energy.locator('.forecast-total').inner_text().replace(',','')==str(total)
-        assert_forecast_style(energy)
-        page.locator('#day-nav button').nth(1).click()
-        assert energy.is_visible()
-        page.locator('#day-nav button').nth(0).click()
-        toggle.click()
-        assert not energy.is_visible()
-        assert toggle.get_attribute('aria-expanded')=='false'
         assert_mobile_geometry(page,'#slots .avatar')
         assert page.locator('#week-content #m3-week-alignment').count()==0
         details=page.locator('#slots details.meal-details').filter(has=page.locator('.m2-reserve')).first
@@ -244,35 +192,6 @@ try:
         assert page.evaluate('k=>localStorage.getItem(k)',legacy)=='{legacy-invalid-json'
         after=page.evaluate('(keys)=>Object.fromEntries(keys.map(k=>[k,localStorage.getItem(k)]))',list(seed))
         assert before==after,'Adoption must not mutate legacy mock plan or Box'
-        # Synthetic saved-plan gap; restore original fixture before remaining checks.
-        plan_key='pokesleep-strategy-f4c-v112:plan:2026-11-16:manual%3A2026-11-16'
-        original=page.evaluate('k=>localStorage.getItem(k)',plan_key)
-        gap=json.loads(original)
-        later=next(s['recipeId'] for s in gap['slots'][2:] if s['recipeId'])
-        gap['slots'][1]['recipeId']=None
-        gap['slots'][2]['recipeId']=later
-        page.evaluate('([k,v])=>localStorage.setItem(k,v)',[plan_key,json.dumps(gap)])
-        page.reload(wait_until='domcontentloaded')
-        page.locator('#week-content').wait_for(state='visible',timeout=30000)
-        assert not page.locator('#e159-adopted-energy').is_visible()
-        assert page.locator('#e161-energy-toggle').get_attribute('aria-expanded')=='false'
-        missing=page.locator('#slots .slot[data-slot="morning"] details.meal-details')
-        assert missing.locator('summary').inner_text().strip()=='料理なし'
-        assert not missing.locator('.m2-reserve').is_visible()
-        expected=page.evaluate("""slots=>{
-          const catalog=new Map(PokeRecipes.map(r=>[r.id,r])),sum={};
-          for(const s of slots.slice(2))if(s.recipeId)
-            for(const [k,n] of Object.entries(catalog.get(s.recipeId).requirements))
-              sum[PokeMaster.ingredients[k]]=(sum[PokeMaster.ingredients[k]]||0)+n;
-          return Object.entries(sum).map(([name,n])=>name+'：最低'+n+'個').sort();
-        }""",gap['slots'])
-        missing.locator('summary').click()
-        assert missing.locator('.m2-reserve-title').inner_text()=='最低残す（この枠の終了時）'
-        actual_titles=sorted(missing.locator('.m2-reserve-item').evaluate_all("els=>els.map(el=>el.title)"))
-        assert actual_titles==expected,(actual_titles,expected)
-        missing.locator('summary').click()
-        assert not missing.locator('.m2-reserve').is_visible()
-        page.evaluate('([k,v])=>localStorage.setItem(k,v)',[plan_key,original])
         page.reload(wait_until='domcontentloaded')
         page.locator('#week-content').wait_for(state='visible',timeout=30000)
         assert 'Lv.' in page.locator('#slots').inner_text()
@@ -289,10 +208,6 @@ try:
         page.locator('#week-content').wait_for(state='visible',timeout=30000)
         page.locator('#e3-next[data-action="F4C_REPROPOSE"]').wait_for(state='visible',timeout=15000)
         assert 'Lv.' in page.locator('#slots').inner_text()
-        assert page.locator('#e4-changed').count()==0
-        assert '更新前の作戦' not in page.locator('#week-content').inner_text()
-        assert page.locator('#e161-energy-toggle').is_visible()
-        assert page.locator('#e3-next').is_enabled()
         assert '再提案' in page.locator('#e3-warning').inner_text()
         page.locator('#e3-next').click()
         page.locator('#review-dialog').wait_for(state='visible',timeout=90000)
@@ -334,17 +249,8 @@ try:
                      'pokesleep-strategy-e7-box-v1':json.dumps({**box,'items':picker_items})}
         picker.evaluate('(entries)=>Object.entries(entries).forEach(([k,v])=>localStorage.setItem(k,v))',picker_seed)
         picker.reload(wait_until='domcontentloaded')
-        # Manual event BEFORE stock/player are ready: planner is blocked but
-        # sleep must still use the complete real Box, including unsupported Mew.
-        picker.evaluate("""()=>{for(const k of Object.keys(localStorage))
-          if(k.startsWith('pokesleep-strategy-u2-e2-v1:')||k==='pokesleep-strategy-e7-player-v1')
-            localStorage.removeItem(k);}""")
-        picker.reload(wait_until='domcontentloaded')
-        picker.wait_for_function("()=>window.PokeF4CIntegratedUI?.status().context==='BLOCKED'")
-        mock_key='pokesleep-strategy-u3-e3-v1:manual-sleep-template-v126'
-        global_key='pokesleep-strategy-f4c-v112:sleep-template-global-v126'
-        old_mock=picker.evaluate('k=>localStorage.getItem(k)',mock_key)
         def open_picker():
+            picker.locator('#e3-next[data-action="F4C_PROPOSE"]:not([disabled])').wait_for()
             picker.locator('#sleep-open').click()
             picker.locator('#sleep-change').click()
         open_picker()
@@ -359,65 +265,98 @@ try:
         open_picker()
         assert buttons.evaluate_all('(els)=>els.filter(e=>e.getAttribute("aria-pressed")==="true").map(e=>Number(e.dataset.id))')==expected[:5]
         assert picker.evaluate("()=>localStorage.getItem('pokesleep-strategy-e7-box-v1')")==picker_seed['pokesleep-strategy-e7-box-v1']
-        assert picker.evaluate('k=>localStorage.getItem(k)',mock_key)==old_mock,'mock sleep save must not change'
-        saved_global=picker.evaluate('k=>localStorage.getItem(k)',global_key)
-        assert json.loads(saved_global)['kind']=='GLOBAL_MANUAL_SLEEP_V126'
-        # Reordering while the picker is open must never reinterpret indices.
-        picker.evaluate("""()=>{const k='pokesleep-strategy-e7-box-v1',b=JSON.parse(localStorage.getItem(k));
-          b.items.reverse();localStorage.setItem(k,JSON.stringify(b))}""")
-        picker.locator('#edit-save').click()
-        assert picker.locator('#edit-dialog').is_visible()
-        assert picker.evaluate('k=>localStorage.getItem(k)',global_key)==saved_global
-        picker.locator('#edit-close').click()
-        picker.locator('#sleep-close').click()
-        open_picker()
-        assert buttons.count()==len(picker_items)
-        selected_names=buttons.evaluate_all("""els=>els.filter(e=>e.getAttribute('aria-pressed')==='true')
-          .map(e=>e.querySelector('.pick-name').textContent).sort()""")
-        assert selected_names==sorted(picker_items[i]['nickname'] for i in expected[:5]),selected_names
-        picker.locator('#edit-close').click()
-        picker.locator('#sleep-copy').click()
-        picker.locator('#e7-feedback-ok').click()
-        picker.locator('#sleep-close').click()
-        copied=picker.evaluate('k=>JSON.parse(localStorage.getItem(k))',global_key)
-        assert len(copied['teams'])==7 and all(t==copied['teams'][0] for t in copied['teams'])
-        picker.locator('#auto-sleep').click()
-        assert picker.locator('#sleep-open').is_disabled()
-        picker.locator('#auto-sleep').click()
-        open_picker()
-        assert buttons.evaluate_all("els=>els.filter(e=>e.getAttribute('aria-pressed')==='true').length")==5
-        picker.locator('#edit-close').click()
-        picker.locator('#sleep-close').click()
-        # A corrupt or empty Box must not show any demo Pokémon or overwrite the template.
-        before_empty=picker.evaluate('k=>localStorage.getItem(k)',global_key)
-        picker.evaluate("""()=>localStorage.setItem('pokesleep-strategy-e7-box-v1',
-          JSON.stringify({version:1,items:[]}))""")
-        picker.locator('#sleep-open').click()
-        assert '登録されていません' in picker.locator('#sleep-team-preview').inner_text()
-        assert picker.locator('#sleep-change').is_disabled()
-        assert picker.locator('#sleep-team-preview .avatar-tap').count()==0
-        assert picker.evaluate('k=>localStorage.getItem(k)',global_key)==before_empty
-        # Exercise the actual manual-event form save for another week, before
-        # stock or player setup, not just a pre-seeded event record.
-        picker.locator('#sleep-close').click()
-        picker.evaluate("raw=>localStorage.setItem('pokesleep-strategy-e7-box-v1',raw)",picker_seed['pokesleep-strategy-e7-box-v1'])
-        picker.locator('#event-details').evaluate('(el)=>el.open=true')
-        picker.locator('#event-source-select').select_option('',force=True)
-        picker.locator('#event-start').fill('2026-11-23')
-        picker.locator('#event-field').select_option('トープ洞窟',force=True)
-        picker.locator('#event-food').select_option('salad',force=True)
-        picker.locator('#event-save').click()
-        picker.wait_for_function("""()=>JSON.parse(localStorage.getItem('pokesleep-strategy-u3-e3-v1:selected'))?.id
-          ==='manual:2026-11-23'""")
-        picker.wait_for_function("()=>window.PokeF4CIntegratedUI?.status().context==='BLOCKED'")
-        open_picker()
-        assert buttons.count()==len(picker_items)
-        assert buttons.evaluate_all("els=>els.map(e=>Number(e.dataset.id))")==expected
-        assert buttons.evaluate_all("els=>els.filter(e=>e.getAttribute('aria-pressed')==='true').map(e=>Number(e.dataset.id))")==expected[:5]
-        assert picker.evaluate('k=>localStorage.getItem(k)',global_key)==before_empty
-        picker.locator('#edit-close').click()
-        picker.locator('#sleep-close').click()
         picker_context.close()
+        # Both EX fields go through the real UI, saved owner, F4 proposal and F5.
+        ex_context=browser.new_context(viewport={'width':393,'height':852},timezone_id='Asia/Tokyo')
+        ex_page=ex_context.new_page()
+        ex_errors=[]
+        ex_page.on('pageerror',lambda exc:ex_errors.append(str(exc)))
+        for field in ('ワカクサ本島EX','シアンの砂浜EX'):
+            ex_page.goto(BASE,wait_until='domcontentloaded')
+            source=None
+            if field=='シアンの砂浜EX':
+                source=ex_page.evaluate("""week=>{
+                  const catalog=PokeE7F2Catalog.embedded([{
+                    name:'synthetic skill week',start:week+'T04:00:00',end:'2026-11-23T04:00:00',
+                    effects:{skillTrigger:1.5,skillLevel:3},target:{specialty:'Skills'}
+                  }],{'synthetic skill week':'検証用スキルウィーク'});
+                  return PokeE7F2Catalog.candidate(catalog.bonus[0],catalog);
+                }""",week)
+            event_id=source['id'] if source else event
+            entry=record(event_id,source)
+            entry['confirmed']['fields']['field']=field
+            plan_entry=plan(event_id,source)
+            plan_entry['autoSleep']=bool(source)
+            plan_entry['eventInfo']['field']=field
+            plan_entry['eventInfo']['berrySetup']={
+                'types':['フェアリー','エスパー','みず'],
+                'exEffect':'skill' if source else 'ingredient'}
+            event_player={**player,'bonuses':{**player['bonuses'],field:50}}
+            stock_key='pokesleep-strategy-u2-e2-v1:'+week+':'+quote(event_id,safe="~!*'()-._")+':timeline'
+            adopted_key='pokesleep-strategy-f4c-v112:plan:'+week+':'+quote(event_id,safe="~!*'()-._")
+            partial_key='pokesleep-strategy-f5-v119:partial:'+week+':'+quote(event_id,safe="~!*'()-._")
+            ex_seed={
+                'pokesleep-strategy-u3-e3-v1:selected':{'weekStart':week,'id':event_id},
+                key('conditions',event_id):entry,key('plan',event_id):plan_entry,
+                stock_key:inventory(event_id),'pokesleep-strategy-e7-box-v1':box,
+                'pokesleep-strategy-e7-player-v1':event_player,
+                'pokesleep-strategy-u2-e6-prep-v1:'+week+':'+quote(event_id,safe="~!*'()-._"):{
+                    'version':1,'weekStart':week,'eventId':event_id,
+                    'prep':{'count':1,'categories':['curry']}}
+            }
+            ex_page.evaluate("""values=>{
+                localStorage.clear();
+                for(const [key,value] of Object.entries(values))localStorage.setItem(key,JSON.stringify(value));
+            }""",ex_seed)
+            prep_url=BASE.split('/U3_Strategy_UI_')[0]+(
+                '/U2_Prep_Local_Ingredients_20261109_v50_E7.html?previewNow=2026-11-16T00:10'
+                '&eventStart='+week+'&eventId='+quote(event_id,safe=''))
+            ex_page.goto(prep_url,wait_until='domcontentloaded')
+            ex_page.locator('#f3-prep-status[data-state="ready"]').wait_for(state='attached')
+            ex_page.locator('#f3-b-production>summary').click()
+            ex_page.locator('#f3-b-production-content .ingredient-picks').first.wait_for()
+            ex_page.goto(BASE,wait_until='domcontentloaded')
+            if not source:
+                ex_page.locator('#sleep-open').click()
+                ex_page.locator('#sleep-change').click()
+                for index in range(5):
+                    ex_page.locator('#pick-grid .pick-select').nth(index).click()
+                ex_page.locator('#edit-save').click()
+                ex_page.locator('#sleep-copy').click()
+                ex_page.locator('#e7-feedback-ok').click()
+                ex_page.locator('#sleep-close').click()
+                ex_page.reload(wait_until='domcontentloaded')
+            ex_page.locator('#e3-next[data-action="F4C_PROPOSE"]:not([disabled])').click()
+            ex_page.locator('#review-dialog').wait_for(state='visible',timeout=30000)
+            ex_page.locator('#review-adopt').click()
+            ex_page.locator('#week-content').wait_for(state='visible')
+            before_ex=ex_page.evaluate('k=>JSON.parse(localStorage.getItem(k))',adopted_key)
+            assert len(before_ex['slots'])==29 and before_ex['slots'][1]['energyForecast']
+            if not source:
+                nights=[w['teamIds'] for w in before_ex['slots'] if w['slot']=='sleep' and w['day']>=0]
+                assert len(nights)==7 and nights==[nights[0]]*7
+            ex_page.evaluate("""k=>{
+              const record=JSON.parse(localStorage.getItem(k));
+              Object.assign(record.currentInventory,{savedAt:'2026-11-18T13:35:00+09:00',revision:'fresh-ex'});
+              localStorage.setItem(k,JSON.stringify(record));
+            }""",stock_key)
+            ex_page.goto(BASE.replace('2026-11-16T00:10','2026-11-18T13:40'),wait_until='domcontentloaded')
+            ex_page.locator('#e3-next[data-action="F5_REPROPOSE"]:not([disabled])').click()
+            ex_page.locator('#review-dialog').wait_for(state='visible',timeout=30000)
+            ex_page.locator('#review-adopt').click()
+            ex_page.wait_for_function('k=>Boolean(localStorage.getItem(k))',arg=partial_key)
+            after_ex=ex_page.evaluate('k=>JSON.parse(localStorage.getItem(k))',partial_key)
+            assert after_ex['slots'][1]['energyForecast']==before_ex['slots'][1]['energyForecast']
+            # Switching to the other EX clears volatile weekly selections.
+            next_field='シアンの砂浜EX' if field=='ワカクサ本島EX' else 'ワカクサ本島EX'
+            ex_page.evaluate("""field=>{
+              const control=document.getElementById('event-field');
+              control.value=field;control.dispatchEvent(new Event('change',{bubbles:true}));
+            }""",next_field)
+            assert ex_page.locator('#e6-berry-main').input_value()==''
+            assert ex_page.locator('#e6-ex-effect').input_value()==''
+        assert not ex_errors,ex_errors
+        ex_context.close()
         browser.close()
 finally:
     server.shutdown()

@@ -81,7 +81,36 @@ async function refreshProduction(ctx,base,token){
  try{
   const deps=await sourceModels();
   if(token!==renderToken)return;
-  const result=bridge.recommend({items:box.items,camp:ctx.camp,
+  let result;
+  if(ctx.field?.endsWith('EX')){
+   const lite=window.PokeM1LiteEnergyV128,master=window.PokeMaster;
+   const key='pokesleep-strategy-u3-e3-v1:'+ctx.week+':'+encodeURIComponent(ctx.id)+':plan';
+   const saved=JSON.parse(localStorage.getItem(key)||'null');
+   const info=saved?.eventInfo;
+   const event=lite.event({weekStart:ctx.week,eventId:ctx.id,fields:ctx.fields,
+    savedBerrySetup:saved?.weekStart===ctx.week&&info?.field===ctx.field&&
+     (info.source?.id??'manual:'+ctx.week)===ctx.id?info.berrySetup:null},master);
+   if(event.status!=='EVENT_READY'){
+    productionBody.textContent='作戦タブでEXの好物きのみと週替わり効果を保存してください。';return;
+   }
+   const roster=window.PokeF4F1RosterAdapter.adapt({items:box.items,camp:ctx.camp,
+    fieldBonus:0,favoriteTypes:event.ex.types,forIngredientRecommendations:true},{...deps,master});
+   const adjusted=roster.status==='READY'?
+    lite.withEvent(roster.profiles,event,window.PokeF1SkillValues):roster;
+   if(adjusted.status!=='ROSTER_READY'){
+    productionBody.textContent='EXの食材生産候補を照合できません。';return;
+   }
+   const byIngredient={};
+   for(const [food,needed] of Object.entries(base.demand)){
+    if(!needed)continue;
+    byIngredient[food]=adjusted.profiles.map(p=>{
+     const rate=p.ratesByTeammateBonus[0];
+     return {index:Number(p.id.slice(1)),yield:(rate.ingredientCountsPerHelp[food]||0)/rate.helpSeconds};
+    }).filter(p=>p.yield>0).sort((a,b)=>b.yield-a.yield||a.index-b.index)
+     .slice(0,3).map(p=>p.index);
+   }
+   result={status:'PROVISIONAL',byIngredient};
+  }else result=bridge.recommend({items:box.items,camp:ctx.camp,
    targetIngredients:base.demand},deps);
   if(token!==renderToken)return;
   showRecommendations(result,box.items);
@@ -153,7 +182,7 @@ function readContext(){
   }
   current=quantities;
  }catch(_){}
- return {week,id,revision:ledger.confirmed.revision,
+ return {week,id,field:fields.field,fields,revision:ledger.confirmed.revision,
   categories:chosenCategories,foodUnconfirmed:!fields.food,draft:draft?.input||null,
   preparationMode:fields.food==='all'?'ALL_MEALS':'ALTERNATIVE_WEEKLY_FOOD',
   camp:fields.camp,pot:verified.effectivePot,bag:player?.bag,current,
@@ -240,15 +269,20 @@ async function applyAdoptedOpening(ctx,base,token){
   if(!Number.isSafeInteger(bonus)||bonus<0||bonus>100){
    explanation('フィールドボーナスが未確定のため、生産予測を控除していません。');return;
   }
+  const lite=window.PokeM1LiteEnergyV128;
+  const event=c.fields.field.endsWith('EX')?lite.event(c,window.PokeMaster):ctx.event;
+  if(event.status!=='EVENT_READY'){
+   explanation('EX条件を照合できないため、生産予測を控除していません。');return;
+  }
   const roster=Adapter.adapt({items:c.privateBoxRows,camp:c.fields.camp,
-   fieldBonus:bonus,favoriteTypes:[]},{
+   fieldBonus:bonus,favoriteTypes:event.ex?.types??[]},{
    snapshot:model.snapshot,traits:model.traits,legal:model.legal,
    rates:model.rates,master:window.PokeMaster});
   if(roster.status!=='READY'){
     explanation('F1計算対象の実ボックス編成を確認できないため、生産予測は未控除です。');return;
    }
-   const adjusted=window.PokeF3M3EventV131?.adjust(roster.profiles,ctx.event,
-    window.PokeM1LiteEnergyV128,window.PokeF1SkillValues);
+   const adjusted=window.PokeF3M3EventV131?.adjust(roster.profiles,event,
+    lite,window.PokeF1SkillValues);
    if(adjusted?.status!=='ROSTER_READY'){
     explanation('イベント食材補正または個体スキルLvを照合できないため、生産予測は未控除です。');return;
    }

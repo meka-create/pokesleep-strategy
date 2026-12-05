@@ -27,7 +27,8 @@
  }
  function adapt(input={},deps={}){
   try{
-   if(!valid(input)||!Array.isArray(input.items)||input.items.length<5||
+   const minimum=input?.forIngredientRecommendations===true?1:5;
+   if(!valid(input)||!Array.isArray(input.items)||input.items.length<minimum||
     input.items.length>10000||typeof input.camp!=='boolean'||
     !Number.isSafeInteger(input.fieldBonus)||input.fieldBonus<0||input.fieldBonus>100||
     !Array.isArray(input.favoriteTypes)||input.favoriteTypes.length>3||
@@ -100,6 +101,7 @@
        status:'BASE_RATES_AVAILABLE',helpSeconds:rate.referenceHelpSeconds,
        berryEnergyPerHelp:berry,ingredientCountsPerHelp:rate.ingredientCountsPerHelp,
        ingredientProbabilityPerHelp:rate.ingredientProbabilityPerHelp,
+       ingredientRollsPerHelp:rate.ingredientRollsPerHelp,
        // F4-C uses anonymous item counts/individual capacity for a separate
        // state replay. F4-A/B normalizeProfiles ignores these extra fields.
        berryItemsPerHelp:rate.berryProbabilityPerHelp*rate.berryCountPerBerryHelp,
@@ -131,7 +133,7 @@
      skillProbabilityPerEligibleHelp:ratesByTeammateBonus[0].skillProbabilityPerEligibleHelp,
      selectedMainSkillLevel:ratesByTeammateBonus[0].selectedMainSkillLevel});
    }
-   if(results.length<5)
+   if(results.length<minimum)
     return blocked('INSUFFICIENT_VERIFIED_POKEMON',
      '合法個体が5匹未満のためF4参考編成を生成できません。');
    return {status:'READY',source:'F1_B_PINNED_66_SPECIES',

@@ -31,7 +31,7 @@ const selected=()=>val('pokesleep-strategy-u3-e3-v1:selected');
   if(!raw)return {status:'EMPTY'};
   try{
    const p=JSON.parse(raw),calc=root.PokeF3StockpileV120;
-   const event=deps.m1Lite?.event(c);
+   const event=deps.m1Lite?.event(c,deps.master);
     const effectivePot=event?.status==='EVENT_READY'?
      Math.floor(c.player.pot*event.potSize+1e-9):null;
     if(!Number.isSafeInteger(effectivePot)||effectivePot<7||effectivePot>5000)
@@ -172,7 +172,7 @@ function mealAlignment(visible,c){
  const model=root.PokeM3PlanAlignmentV132;
  if(!visible?.slots||c?.status!=='CONTEXT_READY'||!model?.report)
   return {status:'BLOCKED',reason:'M3_CONTEXT_MISSING'};
- const event=deps.m1Lite?.event?.(c),pref=prepPreference(c);
+ const event=deps.m1Lite?.event?.(c,deps.master),pref=prepPreference(c);
  if(event?.status!=='EVENT_READY'||pref.status==='BLOCKED')
   return {status:'BLOCKED',reason:event?.reason||'M3_PREP_CHANGED'};
  const stock=c.clock.phase==='BEFORE'?Object.fromEntries(model.FOOD.map(code=>[
@@ -240,16 +240,25 @@ function drawSlots(parent,visible,day){
     root.PokeM2PotScenariosV130?.evaluate){
     const idx=1+day*4+offset;
     const prior=visible.slots[idx-1]?.teamIndices||[];
-    const candidate=prior.map(i=>data?.privateBoxRows?.[i]).filter(row=>
-     row?.mainSkill==='料理パワーアップS'&&
-     Number.isSafeInteger(row.skillLevel)&&row.skillLevel>=1)
-     .sort((a,b)=>b.skillLevel-a.skillLevel)[0];
-    const event=deps.m1Lite?.event?.(data);
-    if(candidate&&event?.status==='EVENT_READY'&&event.skillLevel===0&&
+    const event=deps.m1Lite?.event?.(data,deps.master);
+    const skill='Cooking Power-Up S',maxLevel=deps.skillValues?.maxLevel?.(skill);
+    const levels=event?.status==='EVENT_READY'?prior.map(i=>data?.privateBoxRows?.[i])
+     .filter(row=>row?.mainSkill==='料理パワーアップS'&&
+      Number.isSafeInteger(row.skillLevel)&&row.skillLevel>=1&&row.skillLevel<=maxLevel)
+     .map(row=>{
+      const source=deps.master.species?.find(p=>p.name===row.pokemon);
+      if(source?.skill!==skill)return 0;
+      const extra=deps.m1Lite.skillLevelBonus({
+       pokemonType:source.type,skillSpecialty:source.specialty
+      },event);
+      return Math.min(maxLevel,row.skillLevel+extra);
+     }):[];
+    const skillLevel=Math.max(0,...levels);
+    if(skillLevel>0&&
      Number.isSafeInteger(data?.player?.pot)&&
      typeof data?.fields?.camp==='boolean'){
      const result=root.PokeM2PotScenariosV130.evaluate({
-      basePot:data.player.pot,skillLevel:candidate.skillLevel,
+      basePot:data.player.pot,skillLevel,
       day:w.day,camp:data.fields.camp,
       eventPotMultiplier:event.potSize,
       foodMode:data.fields.food,recipes:deps.recipes
@@ -259,7 +268,7 @@ function drawSlots(parent,visible,day){
       const unlocked=result.rows.slice(1).flatMap(x=>x.unlocked.slice(0,1)
        .map(y=>x.casts+'回で「'+y.name+'」が容量上可能'));
       notes.append(textNode('p','鍋拡張の参考（料理パワーアップS Lv.'+
-       candidate.skillLevel+'・発動した場合のみ）：'+capacities+
+       skillLevel+'・発動した場合のみ）：'+capacities+
        (unlocked.length?'。'+unlocked.join('／'):'')+
        '。必要食材・実際の発動は未確認。','hint'));
      }
@@ -397,9 +406,9 @@ function drawAdopted(){
   button.textContent='作戦を再提案';
   button.dataset.action=data?.clock?.phase==='DURING'?'F5_REPROPOSE':'F4C_REPROPOSE';
   button.disabled=data?.clock?.phase==='ENDED'||pending||!bound;
-  flash(data?.clock?.phase==='DURING'?
+  flash(error||(data?.clock?.phase==='DURING'?
    '準備で在庫を更新してから、残り期間の作戦を再提案してください。':
-   '変更した条件・在庫を反映するには再提案してください。');
+   '変更した条件・在庫を反映するには再提案してください。'),Boolean(error));
  }else flash(error,Boolean(error));
  const footer=q('e6-footer-plan');
  if(footer)footer.dataset.reproposal=String(stale);
@@ -557,6 +566,7 @@ async function propose(){
   const result=auto.propose(c,o,{...deps,...mods});
   if(result.status!=='PROVISIONAL'){
    const reason={
+    EX_EVENT_CONDITIONS_UNVERIFIED:'EXの好物きのみ3種と週替わり効果を確認してください。',
     EVENT_FAVORITE_BERRIES_UNKNOWN:'好みのきのみが未確定です。イベント条件を確認してください。',
     SLEEP_PARTIES_NOT_CONFIGURED:'睡眠編成の自動をONにするか、既存の睡眠編成で7晩を設定してください。',
     TWO_VERIFIED_HEALERS_MISSING:'ボックスに対象の全体回復ヒーラーが2匹必要です。',
@@ -586,7 +596,7 @@ async function proposeDuring(){
    const pref=prepPreference(c);
    if(pref.status==='BLOCKED'){error=pref.reason;return;}
    const result=mid.reference(c,plan,bound,{...deps,...mods,
-   auto,base:deps.baseCore,store,storage:localStorage,
+   auto,base:deps.baseCore,policy:deps.healerPolicy,store,storage:localStorage,
    prepPreference:pref.status==='READY'?pref:null});
   if(result.status!=='PROVISIONAL'){
    error=['F5_TWO_QUALIFIED_HEALERS_REQUIRED','F5_HEALER_PAIR_RECOVERY_INSUFFICIENT'].includes(result.reason)?

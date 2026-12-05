@@ -19,7 +19,30 @@
   carryLimitAdd:0,globalCarryLimitAdd:0,carryLimitMul:1,
   target:Object.freeze({}),sourceId:null,unmodeled:[],
   referenceOnly:true});
- function event(ctx){
+ const EX_FIELDS=Object.freeze({
+  'ワカクサ本島EX':Object.freeze({mainTime:.90,otherTime:1.15,mainCarry:0}),
+  'シアンの砂浜EX':Object.freeze({mainTime:.80,otherTime:1.35,mainCarry:5,
+   mainTypes:Object.freeze(['fairy','flying','water'])})
+ });
+ function exField(ctx,master){
+  const field=ctx?.fields?.field;
+  if(typeof field!=='string'||!field.endsWith('EX'))return null;
+  const rules=EX_FIELDS[field],setup=ctx.savedBerrySetup;
+  const labels=master?.types;
+  if(!rules||!labels||!Array.isArray(setup?.types)||setup.types.length!==3||
+   !['berry','ingredient','skill'].includes(setup.exEffect))
+   return fail('EX_EVENT_CONDITIONS_UNVERIFIED');
+  const types=setup.types.map(type=>typeof type==='string'&&(Object.hasOwn(labels,type)?type:
+   Object.keys(labels).find(key=>labels[key]===type)));
+  if(types.some(type=>!type)||new Set(types).size!==3||
+   rules.mainTypes&&!rules.mainTypes.includes(types[0]))
+   return fail('EX_EVENT_CONDITIONS_UNVERIFIED');
+  return Object.freeze({status:'EX_READY',field,types:Object.freeze(types),
+   effect:setup.exEffect,...rules});
+ }
+ function event(ctx,master){
+  const ex=exField(ctx,master);
+  if(ex?.status==='BLOCKED')return ex;
   if(typeof ctx?.weekStart!=='string'||typeof ctx?.eventId!=='string')
    return fail('M1_EVENT_OWNER_MISSING');
   const source=ctx.fields?.source;
@@ -32,7 +55,7 @@
    if(ctx.eventId!==prefix&&
     !(ctx.eventId.startsWith(prefix)&&/^-[1-9][0-9]*$/.test(suffix)))
     return fail('M1_EVENT_SOURCE_REQUIRED');
-   return neutral;
+   return ex?Object.freeze({...neutral,ex}):neutral;
   }
   if(!plain(source)||source.id!==ctx.eventId||source.start!==ctx.weekStart||
    !/^pokesleep-tool:[\w \-]+:\d{4}-\d\d-\d\d$/.test(source.id)||
@@ -61,7 +84,7 @@
   if(source.unknownEffects===true)return fail('M1_EVENT_SOURCE_UNVERIFIED');
   return Object.freeze({status:'EVENT_READY',official:true,
    sourceId:source.id,target:Object.freeze({...target}),
-   ...fields,unmodeled:[],referenceOnly:true});
+   ...fields,...(ex?{ex}:{}),unmodeled:[],referenceOnly:true});
  }
  const applies=(p,event)=>{
   if(!event.official)return false;
@@ -70,17 +93,34 @@
    (target.type==null||Array.isArray(target.type)&&
     typeof p.pokemonType==='string'&&target.type.includes(p.pokemonType));
  };
+ function skillLevelBonus(p,event){
+  return (applies(p,event)?event.skillLevel:0)+Number(event.ex?.types[0]===p.pokemonType&&!!event.ex);
+ }
  function withEvent(profiles,event,skillValues){
   if(event?.status!=='EVENT_READY'||!Array.isArray(profiles))
    return fail('M1_EVENT_ROSTER_MISSING');
-  if(!event.official)return {status:'ROSTER_READY',profiles};
+  if(!event.official&&!event.ex)return {status:'ROSTER_READY',profiles};
   const list=[];
   for(const p of profiles){
    if(!plain(p)||!Array.isArray(p.ratesByTeammateBonus))return fail('M1_ROSTER_INVALID');
-   const affected=applies(p,event);
+   const affected=applies(p,event),ex=event.ex;
+   const favorite=ex?.types.includes(p.pokemonType);
+   const main=ex?.types[0]===p.pokemonType&&favorite;
+   const time=ex?(main?ex.mainTime:favorite?1:ex.otherTime):1;
+   const skillLevel=skillLevelBonus(p,event);
+   // The fixed main +1 stacks. Same-kind weekly/event chance and ingredient
+   // effects use the stronger applicable bonus, as in the upstream model.
+   const eventTrigger=affected?event.skillTrigger:1;
+   const skillTrigger=favorite&&ex.effect==='skill'?Math.max(eventTrigger,1.25):eventTrigger;
+   const ingredientBonus=Math.max(affected?event.ingredient:0,favorite&&ex.effect==='ingredient'?
+    (['Ingredients','All'].includes(p.skillSpecialty)?1.5:1):0);
+   const berryMultiplier=favorite&&ex.effect==='berry'?2.4:2;
+   const unit=berryMultiplier===2?p.berryEnergyPerItem:
+    Math.ceil(p.berryEnergyPerItem/2*berryMultiplier-1e-9);
+   if(berryMultiplier!==2&&!valid(unit,1,100000))return fail('EX_BERRY_UNIT_UNVERIFIED');
    const level=p.selectedMainSkillLevel;
    let nextLevel=level;
-   if(affected&&event.skillLevel>0&&p.skillCode){
+   if(skillLevel>0&&p.skillCode){
     if(!Number.isSafeInteger(level)||!skillValues?.skillValue)
      return fail('M1_EVENT_SKILL_LEVEL_SOURCE_MISSING');
     // Skill level ceilings are independently pinned by F1-C even for
@@ -101,50 +141,63 @@
     }
     if(!max)return fail('M1_EVENT_SKILL_LEVEL_UNVERIFIED');
     if(level<1||level>max)return fail('M1_EVENT_SKILL_LEVEL_SOURCE_MISSING');
-    nextLevel=Math.min(max,level+event.skillLevel);
+    nextLevel=Math.min(max,level+skillLevel);
    }
    const rates=[];
    for(const r of p.ratesByTeammateBonus){
     if(!plain(r))return fail('M1_RATE_INVALID');
     const next={...r};
-    if(affected){
-     if(event.skillTrigger!==1){
-      const base=r.skillProbabilityPerEligibleHelp;
-      if(base!==null&&base!==undefined){
-       if(!valid(base,0,1))return fail('M1_SKILL_PROBABILITY_UNVERIFIED');
-       next.skillProbabilityPerEligibleHelp=Math.min(1,base*event.skillTrigger);
-      }
+    if(ex){
+     if(!valid(r.helpSeconds,1,100000))return fail('EX_HELP_INTERVAL_UNVERIFIED');
+     next.helpSeconds=r.helpSeconds*time;
+    }
+    if(skillTrigger!==1){
+     const base=r.skillProbabilityPerEligibleHelp;
+     if(base!==null&&base!==undefined){
+      if(!valid(base,0,1))return fail('M1_SKILL_PROBABILITY_UNVERIFIED');
+      next.skillProbabilityPerEligibleHelp=Math.min(1,base*skillTrigger);
      }
-     if(event.ingredient>0){
-      const prob=r.ingredientProbabilityPerHelp;
-      const food=r.ingredientCountsPerHelp;
-      const all=plain(food)?Object.values(food).reduce((a,b)=>a+b,0):NaN;
-      if(!valid(prob,0,1)||!valid(all,0,100))
-       return fail('M1_INGREDIENT_HELP_PROBABILITY_UNVERIFIED');
-      const factor=all>0?1+event.ingredient*prob/all:1;
+    }
+    if(ingredientBonus>0){
+     const prob=r.ingredientProbabilityPerHelp;
+     const food=r.ingredientCountsPerHelp;
+     const all=plain(food)?Object.values(food).reduce((a,b)=>a+b,0):NaN;
+     if(!valid(prob,0,1)||!valid(all,0,100))
+      return fail('M1_INGREDIENT_HELP_PROBABILITY_UNVERIFIED');
+     if(ex){
+      const rolls=r.ingredientRollsPerHelp;
+      if(!plain(rolls)||Object.keys(rolls).length!==Object.keys(food).length||
+       Object.keys(food).some(k=>!valid(rolls[k],0,1))||
+       Math.abs(Object.values(rolls).reduce((a,b)=>a+b,0)-prob)>1e-8)
+       return fail('EX_INGREDIENT_ROLLS_UNVERIFIED');
+      next.ingredientCountsPerHelp=Object.fromEntries(Object.entries(food)
+       .map(([k,v])=>[k,v+rolls[k]*ingredientBonus]));
+     }else{
+      const factor=all>0?1+ingredientBonus*prob/all:1;
       next.ingredientCountsPerHelp=Object.fromEntries(Object.entries(food)
        .map(([k,v])=>[k,v*factor]));
      }
-     if(event.berry>0){
-      const qty=r.berryCountPerBerryHelp,old=r.berryItemsPerHelp;
-      if(!valid(qty,1,20)||!valid(old,0,20)||
-       !valid(r.berryEnergyPerHelp,0,100000))
-       return fail('M1_BERRY_SOURCE_UNVERIFIED');
-      const ratio=(qty+event.berry)/qty;
-      next.berryItemsPerHelp=old*ratio;
-      next.berryCountPerBerryHelp=qty+event.berry;
-      next.berryEnergyPerHelp=r.berryEnergyPerHelp*ratio;
-     }
     }
+    if(affected&&event.berry>0){
+     const qty=r.berryCountPerBerryHelp,old=r.berryItemsPerHelp;
+     if(!valid(qty,1,20)||!valid(old,0,20)||
+      !valid(r.berryEnergyPerHelp,0,100000))
+      return fail('M1_BERRY_SOURCE_UNVERIFIED');
+     const ratio=(qty+event.berry)/qty;
+     next.berryItemsPerHelp=old*ratio;
+     next.berryCountPerBerryHelp=qty+event.berry;
+     next.berryEnergyPerHelp=r.berryEnergyPerHelp*ratio;
+    }
+    if(berryMultiplier!==2)next.berryEnergyPerHelp=next.berryItemsPerHelp*unit;
     rates.push(next);
    }
    let carry=p.carryLimit;
    if(Number.isSafeInteger(carry)){
-    const add=event.globalCarryLimitAdd+(affected?event.carryLimitAdd:0);
+    const add=event.globalCarryLimitAdd+(affected?event.carryLimitAdd:0)+(main?ex.mainCarry:0);
     carry=Math.min(2000,Math.ceil((carry+add)*(affected?event.carryLimitMul:1)));
    }
    list.push({...p,selectedMainSkillLevel:nextLevel,
-    carryLimit:carry,ratesByTeammateBonus:rates});
+    berryEnergyPerItem:unit,carryLimit:carry,ratesByTeammateBonus:rates});
   }
   return {status:'ROSTER_READY',profiles:list};
  }
@@ -219,5 +272,5 @@
    successEnergy:day===6?level.sundaySuccess:level.weekdaySuccess,
    day,useCritical:true});
  }
- return Object.freeze({event,applies,withEvent,recipeEnergy,expectedTastyCast,nextMealCredit,cook});
+ return Object.freeze({event,exField,applies,skillLevelBonus,withEvent,recipeEnergy,expectedTastyCast,nextMealCredit,cook});
 });

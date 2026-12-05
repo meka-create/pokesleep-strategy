@@ -223,16 +223,15 @@
     !deps.healerPolicy?.validate||!deps.skillValues?.skillValue||
     !deps.baseCore?.normalizeProfiles||!deps.weekClock?.build)
     return fail('F4_C_DEPENDENCIES_MISSING');
-   if(ctx.fields.field.endsWith('EX'))
-    return fail('EX_EVENT_CONDITIONS_UNVERIFIED');
    const m1=!!(deps.m1Lite&&deps.cookingSkills);
+   if(ctx.fields.field.endsWith('EX')&&!m1)return fail('EX_EVENT_CONDITIONS_UNVERIFIED');
    // Never label an official event optimized when its verified effects
    // cannot be priced. Legacy tests may still use the neutral-only model.
    if(ctx.fields.source!=null&&!m1)return fail('M1_EVENT_EVALUATOR_REQUIRED');
-   const event=m1?deps.m1Lite.event(ctx):null;
+   const event=m1?deps.m1Lite.event(ctx,deps.master):null;
    if(m1&&event.status!=='EVENT_READY')
     return fail(event.reason||'M1_EVENT_EFFECT_UNMODELED');
-   const favorite=favorites(ctx,deps.master);
+   const favorite=event?.ex?.types??favorites(ctx,deps.master);
    if(!favorite)return fail('EVENT_FAVORITE_BERRIES_UNKNOWN');
    const player=ctx.player;
    if(!Number.isSafeInteger(player?.bonuses?.[ctx.fields.field]))
@@ -276,7 +275,7 @@
    const copy={...ctx,autoSleep:false,hasSavedSleepSetting:true,
     fields:{...ctx.fields,source:null}};
    const prepared=deps.bridge.buildNeutralInput(copy,{
-    neutralReferenceOnly:true,favoriteTypes:favorite,
+    neutralReferenceOnly:true,favoriteTypes:favorite,verifiedEX:!!event?.ex,
     // The bridge still requires an index array for its legacy preflight;
     // the model explicitly empties the historical carry BEFORE search.
     previousWeekSleepIndices:unknown?nights[0]:options.previousWeekSleepIndices,

@@ -162,8 +162,11 @@ function evaluate(row,snapshot,traits,options={}){
  }
  if(!slots.length)return block('NO_ACTIVE_INGREDIENT');
  const each=ingRate/slots.length;
- const perHelp={};
- for(const slot of slots)perHelp[slot.code]=(perHelp[slot.code]||0)+each*slot.count;
+ const perHelp={},rolls={};
+ for(const slot of slots){
+  perHelp[slot.code]=(perHelp[slot.code]||0)+each*slot.count;
+  rolls[slot.code]=(rolls[slot.code]||0)+each;
+ }
  const specialtyRateStatus=t.name==='ミュウ'?'UNVERIFIED_MEW_SELECTED_SKILL_RATE':'PINNED_SOURCE_BASE_RATE';
  return Object.freeze({
   speciesForm:t.name,calculation:'BLOCKED',model:'BASE_RATES_ONLY',
@@ -179,6 +182,7 @@ function evaluate(row,snapshot,traits,options={}){
   skillRateStatus:specialtyRateStatus,
   berryCountPerBerryHelp:berry,
   ingredientCountsPerHelp:Object.freeze({...perHelp}),
+  ingredientRollsPerHelp:Object.freeze(rolls),
   carryLimit:carry,
   ribbonTier:ribbon,
   selectedMainSkillLevel:row.skillLevel,

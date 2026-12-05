@@ -107,11 +107,12 @@
     return fail('F5_LATEST_ADOPTION_CHANGED');
    const m1=!!(deps.m1Lite&&deps.cookingSkills);
    if(ctx.fields?.source!=null&&!m1)return fail('F5_M1_EVENT_EVALUATOR_REQUIRED');
-   const event=m1?deps.m1Lite.event(ctx):null;
+   const event=m1?deps.m1Lite.event(ctx,deps.master):null;
    if(m1&&event.status!=='EVENT_READY')
     return fail(event.reason||'F5_M1_EVENT_UNMODELED');
-   const favorite=deps.auto.favorites(ctx,deps.master);
-   if(!favorite||ctx.fields.field.endsWith('EX'))return fail('F5_BERRY_OR_EX_MODEL_UNVERIFIED');
+   const favorite=event?.ex?.types??deps.auto.favorites(ctx,deps.master);
+   if(!favorite||ctx.fields.field.endsWith('EX')&&!event?.ex)
+    return fail('F5_BERRY_OR_EX_MODEL_UNVERIFIED');
    const player=ctx.player,fieldBonus=player?.bonuses?.[ctx.fields.field];
    const effectivePot=m1?Math.floor(player.pot*event.potSize+1e-9):player.pot;
    if(!Number.isSafeInteger(effectivePot)||effectivePot<7||
@@ -243,22 +244,35 @@
     let berry=0,skillEnergy=0,afterTaste=tasty;
     for(const id of team){
      const r=rate(id,team),help=hours*3600/(r.helpSeconds*(slot==='sleep'?1:0.45));
-     berry+=help*r.berryEnergyPerHelp;
      const own=rawById.get(id);
+     const bonus=team.reduce((n,other)=>n+Number(other!==id&&people.get(other)?.helpingBonus),0);
+     const raw=own.ratesByTeammateBonus[bonus];
+     let eligibleHelps=help;
+     if(event?.ex){
+      // The inventory snapshot is the collection baseline. Stock up to
+      // individual capacity, then use sneaky berries for the remaining helps.
+      const itemsPerHelp=raw.berryItemsPerHelp+
+       foods.reduce((sum,f)=>sum+r.ingredientCountsPerHelp[f],0);
+      if(!finite(itemsPerHelp)||itemsPerHelp<0||!Number.isSafeInteger(own.carryLimit)||
+       !finite(own.berryEnergyPerItem)||!finite(raw.berryCountPerBerryHelp))
+       throw Error('F5_EX_ITEM_CAPACITY_UNVERIFIED');
+      if(itemsPerHelp>0)eligibleHelps=Math.min(help,own.carryLimit/itemsPerHelp);
+      berry+=(help-eligibleHelps)*raw.berryCountPerBerryHelp*own.berryEnergyPerItem;
+     }
+     berry+=eligibleHelps*r.berryEnergyPerHelp;
      const cap=['Skills','All'].includes(own?.skillSpecialty)?2:1;
      const perHelp=directSkillPerHelp(id,team);
-     const chance=own?.ratesByTeammateBonus?.[team.reduce((n,other)=>n+
-      Number(other!==id&&people.get(other)?.helpingBonus),0)]?.skillProbabilityPerEligibleHelp;
+     const chance=raw.skillProbabilityPerEligibleHelp;
      if(perHelp>0&&Number.isFinite(chance)&&chance>0)
-      skillEnergy+=Math.min(cap,help*chance)*perHelp/chance;
+      skillEnergy+=Math.min(cap,eligibleHelps*chance)*perHelp/chance;
      if(m1&&own?.skillCode==='Tasty Chance S'&&
       Number.isFinite(chance)&&chance>0){
       afterTaste=deps.m1Lite.expectedTastyCast(afterTaste,
-       own.selectedMainSkillLevel,Math.min(cap,help*chance),
+       own.selectedMainSkillLevel,Math.min(cap,eligibleHelps*chance),
        cap,deps.skillValues,deps.cookingSkills);
       if(afterTaste.status!=='STATE_READY')throw Error('F5_M1_TASTY_INVALID');
      }
-     for(const f of foods)items[f]+=help*r.ingredientCountsPerHelp[f];
+     for(const f of foods)items[f]+=eligibleHelps*r.ingredientCountsPerHelp[f];
     }
     const used=Object.values(got).reduce((a,b)=>a+b,0);
     const incoming=Object.values(items).reduce((a,b)=>a+b,0);
