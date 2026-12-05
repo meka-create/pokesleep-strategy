@@ -2,7 +2,7 @@
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 function load(p){
- const mod={module:{exports:{}},globalThis:{},require:require('node:module').createRequire(path.resolve(__dirname,'..',p))};
+ const mod={module:{exports:{}},globalThis:{}};
  vm.runInNewContext(fs.readFileSync(path.resolve(__dirname,'..',p),'utf8'),mod,
   {filename:p,timeout:15000});return mod.module.exports;
 }
@@ -114,7 +114,12 @@ test('v138: the bounded weekly search responds to cooking bonuses and verified d
 
 test('M5: Lapis Skill Week Berry Burst changes the winning 29-window team and skill forecast',()=>{
  const diversity=load('f4/f4-c-diverse-candidates-v125.js');
- const adapter=load('f4/f4-f1b-roster-adapter-v1.js');
+ const browser=vm.createContext({});
+ for(const file of ['f1/f1-b-legal-build-v2.js','f1/f1-b-base-rates-v1.js',
+  'f4/f4-f1b-roster-adapter-v1.js']){
+  vm.runInContext(fs.readFileSync(path.resolve(__dirname,'..',file),'utf8'),
+   browser,{filename:file,timeout:15000});
+ }
  const snapshot=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../f1/f1-b-target-source-v1.json')));
  const traits=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../f1/f1-b-help-traits-v1.json')));
  const master=load('e7-preview/e7-master-v122.js');
@@ -123,9 +128,9 @@ test('M5: Lapis Skill Week Berry Burst changes the winning 29-window team and sk
   ing1:'とくせんエッグ',ing2:'めざましコーヒー',ing3:'ふといながねぎ',
   nature:'てれや',lv10:'スキル確率アップM',lv25:'おてつだいスピードM',
   lv50:'最大所持数アップL',lv70:'食材確率アップS',lv80:'リサーチEXPボーナス'};
- const roster=adapter.adapt({items:Array.from({length:5},()=>sceptile),camp:false,
+ const roster=browser.PokeF4F1RosterAdapter.adapt({items:Array.from({length:5},()=>sceptile),camp:false,
   fieldBonus:50,favoriteTypes:['grass','fighting','psychic']},{
-  snapshot,traits,master,legal:load('f1/f1-b-legal-build-v2.js'),rates:load('f1/f1-b-base-rates-v1.js')});
+  snapshot,traits,master,legal:browser.PokeF1LegalBuild,rates:browser.PokeF1BaseRates});
  assert.equal(roster.status,'READY',roster.reason);
  const actor={...roster.profiles[0],id:'p7'};
  // Lv60 Durin: round(30 × 1.025^59)=129, ceil(129 × 1.50)×2=388.
