@@ -85,6 +85,8 @@
      ['ENERGY_PER_ACTIVATION','ENERGY_PER_ACTIVATION_EXPECTED'].includes(effect.unit);
     return [p.id,verified?effect.value:0];
    }));
+   const strongestAllyBerries=rawProfiles.filter(p=>fill.includes(p.id)||healers.includes(p.id))
+    .sort((a,b)=>(b.berryEnergyPerItem||0)-(a.berryEnergyPerItem||0)).slice(0,5);
    const single=id=>{
     const p=all.get(id),r=p.rates?.[0];
     if(!r||!finite(r.helpSeconds)||r.helpSeconds<=0)throw Error('INVALID_RATE');
@@ -92,7 +94,10 @@
     const food=Object.fromEntries(foods.map(k=>[k,(r.ingredientCountsPerHelp[k]||0)*hourly]));
     const own=raw.get(id),chance=own?.ratesByTeammateBonus?.[0]?.skillProbabilityPerEligibleHelp;
     const skill=own?.skillCode;
-    const direct=finite(chance)?hourly*chance*(directValues.get(id)||0):0;
+    const allyBerries=strongestAllyBerries.filter(p=>p.id!==id).slice(0,4)
+     .reduce((total,p)=>total+(p.berryEnergyPerItem||0),0);
+    const burst=skillValues?.berryBurstEnergy?.(own,allyBerries)||0;
+    const direct=finite(chance)?hourly*chance*((directValues.get(id)||0)+burst):0;
     const support=finite(chance)?hourly*chance*supportWeight(skill,own?.selectedMainSkillLevel):0;
     return {id,berry:(r.berryEnergyPerHelp||0)*hourly,
      food,amount:sum(food),direct,support,tasty:skill==='Tasty Chance S'?support:0};
@@ -124,6 +129,7 @@
    const seen=new Map();
    function metrics(team){
     let berry=0,direct=0,support=0,tasty=0,food=Object.fromEntries(foods.map(k=>[k,0]));
+    const berryUnits=team.reduce((total,id)=>total+(raw.get(id)?.berryEnergyPerItem||0),0);
     for(const id of team){
      const p=all.get(id),own=raw.get(id);
      const bonus=team.reduce((n,other)=>n+Number(other!==id&&all.get(other).helpingBonus),0);
@@ -136,7 +142,8 @@
      const chance=own?.ratesByTeammateBonus?.[bonus]?.skillProbabilityPerEligibleHelp;
      if(finite(chance)){
       const skill=own.skillCode;
-      direct+=hourly*chance*(directValues.get(id)||0);
+      const burst=skillValues?.berryBurstEnergy?.(own,berryUnits-(own.berryEnergyPerItem||0))||0;
+      direct+=hourly*chance*((directValues.get(id)||0)+burst);
       const weight=hourly*chance*supportWeight(skill,own.selectedMainSkillLevel);
       support+=weight;
       if(skill==='Tasty Chance S')tasty+=weight;

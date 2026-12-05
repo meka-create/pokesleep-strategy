@@ -72,6 +72,8 @@
       invalid++;continue;
      }
     }
+    const berryEnergyPerItem=berryUnit(target.type,row.level,
+     input.favoriteTypes,input.fieldBonus,master);
     const ratesByTeammateBonus=[];
     let accepted=true;
     for(let bonus=0;bonus<=4;bonus++){
@@ -89,8 +91,7 @@
        Object.entries(rate.ingredientCountsPerHelp).some(([k,v])=>
         !FOOD.has(k)||!Number.isFinite(v)||v<0))throw Error('INCOMPLETE_RATE');
       const berry=rate.berryProbabilityPerHelp*
-       rate.berryCountPerBerryHelp*berryUnit(target.type,row.level,
-        input.favoriteTypes,input.fieldBonus,master);
+       rate.berryCountPerBerryHelp*berryEnergyPerItem;
       if(!Number.isSafeInteger(rate.carryLimit)||rate.carryLimit<1||rate.carryLimit>2000||
        !Number.isFinite(rate.berryProbabilityPerHelp*rate.berryCountPerBerryHelp)||
        rate.berryProbabilityPerHelp*rate.berryCountPerBerryHelp<0)
@@ -119,7 +120,7 @@
     const healerRole=skill==='Energy for Everyone S'||
      skill==='Energy for Everyone S (Berry Juice)'?'TEAM_WIDE_HEALER':null;
     results.push({id:'p'+idx,source:'F1_B_PINNED_66_SPECIES',
-     pokemonType:target.type,
+     pokemonType:target.type,berryEnergyPerItem,
      // The daytime model assumes sustained high energy and cannot price Nightmare.
      sleepOnly:target.upstreamName==='Darkrai',
      helpingBonus:hasHelpingBonus,ratesByTeammateBonus,healerRole,

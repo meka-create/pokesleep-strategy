@@ -119,20 +119,42 @@
     Number.isFinite(effect.value)&&
     Number.isFinite(rate.skillProbabilityPerEligibleHelp)?
     effect.value*Math.min(cap,rate.skillProbabilityPerEligibleHelp*helps*accepted):0;
-   return {id:p.id,direct,score:(berries+food*helps*accepted*100+direct)/hours};
+   const burstCasts=p.skillCode==='Berry Burst'&&Number.isFinite(rate.skillProbabilityPerEligibleHelp)?
+    Math.min(cap,rate.skillProbabilityPerEligibleHelp*helps*accepted):0;
+   return {id:p.id,direct,burstCasts,score:(berries+food*helps*accepted*100+direct)/hours};
   }
   const holders=profiles.filter(p=>p.helpingBonus),others=profiles.filter(p=>!p.helpingBonus);
   const size=Math.min(5,profiles.length);
+  const byId=new Map(profiles.map(p=>[p.id,p]));
+  function scoreTeam(team){
+   const allyUnits=sum(team,row=>byId.get(row.id).berryEnergyPerItem||0);
+   return sum(team,row=>{
+    const profile=byId.get(row.id);
+    const burst=row.burstCasts*(skillValues?.berryBurstEnergy?.(profile,
+     allyUnits-(profile.berryEnergyPerItem||0))||0);
+    return row.score+burst/hours;
+   });
+  }
   let best=null,bestScore=-Infinity;
   // At fixed holder count each member's speed is independent of the other identities.
   for(let n=Math.max(0,size-others.length);n<=Math.min(size,holders.length);n++){
    const withBonus=holders.map(p=>value(p,Math.max(0,n-1))).sort(compare);
    const without=others.map(p=>value(p,Math.min(4,n))).sort(compare);
-   const team=[...withBonus.slice(0,n),...without.slice(0,size-n)].sort(compare);
-   const score=sum(team,p=>p.score);
+   const initial=[...withBonus.slice(0,n),...without.slice(0,size-n)];
+   const bench=[...withBonus.slice(n),...without.slice(size-n)];
+   let team=initial,score=scoreTeam(team);
+   // Check team-dependent gains without changing the Helping Bonus count.
+   if([...initial,...bench].some(row=>row.burstCasts>0)){
+    for(const replacement of bench)for(const [position,member] of initial.entries()){
+     if(byId.get(replacement.id).helpingBonus!==byId.get(member.id).helpingBonus)continue;
+     const candidate=initial.with(position,replacement),candidateScore=scoreTeam(candidate);
+     if(candidateScore>score){team=candidate;score=candidateScore;}
+    }
+   }
    if(!best||score>bestScore){
     bestScore=score;
-    best=team.concat(withBonus.slice(n),without.slice(size-n));
+    const chosen=new Set(team.map(row=>row.id));
+    best=team.sort(compare).concat([...withBonus,...without].filter(row=>!chosen.has(row.id)));
    }
   }
   return best;

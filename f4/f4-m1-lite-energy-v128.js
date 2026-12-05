@@ -148,14 +148,17 @@
   }
   return {status:'ROSTER_READY',profiles:list};
  }
- function recipeEnergy(recipe,fieldBonus,dishMultiplier=1){
+ function recipeEnergy(recipe,fieldBonus,dishMultiplier=1,extraIngredientEnergy=0){
   if(!Number.isSafeInteger(recipe?.strength70)||recipe.strength70<=0||
-   !valid(fieldBonus,0,100)||!valid(dishMultiplier,.05,20))
+   !valid(fieldBonus,0,100)||!valid(dishMultiplier,.05,20)||
+   !Number.isSafeInteger(extraIngredientEnergy)||extraIngredientEnergy<0)
    return fail('M1_LV70_RECIPE_VALUE_MISSING');
-  const base=Math.floor(recipe.strength70*(1+fieldBonus/100)*
-   dishMultiplier+1e-9);
-  return {status:'ENERGY_READY',base,
-   weekdaySuccess:base*2,sundaySuccess:base*3};
+  // strength70 already includes the separate recipe base and level rounding.
+  // Fillers add only their raw energy. Apply field, event and success before flooring.
+  const unrounded=(recipe.strength70+extraIngredientEnergy)*(1+fieldBonus/100)*dishMultiplier;
+  return {status:'ENERGY_READY',base:Math.floor(unrounded+1e-9),
+   weekdaySuccess:Math.floor(unrounded*2+1e-9),
+   sundaySuccess:Math.floor(unrounded*3+1e-9)};
  }
  // Bounded expected skill stocks: 1-stock = Bernoulli(mean), 2-stock =
  // Binomial(2,mean/2). This is a stated approximation, NOT exact proc timing.
@@ -190,7 +193,9 @@
  // 40% chance; the actual cook still uses the full distribution and cap.
  function nextMealCredit(recipes,pot,camp,windows){
   const dishes=[...recipes].sort((a,b)=>b.baseStrength-a.baseStrength)
-   .map(r=>({base:r.baseStrength,size:r.size,needs:Object.entries(r.requirements).filter(([,n])=>n>0)}));
+   .map(r=>({base:r.baseStrength,weekdayGain:(r.weekdaySuccess??r.baseStrength*2)-r.baseStrength,
+    sundayGain:(r.sundaySuccess??r.baseStrength*3)-r.baseStrength,
+    size:r.size,needs:Object.entries(r.requirements).filter(([,n])=>n>0)}));
   const byDay=[false,true].map(sunday=>dishes.filter(r=>
    r.size<=Math.round(pot*(camp?1.5:1)*(sunday?2:1))));
   return windows.map((_,i)=>{
@@ -203,7 +208,7 @@
      tasty.tastyDistribution.reduce((sum,mass,b)=>sum+mass*Math.min(limit,b),0);
     if(!points)return 0;
     const dish=byDay[Number(sunday)].find(r=>r.needs.every(([k,n])=>(stock[k]||0)+1e-8>=n));
-    return dish?dish.base*points/100*(sunday?2:1):0;
+    return dish?(sunday?dish.sundayGain:dish.weekdayGain)*points/100:0;
    };
   });
  }

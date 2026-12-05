@@ -2,7 +2,7 @@
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 function load(p){
- const mod={module:{exports:{}},globalThis:{}};
+ const mod={module:{exports:{}},globalThis:{},require:require('node:module').createRequire(path.resolve(__dirname,'..',p))};
  vm.runInNewContext(fs.readFileSync(path.resolve(__dirname,'..',p),'utf8'),mod,
   {filename:p,timeout:15000});return mod.module.exports;
 }
@@ -110,4 +110,73 @@ test('v138: the bounded weekly search responds to cooking bonuses and verified d
  assert(daytimeCount(skill,'p7')>daytimeCount(normal,'p7'));
  assert(skill.directSkillEnergyExpected>0);
  assert.equal(normal.directSkillEnergyExpected,0);
+});
+
+test('M5: Lapis Skill Week Berry Burst changes the winning 29-window team and skill forecast',()=>{
+ const diversity=load('f4/f4-c-diverse-candidates-v125.js');
+ const adapter=load('f4/f4-f1b-roster-adapter-v1.js');
+ const snapshot=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../f1/f1-b-target-source-v1.json')));
+ const traits=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../f1/f1-b-help-traits-v1.json')));
+ const master=load('e7-preview/e7-master-v122.js');
+ const pokemon='ジュカイン',level=60;
+ const sceptile={pokemon,level,mainSkill:'きのみバースト',skillLevel:3,
+  ing1:'とくせんエッグ',ing2:'めざましコーヒー',ing3:'ふといながねぎ',
+  nature:'てれや',lv10:'スキル確率アップM',lv25:'おてつだいスピードM',
+  lv50:'最大所持数アップL',lv70:'食材確率アップS',lv80:'リサーチEXPボーナス'};
+ const roster=adapter.adapt({items:Array.from({length:5},()=>sceptile),camp:false,
+  fieldBonus:50,favoriteTypes:['grass','fighting','psychic']},{
+  snapshot,traits,master,legal:load('f1/f1-b-legal-build-v2.js'),rates:load('f1/f1-b-base-rates-v1.js')});
+ assert.equal(roster.status,'READY',roster.reason);
+ const actor={...roster.profiles[0],id:'p7'};
+ // Lv60 Durin: round(30 × 1.025^59)=129, ceil(129 × 1.50)×2=388.
+ assert.equal(actor.berryEnergyPerItem,388);
+ const weekStart='2026-12-07',id='pokesleep-tool:super skill week part 4:'+weekStart;
+ const event=lite.event({weekStart,eventId:id,fields:{source:{id,start:weekStart,
+  upstreamRevision:'verified-fixture',verifiedEffects:{skillTrigger:1.5,skillLevel:3},
+  verifiedTarget:{specialty:'Skills'},unknownEffects:false}}});
+ assert.equal(event.status,'EVENT_READY');
+ const boosted=lite.withEvent([actor],event,skillValues).profiles[0];
+ const baseRate=actor.ratesByTeammateBonus[0],boostedRate=boosted.ratesByTeammateBonus[0];
+ assert.equal(boosted.selectedMainSkillLevel,6);
+ assert.equal(boostedRate.berryEnergyPerHelp,baseRate.berryEnergyPerHelp);
+ assert.equal(boostedRate.skillProbabilityPerEligibleHelp,baseRate.skillProbabilityPerEligibleHelp*1.5);
+ const allyBerries=360+290+190+120;
+ assert.equal(skillValues.berryBurstEnergy(boosted,allyBerries),16440);
+ assert.equal(skillValues.berryBurstEnergy(boosted,allyBerries+100),16940);
+ assert.equal(skillValues.berryBurstEnergy({...boosted,skillCode:'Berry Burst (Disguise)'},allyBerries),0);
+ assert.equal(skillValues.berryBurstEnergy({...boosted,skillCode:'Berry Burst (Draco Meteor)'},allyBerries),0);
+
+ function run(boost){
+  const input=fixture(1);
+  Object.assign(input,{weekStart,asOf:'2026-12-06T21:00:00+09:00',fieldBonus:50,
+   initialInventory:{},previousWeekCarryUnknown:true,previousWeekSleepTeam:[],
+   potCapacity:7,candidateStrategy:'V125_DIVERSE',beamWidth:8,dayCandidateCount:8,m1Event:event});
+  for(const [i,p] of input.profiles.entries()){
+   Object.assign(p,{helpingBonus:false,skillCode:null,selectedMainSkillLevel:null,
+    berryEnergyPerItem:[360,290,190,120,150,170,180,0][i]});
+   for(const rate of p.ratesByTeammateBonus)Object.assign(rate,{
+    helpSeconds:2200,berryEnergyPerHelp:p.berryEnergyPerItem*(i<2?.8:3),
+    ingredientCountsPerHelp:{},skillProbabilityPerEligibleHelp:0});
+  }
+  input.profiles[7]=boost;
+  const result=ranker.rank(input,{...deps,diversity});
+  assert.equal(result.status,'PROVISIONAL',result.reason);
+  return result;
+ }
+ const nightly=fixture(1).profiles.slice(0,5).map(p=>({...p,skillCode:null,helpingBonus:false,
+  berryEnergyPerItem:250,ratesByTeammateBonus:p.ratesByTeammateBonus.map(r=>({...r,
+   berryEnergyPerHelp:400,berryCountPerBerryHelp:1,skillProbabilityPerEligibleHelp:0}))}));
+ const auto=load('f4/f4-c-auto-v112.js');
+ assert(auto.selectNight([...nightly,boosted],skillValues).includes(7));
+ const former=run({...boosted,skillCode:null,selectedMainSkillLevel:null});
+ const result=run(boosted);
+ const dayCount=r=>r.slots.filter(w=>['morning','noon','evening'].includes(w.slot)&&w.team.includes('p7')).length;
+ assert.equal(dayCount(former),0);
+ assert(dayCount(result)>0);
+ assert(result.directSkillEnergyExpected>0);
+ assert(result.energyExpected>former.energyExpected);
+ const weekly=load('f5/f5-midweek-v119.js').energySummary(result.slots).weekly;
+ assert(Math.abs(weekly.skill-result.directSkillEnergyExpected)<.001);
+ assert(Math.abs(weekly.berry-result.berryEnergyExpected)<.001);
+ assert(Math.abs(weekly.skill+weekly.meal+weekly.berry-result.energyExpected)<.001);
 });

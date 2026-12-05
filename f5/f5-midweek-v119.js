@@ -176,6 +176,8 @@
     const energy=deps.m1Lite.recipeEnergy(level70ById.get(recipe.id),fieldBonus,event.dish);
     if(energy.status!=='ENERGY_READY')return fail(energy.reason);
     recipe.baseStrength=energy.base;
+    recipe.weekdaySuccess=energy.weekdaySuccess;
+    recipe.sundaySuccess=energy.sundaySuccess;
    }
    if(!recipes.length)return fail('F5_NO_ALLOWED_RECIPES');
     const pref=deps.prepPreference?.selectedRecipes??{},budget=deps.prepPreference?.targetCounts??{};
@@ -211,12 +213,18 @@
    const rawById=new Map(liveProfiles.map(p=>[p.id,p]));
    function directSkillPerHelp(id,team){
     const own=rawById.get(id);
-    if(!['Charge Strength S','Charge Strength M',
+    const burst=m1&&own?.skillCode==='Berry Burst';
+    if(!burst&&!['Charge Strength S','Charge Strength M',
      'Charge Strength S (Random)','Charge Strength M (Bad Dreams)'].includes(own?.skillCode))return 0;
     const bonus=team.reduce((n,other)=>n+Number(other!==id&&
      people.get(other)?.helpingBonus),0);
     const chance=own.ratesByTeammateBonus?.[bonus]?.skillProbabilityPerEligibleHelp;
     if(!Number.isFinite(chance)||chance<0||chance>1)return 0;
+    if(burst){
+     const allies=team.reduce((total,other)=>total+(other===id?0:
+      rawById.get(other)?.berryEnergyPerItem||0),0);
+     return (deps.skillValues.berryBurstEnergy?.(own,allies)||0)*chance;
+    }
     const effect=deps.skillValues.skillValue(own.skillCode,
      own.selectedMainSkillLevel,{fieldBonusPercent:fieldBonus});
     return (effect?.status==='BASE_VALUE_ONLY'||own.skillCode==='Charge Strength M (Bad Dreams)'&&effect?.status==='PARTIAL_SIDE_EFFECT_UNMODELED')&&
