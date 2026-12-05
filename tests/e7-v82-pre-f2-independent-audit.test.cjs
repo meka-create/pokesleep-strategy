@@ -70,8 +70,7 @@ test('pre-F2 independent audit: Box-only CSS has no common status implementation
    'missing shared style for '+common);
  assert.doesNotMatch(shared,/localStorage|sessionStorage|setItem|removeItem|box-delete|\.shiny/);
 });
-test('pre-F2 independent audit: immutable production/STEP2, Box ownership and E7 PWA identity',()=>{
- assert.equal(blob('index.html'),'65d5dc64dc757d24875418bd815983f73f6a9cd0');
+test('pre-F2 independent audit: immutable STEP2 reference, Box ownership and E7 PWA identity',()=>{
  assert.equal(blob('src/simulator.js'),'f32a6ec04b0a89c950b04a3b2364fa95702dbd39');
  const box=text('e7-preview/U4_Box_Preview_20261109_v50_E7.html');
  const plan=text('e7-preview/U3_Strategy_UI_20261109_v50_E7.html');

@@ -14,7 +14,7 @@ const html=[
 ];
 test('E7 publishing has a single deployment owner; preflight is read-only',()=>{
  const wf=read('.github/workflows/publish-e7-preview.yml');
- assert.match(wf,/^name: Verify E7 preview publication inputs/m);
+ assert.match(wf,/^name: Verify F6 publication inputs/m);
  assert.match(wf,/^permissions:\s*\n\s+contents:\s+read/m);
  assert.doesNotMatch(wf,/actions\/(?:upload-pages-artifact|deploy-pages|configure-pages)@/);
  assert.doesNotMatch(wf,/^\s+(?:pages|id-token):\s+write/m);
