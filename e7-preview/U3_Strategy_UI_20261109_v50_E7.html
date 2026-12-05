@@ -38,6 +38,16 @@ dialog.modal:not(.pokemon-detail-modal){inset:auto auto 0 50%;margin:0;transform
 .sleep-settings .sleep-auto-toggle{width:auto;min-height:44px;padding:5px 0;gap:7px;font-size:13px;white-space:nowrap}
 @media(max-width:350px){.sleep-settings .sleep-controls{gap:6px}.sleep-settings .sleep-auto-toggle{gap:5px;font-size:12px}.sleep-settings .section-head{gap:4px}}
 .plan-actions{display:grid;gap:8px}
+/* Maintenance 02: optional confirmed pot input, inside the existing action card. */
+#m5-pot-control{margin:0 0 5px}
+#m5-pot-control>summary{display:flex;align-items:center;gap:8px;min-height:36px;padding:4px 2px;color:var(--muted);font-size:12px;list-style:none;cursor:pointer}
+#m5-pot-control>summary::-webkit-details-marker{display:none}
+#m5-pot-control>summary::after{content:"";width:7px;height:7px;flex:0 0 7px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(45deg);margin:0 4px 3px 1px}
+#m5-pot-control[open]>summary::after{transform:rotate(225deg);margin-bottom:-3px}
+#m5-pot-control .m5-pot-value{margin-left:auto;font-variant-numeric:tabular-nums;white-space:nowrap}
+#m5-pot-control[data-has-extra="true"] .m5-pot-value{color:var(--gold);font-weight:700}
+#m5-pot-control .m5-pot-edit{display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:8px;padding:2px 2px 8px}
+#m5-pot-control .m5-pot-edit>input{width:88px;min-height:44px;text-align:right;flex:none}
 .plan-actions .btn{width:100%}
 .plan-actions .hint{margin-top:1px}
 .review-note,.forecast-panel{font-size:11px;color:var(--muted);margin:3px 0 11px;line-height:1.5}
