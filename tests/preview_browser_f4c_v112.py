@@ -129,35 +129,29 @@ try:
         page.reload(wait_until='domcontentloaded')
         page.locator('#e3-next[data-action="F4C_PROPOSE"]:not([disabled])').wait_for(
           state='visible',timeout=20000)
-        # Maintenance 02: the existing action card has a closed one-line control.
+        # Maintenance 02 v169: directly editable compact row, no accordion.
         pot=page.locator('#m5-pot-control')
         pot_input=pot.locator('#m5-current-pot-extra')
-        assert pot.is_visible() and not pot_input.is_visible()
-        assert '月曜朝の鍋拡張' in pot.locator('summary').inner_text()
-        assert '未入力' in pot.locator('summary').inner_text()
+        assert pot.is_visible() and pot_input.is_visible()
+        assert pot.locator('summary').count()==0
+        assert '月曜朝の鍋拡張' in pot.inner_text()
+        assert pot_input.input_value()=='' and pot_input.get_attribute('placeholder')=='0'
         for width in (320,393,430):
             page.set_viewport_size({'width':width,'height':852})
-            assert pot.bounding_box()['height']<=44
-            pot.locator('summary').click()
-            assert pot_input.is_visible()
-            assert pot_input.bounding_box()['x']+pot_input.bounding_box()['width']<=width
-            pot.locator('summary').click()
-            assert not pot_input.is_visible()
+            row=pot.bounding_box()
+            num=pot_input.bounding_box()
+            assert row['height']<=48 and num['height']>=44
+            assert num['x']>=row['x'] and num['x']+num['width']<=width
+            assert num['width']<=88
         page.set_viewport_size({'width':393,'height':852})
-        pot.locator('summary').click()
         pot_input.fill('7')
         pot_input.press('Tab')
-        page.wait_for_function("()=>document.querySelector('#m5-pot-control summary').textContent.includes('+7個')")
         page.reload(wait_until='domcontentloaded')
         page.locator('#e3-next[data-action="F4C_PROPOSE"]:not([disabled])').wait_for()
-        assert not pot_input.is_visible() and '+7個' in pot.locator('summary').inner_text()
-        pot.locator('summary').click()
-        assert pot_input.input_value()=='7'
-        pot_input.fill('0')
+        assert pot_input.is_visible() and pot_input.input_value()=='7'
+        pot_input.fill('')
         pot_input.press('Tab')
-        page.wait_for_function("()=>document.querySelector('#m5-pot-control summary').textContent.includes('未入力')")
-        pot.locator('summary').click()
-        assert not pot_input.is_visible()
+        assert pot_input.input_value()==''
         assert page.locator('#f4c-carry-trigger').count()==0
         assert page.locator('#f4c-carry-entry').count()==0
         assert page.locator('#f4c-carry-edit').count()==0
@@ -374,14 +368,12 @@ try:
             ex_next.wait_for()
             ex_pot=ex_page.locator('#m5-pot-control')
             ex_input=ex_pot.locator('#m5-current-pot-extra')
-            assert ex_pot.is_visible() and not ex_input.is_visible()
-            assert '未入力' in ex_pot.locator('summary').inner_text()
-            ex_pot.locator('summary').click()
+            assert ex_pot.is_visible() and ex_input.is_visible()
+            assert ex_pot.locator('summary').count()==0
+            assert ex_input.input_value()==''
             ex_input.fill('7')
             ex_input.press('Tab')
-            ex_page.wait_for_function("()=>document.querySelector('#m5-pot-control summary').textContent.includes('+7個')")
-            ex_pot.locator('summary').click()
-            assert not ex_input.is_visible()
+            assert ex_input.input_value()=='7'
             ex_next.click()
             ex_page.locator('#review-dialog').wait_for(state='visible',timeout=30000)
             ex_page.locator('#review-adopt').click()
@@ -397,8 +389,7 @@ try:
             }""",stock_key)
             ex_page.reload(wait_until='domcontentloaded')
             ex_next.wait_for()
-            assert '未入力' in ex_pot.locator('summary').inner_text()
-            assert not ex_input.is_visible()
+            assert ex_input.is_visible() and ex_input.input_value()==''
             # A first midweek plan must use only the fresh stock and publish no past history.
             ex_page.evaluate("keys=>keys.forEach(k=>localStorage.removeItem(k))",[adopted_key,partial_key])
             ex_page.reload(wait_until='domcontentloaded')
