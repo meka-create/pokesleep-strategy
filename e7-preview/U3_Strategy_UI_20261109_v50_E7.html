@@ -883,10 +883,11 @@ function needBerryEntry(){
  return RANDOM_FIELD.has($('#event-field').value)||Boolean(currentEventChoice()?.changesBerries);
 }
 function needsEX(){return $('#event-field').value.endsWith('EX');}
-function validBerrySetup(b){
+function validBerrySetup(b,field=$('#event-field').value){
+ if(field.endsWith('EX'))return PokeM1LiteEnergyV128.exField(
+  {fields:{field},savedBerrySetup:b},PokeMaster)?.status==='EX_READY';
  return b&&Array.isArray(b.types)&&b.types.length===3&&
-  new Set(b.types).size===3&&b.types.every(t=>BERRY_TYPES.includes(t))&&
-  (!needsEX()||['berry','ingredient','skill'].includes(b.exEffect));
+  new Set(b.types).size===3&&b.types.every(t=>BERRY_TYPES.includes(t));
 }
 // Report all selected slots sharing an actual berry type; empty slots are not duplicates.
 // Save rejects only duplicates, while missing weekly fields may still be partially saved.
@@ -902,7 +903,9 @@ function e6DuplicateBerryControlIds(){
  const duplicated=new Set([...byType.values()].filter(group=>group.length>1).flat());
  return ids.filter(id=>duplicated.has(id));
 }
+let berryFormField;
 function showBerrySetup(){
+ berryFormField=$('#event-field').value;
  const show=needBerryEntry();
  $('#e6-berry-settings').hidden=!show;
  $('#e6-ex-effect-field').hidden=!needsEX();
@@ -1440,7 +1443,15 @@ function eventBlockers(){
 }
 // The E3/E4 state wrapper replaces render after listeners are registered.
  // Resolve render when the event fires, not while registering a stale reference.
- ['event-start','event-food','event-field'].forEach(id=>$('#'+id).addEventListener('change',()=>{showBerrySetup();updateEventConditionSummary();e6UpdateFieldArt();render();}));
+ ['event-start','event-food','event-field'].forEach(id=>$('#'+id).addEventListener('change',()=>{
+  const field=$('#event-field').value;
+  if(field!==berryFormField&&(field.endsWith('EX')||berryFormField?.endsWith('EX'))){
+   for(const id of ['e6-berry-main','e6-berry-sub1','e6-berry-sub2','e6-ex-effect']){
+    $('#'+id).value='';refreshSelect(id);
+   }
+  }
+  showBerrySetup();updateEventConditionSummary();e6UpdateFieldArt();render();
+ }));
  ['e6-berry-main','e6-berry-sub1','e6-berry-sub2','e6-ex-effect'].forEach(id=>$('#'+id).addEventListener('change',()=>render()));
 $('#event-camp').addEventListener('click',()=>{toggleSwitch('event-camp');render();});
 $('#event-save').onclick=()=>{
@@ -1528,9 +1539,7 @@ $('#event-save').onclick=()=>{
  if(!info.field)missing.push('フィールド');
  if(!['curry','salad','dessert','all'].includes(info.food))missing.push('料理カテゴリ');
  const need=RANDOM_FIELD.has(info.field)||Boolean(info.source?.changesBerries),b=info.berrySetup;
- if(need&&(!b||!Array.isArray(b.types)||b.types.length!==3||
-  new Set(b.types).size!==3||b.types.some(x=>!BERRY_TYPES.includes(x))||
-  (info.field.endsWith('EX')&&!['berry','ingredient','skill'].includes(b.exEffect))))
+ if(need&&!validBerrySetup(b,info.field))
   missing.push(info.field.endsWith('EX')?'きのみ・EXの週条件':'きのみ');
  let wrotePlan=false,wroteLedger=false;
  try{
@@ -1844,6 +1853,9 @@ function e6DraftProblems(){
   const ids=['e6-berry-main','e6-berry-sub1','e6-berry-sub2'];
   for(const id of ids)if(!BERRY_TYPES.includes($('#'+id).value))errors.push(id);
   errors.push(...e6DuplicateBerryControlIds());
+  if($('#event-field').value==='シアンの砂浜EX'&&
+   !['みず','ひこう','フェアリー'].includes($('#e6-berry-main').value))
+   errors.push('e6-berry-main');
   if(needsEX()&&!['berry','ingredient','skill'].includes($('#e6-ex-effect').value))
    errors.push('e6-ex-effect');
  }

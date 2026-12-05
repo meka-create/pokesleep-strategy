@@ -147,8 +147,9 @@
     '公式イベントの補正が未実装のため、正式な週間試算は停止しています。');
   if(options.neutralReferenceOnly!==true)
    return fail('NEUTRAL_OPT_IN_REQUIRED','中立参考計算は明示的な指定が必要です。');
-  if(ctx.fields.field.endsWith('EX'))
-   return fail('EX_MODIFIERS_NOT_MODELED','EX固有の補正は未実装です。');
+  if(ctx.fields.field.endsWith('EX')&&(!options.verifiedEX||
+   deps.m1Lite?.exField?.(ctx,deps.master)?.status!=='EX_READY'))
+   return fail('EX_MODIFIERS_NOT_MODELED','EXのきのみと週効果を確認してください。');
   if(!ctx.hasSavedSleepSetting)
    return fail('SLEEP_SETTING_NOT_SAVED','睡眠編成の設定が未保存です。');
   if(Date.parse(ctx.inventorySavedAt)>=Date.parse(ctx.clock.startsAt))
