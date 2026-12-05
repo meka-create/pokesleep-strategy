@@ -50,16 +50,16 @@ try:
         assert page.locator('#status').is_hidden(),'Warm tab unnecessarily reloaded'
         assert prep.locator('img.pic').count()==40
         # Core files and all ingredient images must survive an offline PWA launch.
-        page.wait_for_function("""async()=>{
-          if(!('serviceWorker' in navigator))return false;
+        assert page.evaluate("""async()=>{
           const reg=await navigator.serviceWorker.ready;
-          if(!reg.active)return false;
-          const cache=await caches.open('pokesleep-strategy-e7-v57-more-menu-20261110');
+          const names=(await caches.keys()).filter(k=>k.startsWith('pokesleep-strategy-e7-'));
+          if(names.length!==1)return false;
+          const cache=await caches.open(names[0]);
           const base=new URL('assets/ingredients/',reg.scope);
           const hits=await Promise.all(Array.from({length:20},(_,i)=>
             cache.match(new URL('ingredient-'+String(i+1).padStart(2,'0')+'.png',base))));
           return hits.every(Boolean);
-        }""",timeout=30000)
+        }"""), 'Installed cache is missing ingredient icons'
         context.set_offline(True)
         page.reload(wait_until='domcontentloaded')
         interactive('prep')

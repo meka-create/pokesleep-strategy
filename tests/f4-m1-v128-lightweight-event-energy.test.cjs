@@ -153,7 +153,7 @@ test('M5: Lv70 cooking applies field and event once, then rounds each outcome',(
  // At +60% field and ×1.5 event, 2678 × 2.4 = 6427.2.
  const normal=lite.recipeEnergy(apple,60,1.5);
  assert.deepEqual({...normal},{status:'ENERGY_READY',base:6427,
-  weekdaySuccess:12854,sundaySuccess:19281});
+  weekdaySuccess:12854,sundaySuccess:19280});
  // +35% field and ×1.5 event gives 5422.95: multiplying before flooring matters.
  const fractional=lite.recipeEnergy(apple,35,1.5);
  assert.deepEqual({...fractional},{status:'ENERGY_READY',base:5422,
@@ -162,6 +162,9 @@ test('M5: Lv70 cooking applies field and event once, then rounds each outcome',(
  const soda=lite.recipeEnergy({strength70:1166},5,1,3313);
  assert.equal(soda.base,4702);
  assert.equal(soda.sundaySuccess,14108);
+ // Measured bean curry: 11,821.25 -> 17,731 -> 35,462.
+ const bean=lite.recipeEnergy({strength70:3863},25,1,5594);
+ assert.equal(bean.sundaySuccess,35462);
  const initial=cooking.initial({potExtra:0,tastyExtra:0});
  const monday=lite.cook(initial,apple,35,1.5,0,cooking);
  const sunday=lite.cook(initial,apple,35,1.5,6,cooking);

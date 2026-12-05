@@ -513,3 +513,32 @@ test('M5 v165: a pot specialist wins only when its expected Sunday meal gain exc
   assert.equal(plan.slots[plan.anchorIndex+1].potChance,extra>=7?1:next.potChance);
  }
 });
+
+test('Stage 4: repeated replans may change future healers while the initial active team stays fixed',()=>{
+ const f=make();
+ f.storage.removeItem(store.key('plan',W,ID));
+ const d={...deps,storage:f.storage,initial:true,
+  auto:{...deps.auto,selectNight:()=>[2,3,4,5,6]}};
+ const first=mid.reference(f.ctx,null,identity,d);
+ const index=first.anchorIndex;
+ let saved=mid.adopt(f.storage,f.ctx,first,identity,COMMIT,recipes,f.ctx.clock,store);
+ assert.equal(saved.status,'ADOPTED',saved.reason);
+ let earned=0;
+ for(const [minute,primary] of [[40,'p0'],[45,'p1']]){
+  const instant='2026-11-18T13:'+minute+':00+09:00';
+  const ctx={...f.ctx,clock:clock.build(W,instant),inventorySavedAt:instant,inventoryRevision:instant};
+  const opts={...d,initial:false,auto:{...d.auto,rankingScore:(r,pair)=>({
+   score:r.energyExpected+(pair[0]===primary?1e9:0),recoveryProxyPoints:20})}};
+  const old=saved.slots[index].energyForecast;
+  earned+=old.spread.berry*300000/(Date.parse(saved.slots[index].endsAt)-Date.parse(old.from));
+  const proposal=mid.reference(ctx,saved,identity,opts);
+  assert.equal(proposal.status,'PROVISIONAL',proposal.reason);
+  assert.equal(proposal.selectedPrimary,primary);
+  assert.deepEqual(proposal.slots[index].team,first.slots[index].team);
+  saved=mid.adopt(f.storage,ctx,proposal,identity,COMMIT,recipes,ctx.clock,store);
+  assert.equal(saved.status,'ADOPTED',saved.reason);
+  assert(Math.abs(saved.slots[index].energyForecast.knownBefore.berry-earned)<1e-8);
+  saved=mid.read(f.storage,ctx,identity,COMMIT,recipes,ctx.clock,store);
+  assert.equal(saved.status,'ADOPTED',saved.reason);
+ }
+});
