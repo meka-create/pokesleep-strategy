@@ -32,7 +32,7 @@ test('E7 offline installation precaches every local script, stylesheet and image
  const sw=read('e7-preview/e7-sw-v50.js');
  const icon='icons/icon-header-96.png';
  assert.match(sw,/new URL\(x,self\.registration\.scope\)/);
- assert.match(sw,/\.then\(\(\)=>self\.skipWaiting\(\)\)/);
+ assert.doesNotMatch(sw,/skipWaiting/);
  assert.match(sw,/caches\.open\(CACHE\)\.then\(cache=>cache\.addAll/);
  assert.match(sw,/\.then\(\(\)=>self\.clients\.claim\(\)\)/);
  assert.match(sw,/icons\/icon-header-96\.png/);

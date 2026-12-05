@@ -502,7 +502,7 @@
      '現在庫からACTIVE残部と未来のみ参考試算。経過済み編成と料理は旧採用予測であり、実績未確認'});
   }catch(_){return fail('F5_REFERENCE_INPUT_OR_MODEL_INVALID');}
  }
- function shape(p,clock,recipes){
+ function shape(p,clock,recipes,initialAdoption=false){
   if(!plain(p)||p.kind!=='F5_PARTIAL_PLAN_V119'||
    !Array.isArray(p.slots)||p.slots.length!==29||
    !Number.isInteger(p.anchorIndex)||p.anchorIndex<0||p.anchorIndex>=29||
@@ -515,7 +515,7 @@
   if(p.rootPlanRevision===null&&(!Number.isInteger(p.firstAnchorIndex)||
    p.firstAnchorIndex<0||p.firstAnchorIndex>p.anchorIndex))
    return 'F5_INITIAL_ANCHOR_INVALID';
-  const at=Date.parse(p.anchorAt),firstActive=p.anchorIndex+Number(p.firstAnchorIndex!==p.anchorIndex);
+  const at=Date.parse(p.anchorAt),firstActive=p.anchorIndex+Number(!initialAdoption);
   const allowed=new Set(recipes.map(r=>r.id));
   for(let i=0;i<29;i++){
    const w=p.slots[i],ref=clock.windows[i];
@@ -634,7 +634,7 @@
     (proposal.eventSourceId?'VERIFIED_EVENT_LIGHTWEIGHT_REFERENCE':'M1_NEUTRAL_LIGHTWEIGHT'):
     proposal.officialEffectsExcluded?'UNBONUSED_EVENT_REFERENCE':'NEUTRAL',
     weeklyEnergyCertified:false,slots,revision:rev()};
-   const issue=shape(record,clock,recipes);
+   const issue=shape(record,clock,recipes,currentPartial===null&&currentRoot===null);
    if(issue)return fail('PROPOSED_'+issue);
    // All earlier windows + active team's historical projection remain byte-
    // equivalent in stable-ID space. No past is made into a verified observation.

@@ -211,7 +211,8 @@
   const unrounded=(recipe.strength70+extraIngredientEnergy)*(1+fieldBonus/100)*dishMultiplier;
   return {status:'ENERGY_READY',base:Math.floor(unrounded+1e-9),
    weekdaySuccess:Math.floor(unrounded*2+1e-9),
-   sundaySuccess:Math.floor(unrounded*3+1e-9)};
+   // Sunday doubles the already truncated 1.5x display value.
+   sundaySuccess:2*Math.floor(unrounded*1.5+1e-9)};
  }
  // Bounded expected skill stocks: 1-stock = Bernoulli(mean), 2-stock =
  // Binomial(2,mean/2). This is a stated approximation, NOT exact proc timing.

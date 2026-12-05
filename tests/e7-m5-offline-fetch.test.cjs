@@ -21,13 +21,12 @@ function shellResponse(listeners){
   respondWith(value){output=value;}});
  return output;
 }
-test('E7 serves the current online shell if writing the offline copy fails',async()=>{
- const cache={put:async()=>{throw Error('storage quota');},
-  match:async()=>new Response('old shell')};
+test('E7 recovers the online shell when the cached entry is missing',async()=>{
+ const cache={match:async()=>undefined};
  const response=await shellResponse(worker({cache,fetch:async()=>new Response('new shell')}));
  assert.equal(await response.text(),'new shell');
 });
-test('E7 uses the installed shell during a network outage or temporary server failure',async()=>{
+test('E7 serves one installed generation across network outages and deployment changes',async()=>{
  const cache={match:async url=>{
   assert.equal(url,scope+'index.html');
   return new Response('installed shell');
@@ -36,8 +35,10 @@ test('E7 uses the installed shell during a network outage or temporary server fa
   const response=await shellResponse(worker({cache,fetch}));
   assert.equal(await response.text(),'installed shell');
  }
+ const later=await shellResponse(worker({cache,fetch:async()=>new Response('new deployment')}));
+ assert.equal(await later.text(),'installed shell');
  const missing=await shellResponse(worker({cache,fetch:async()=>new Response('',{status:404})}));
- assert.equal(missing.status,404);
+ assert.equal(await missing.text(),'installed shell');
 });
 test('install refreshes each precached URL even when the HTTP cache holds an older deployment',async()=>{
  let requests;
