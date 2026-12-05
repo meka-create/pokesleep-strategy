@@ -27,28 +27,57 @@ const val=(storageKey)=>{try{return JSON.parse(localStorage.getItem(storageKey)|
 const selected=()=>val('pokesleep-strategy-u3-e3-v1:selected');
  const potValue=c=>store.readPot(localStorage,c);
  const potField=buildPotField();
+ function potScope(c){
+  return c?.status==='CONTEXT_READY'?JSON.stringify([c.weekStart,c.eventId,
+   c.inventoryRevision,c.conditionRevision,c.clock?.phase]):null;
+ }
  function buildPotField(){
+  const details=doc.createElement('details'),summary=doc.createElement('summary');
+  const title=doc.createElement('span'),value=doc.createElement('span');
   const label=doc.createElement('label'),input=doc.createElement('input');
-  label.className='field hint';label.hidden=true;
+  details.id='m5-pot-control';details.hidden=true;
+  title.textContent='鍋拡張';value.className='m5-pot-value';value.textContent='未入力';
+  summary.append(title,value);details.append(summary,label);
+  label.className='field m5-pot-edit';
   input.type='number';input.min='0';input.max='200';input.step='1';
-  input.id='m5-current-pot-extra';input.placeholder='0';
-  label.append('次の料理の鍋拡張（確認済みの追加個数）',input);
-  q('e3-next')?.before(label);
+  input.id='m5-current-pot-extra';input.placeholder='0';input.inputMode='numeric';
+  label.append('確認済みの追加個数',input);
+  q('e3-next')?.before(details);
+  const field={details,title,value,input,scope:null};
   input.addEventListener('change',()=>{
    const c=ctx();
-   if(c?.status!=='CONTEXT_READY'||!input.reportValidity())return;
+   // Never bind an edit to a different event or a newer inventory/conditions.
+   if(details.hidden||!field.scope||field.scope!==potScope(c)){
+    showPot(c,false);void synchronize(true);return;
+   }
+   if(!input.reportValidity())return;
    const saved=store.savePot(localStorage,c,input.value===''?0:input.valueAsNumber);
-   if(saved.status==='SAVED')void synchronize(true);
-   else flash('鍋拡張を保存できませんでした。',true);
+   if(saved.status==='SAVED'){
+    paintPotValue(field,potValue(c));void synchronize(true);
+   }else{
+    input.value=potValue(c)||'';flash('鍋拡張を保存できませんでした。',true);
+   }
   });
-  return {label,input};
+  return field;
+ }
+ function paintPotValue(field,extra){
+  field.value.textContent=extra?'+'+extra+'個':'未入力';
+  field.details.dataset.hasExtra=String(extra>0);
  }
  function showPot(c,visible){
-  if(!potField.label.isConnected)return;
-  potField.label.style.display=visible?'':'none';
-  potField.label.hidden=!visible;
-  if(visible&&doc.activeElement!==potField.input)
-   potField.input.value=potValue(c)||'';
+  const field=potField;
+  if(!field.details.isConnected)return;
+  const scope=visible?potScope(c):null;
+  const changed=field.scope!==scope;
+  if(changed||!scope)field.details.open=false;
+  field.scope=scope;
+  field.details.hidden=!scope;
+  if(!scope){field.input.value='';paintPotValue(field,0);return;}
+  field.title.textContent=c.clock.phase==='BEFORE'?'月曜朝の鍋拡張':'鍋拡張';
+  const extra=potValue(c);
+  paintPotValue(field,extra);
+  if(changed||(doc.activeElement!==field.input&&field.input.validity.valid))
+   field.input.value=extra||'';
  }
  const prepKey=c=>'pokesleep-strategy-f3-v120:prep:'+c.weekStart+':'+encodeURIComponent(c.eventId);
  function prepPreference(c){
@@ -434,7 +463,7 @@ function drawAdopted(){
  if(stockLink)stockLink.hidden=data?.clock?.phase!=='DURING';
  const button=q('e3-next'),card=q('e3-primary');
  card.hidden=!stale;button.hidden=!stale;
- showPot(data,stale&&data.clock?.phase!=='ENDED');
+ showPot(data,stale&&data.status==='CONTEXT_READY'&&!!bound&&data.clock?.phase!=='ENDED');
  if(stale){
   button.textContent='作戦を再提案';
   button.dataset.action=data?.clock?.phase==='DURING'?'F5_REPROPOSE':'F4C_REPROPOSE';
@@ -456,14 +485,14 @@ function drawAdopted(){
 }
 function renderEffective(){
  const sel=selected();
- if(!sel||!data||sel.weekStart!==data.weekStart||sel.id!==data.eventId)return;
+ if(!sel||!data||sel.weekStart!==data.weekStart||sel.id!==data.eventId){showPot(data,false);return;}
  if(['ADOPTED','STALE_ADOPTED'].includes(plan?.status)){
   drawAdopted();return;
  }
  q('week-content').hidden=true;
  drawAdoptedEnergy();
  const button=q('e3-next'),card=q('e3-primary');
- if(data.clock?.phase==='ENDED'){card.hidden=true;return;}
+ if(data.clock?.phase==='ENDED'){showPot(data,false);card.hidden=true;return;}
  if(!card||!button)return;
  card.hidden=false;button.hidden=false;
  const can=data.status==='CONTEXT_READY'&&
@@ -570,7 +599,9 @@ async function synchronize(force=false){
 }
 function refresh(){void synchronize();}
 async function preflight(allowDuring=false){
- if(!potField.label.hidden&&!potField.input.reportValidity())return null;
+ if(!potField.details.hidden&&!potField.input.validity.valid){
+   potField.details.open=true;potField.input.reportValidity();return null;
+  }
  const c=ctx();
  if(c.status!=='CONTEXT_READY'){error=c.message||c.reason;renderEffective();return null;}
  if(c.clock.phase!=='BEFORE'&&!(allowDuring&&c.clock.phase==='DURING')){

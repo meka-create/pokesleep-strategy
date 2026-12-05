@@ -129,6 +129,35 @@ try:
         page.reload(wait_until='domcontentloaded')
         page.locator('#e3-next[data-action="F4C_PROPOSE"]:not([disabled])').wait_for(
           state='visible',timeout=20000)
+        # Maintenance 02: the existing action card has a closed one-line control.
+        pot=page.locator('#m5-pot-control')
+        pot_input=pot.locator('#m5-current-pot-extra')
+        assert pot.is_visible() and not pot_input.is_visible()
+        assert '月曜朝の鍋拡張' in pot.locator('summary').inner_text()
+        assert '未入力' in pot.locator('summary').inner_text()
+        for width in (320,393,430):
+            page.set_viewport_size({'width':width,'height':852})
+            assert pot.bounding_box()['height']<=44
+            pot.locator('summary').click()
+            assert pot_input.is_visible()
+            assert pot_input.bounding_box()['x']+pot_input.bounding_box()['width']<=width
+            pot.locator('summary').click()
+            assert not pot_input.is_visible()
+        page.set_viewport_size({'width':393,'height':852})
+        pot.locator('summary').click()
+        pot_input.fill('7')
+        pot_input.press('Tab')
+        page.wait_for_function("()=>document.querySelector('#m5-pot-control summary').textContent.includes('+7個')")
+        page.reload(wait_until='domcontentloaded')
+        page.locator('#e3-next[data-action="F4C_PROPOSE"]:not([disabled])').wait_for()
+        assert not pot_input.is_visible() and '+7個' in pot.locator('summary').inner_text()
+        pot.locator('summary').click()
+        assert pot_input.input_value()=='7'
+        pot_input.fill('0')
+        pot_input.press('Tab')
+        page.wait_for_function("()=>document.querySelector('#m5-pot-control summary').textContent.includes('未入力')")
+        pot.locator('summary').click()
+        assert not pot_input.is_visible()
         assert page.locator('#f4c-carry-trigger').count()==0
         assert page.locator('#f4c-carry-entry').count()==0
         assert page.locator('#f4c-carry-edit').count()==0
@@ -341,12 +370,35 @@ try:
               localStorage.setItem(k,JSON.stringify(record));
             }""",stock_key)
             ex_page.goto(BASE.replace('2026-11-16T00:10','2026-11-18T13:40'),wait_until='domcontentloaded')
-            ex_page.locator('#e3-next[data-action="F5_REPROPOSE"]:not([disabled])').click()
+            ex_next=ex_page.locator('#e3-next[data-action="F5_REPROPOSE"]:not([disabled])')
+            ex_next.wait_for()
+            ex_pot=ex_page.locator('#m5-pot-control')
+            ex_input=ex_pot.locator('#m5-current-pot-extra')
+            assert ex_pot.is_visible() and not ex_input.is_visible()
+            assert '未入力' in ex_pot.locator('summary').inner_text()
+            ex_pot.locator('summary').click()
+            ex_input.fill('7')
+            ex_input.press('Tab')
+            ex_page.wait_for_function("()=>document.querySelector('#m5-pot-control summary').textContent.includes('+7個')")
+            ex_pot.locator('summary').click()
+            assert not ex_input.is_visible()
+            ex_next.click()
             ex_page.locator('#review-dialog').wait_for(state='visible',timeout=30000)
             ex_page.locator('#review-adopt').click()
             ex_page.wait_for_function('k=>Boolean(localStorage.getItem(k))',arg=partial_key)
             after_ex=ex_page.evaluate('k=>JSON.parse(localStorage.getItem(k))',partial_key)
             assert after_ex['slots'][1]['energyForecast']==before_ex['slots'][1]['energyForecast']
+            ex_pot.wait_for(state='hidden')
+            # A new inventory revision must not display or reuse the old extra.
+            ex_page.evaluate("""k=>{
+              const record=JSON.parse(localStorage.getItem(k));
+              record.currentInventory.revision='fresh-ex-after-pot';
+              localStorage.setItem(k,JSON.stringify(record));
+            }""",stock_key)
+            ex_page.reload(wait_until='domcontentloaded')
+            ex_next.wait_for()
+            assert '未入力' in ex_pot.locator('summary').inner_text()
+            assert not ex_input.is_visible()
             # A first midweek plan must use only the fresh stock and publish no past history.
             ex_page.evaluate("keys=>keys.forEach(k=>localStorage.removeItem(k))",[adopted_key,partial_key])
             ex_page.reload(wait_until='domcontentloaded')

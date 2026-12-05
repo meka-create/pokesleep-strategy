@@ -511,6 +511,10 @@ test('M5 v165: a pot specialist wins only when its expected Sunday meal gain exc
   assert.equal(plan.status,'PROVISIONAL',plan.reason);
   assert.equal(plan.slots[plan.anchorIndex].team.includes('p6'),extra===6);
   assert.equal(plan.slots[plan.anchorIndex+1].potChance,extra>=7?1:next.potChance);
+  if(extra>=7){
+   assert.equal(mid.energySummary(plan.slots).remaining.meal,4800);
+   assert(plan.expectedRemainingEnergy>result.expectedRemainingEnergy);
+  }
  }
 });
 
@@ -541,4 +545,45 @@ test('Stage 4: repeated replans may change future healers while the initial acti
   saved=mid.read(f.storage,ctx,identity,COMMIT,recipes,ctx.clock,store);
   assert.equal(saved.status,'ADOPTED',saved.reason);
  }
+});
+
+
+test('Maintenance 02: F5 replan uses only fresh confirmed pot extras and keeps active/past teams',()=>{
+ const f=make(),instant='2026-11-22T17:00:00+09:00';
+ const c={...f.ctx,clock:clock.build(W,instant),inventorySavedAt:instant,
+  inventoryRevision:'sun-stock',player:{...f.ctx.player,pot:7,bonuses:{'シアンの砂浜':0}},
+  inventoryValues:{...f.ctx.inventoryValues,[dict.apple]:21}};
+ const model=load('f4/f4-m1-lite-energy-v128.js'),kernel=load('f4/f4-c-cooking-skills-v102.js');
+ const noPot=profiles.map(p=>({...p,ratesByTeammateBonus:p.ratesByTeammateBonus.map(r=>({...r,
+  ingredientCountsPerHelp:{},skillProbabilityPerEligibleHelp:0}))}));
+ function run(size,ctx){
+  const catalog=recipes.map(r=>({...r,strength70:3000,requirements:{apple:size}}));
+  const d={...deps,storage:f.storage,weeklyOptimization:true,m1Lite:model,cookingSkills:kernel,
+   recipes:catalog,roster:{adapt:()=>({status:'READY',sourceCommit:COMMIT,profiles:noPot})}};
+  const p=mid.reference({...ctx,openingPotExtra:store.readPot(f.storage,ctx)},f.previous,identity,d);
+  assert.equal(p.status,'PROVISIONAL',p.reason);
+  for(let i=0;i<=p.anchorIndex;i++){
+   assert.equal(p.slots[i].recipeId,f.previous.slots[i].recipeId);
+   assert.deepEqual([...p.slots[i].team],f.previous.slots[i].teamIndices.map(n=>'p'+n));
+  }
+  return p;
+ }
+ const zero=run(21,c),normal=run(14,c);
+ assert.equal(mid.energySummary(zero.slots).remaining.meal,0);
+ assert.equal(mid.energySummary(normal.slots).remaining.meal,4800);
+ assert.equal(store.savePot(f.storage,c,7).status,'SAVED');
+ const confirmed=run(21,c),normalPlus=run(14,c);
+ assert.equal(confirmed.slots[confirmed.anchorIndex+1].potChance,1);
+ assert.equal(mid.energySummary(confirmed.slots).remaining.meal,4800);
+ assert.equal(confirmed.expectedRemainingEnergy-zero.expectedRemainingEnergy,4800);
+ assert.equal(normalPlus.expectedRemainingEnergy,normal.expectedRemainingEnergy);
+ for(const changed of [{...c,inventoryRevision:'fresh'},{...c,conditionRevision:'changed'}]){
+  assert.equal(store.readPot(f.storage,changed),0);
+  assert.equal(mid.energySummary(run(21,changed).slots).remaining.meal,0);
+ }
+ assert.equal(store.readPot(f.storage,{...c,eventId:'other'}),0);
+ assert.equal(model.potProbability(new Map([[0,1]]),64,57,false,false),0);
+ assert.equal(model.potProbability(new Map([[7,1]]),64,57,false,false),1);
+ assert.equal(model.potProbability(new Map([[7,1]]),65,57,false,false),0);
+ assert.equal(model.potLimit(57,true,false,7),121);
 });
