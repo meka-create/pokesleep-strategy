@@ -113,7 +113,7 @@
     }
     source.set(p.id,{carry:p.carryLimit,skill:p.skillCode,
      level:p.selectedMainSkillLevel,skillCap:['Skills','All'].includes(p.skillSpecialty)?2:1,
-     rates});
+     rates,profile:p});
    }
    function simulate(path,recipeMode='KEEP_CANDIDATE'){
     if(!Array.isArray(path?.slots)||path.slots.length!==29)
@@ -138,6 +138,7 @@
     function collect(){
      // A tap at 07:30/12:00/18:00 collects only the CURRENT on-field
      // party BEFORE any new team is selected.
+     const berryUnits=prior.reduce((total,id)=>total+(source.get(id).profile.berryEnergyPerItem||0),0);
      for(const id of prior){
       const h=held.get(id),info=source.get(id);
       if(!h||!info)return 'UNKNOWN_COLLECTED_INDIVIDUAL';
@@ -161,6 +162,11 @@
          ['ENERGY_PER_ACTIVATION','ENERGY_PER_ACTIVATION_EXPECTED'].includes(effect.unit)&&
          ['Charge Strength S','Charge Strength M','Charge Strength S (Random)','Charge Strength M (Bad Dreams)'].includes(info.skill)){
          skills+=active*effect.value;
+        }else if(m1&&info.skill==='Berry Burst'&&skillValues.berryBurstEnergy){
+         const burst=skillValues.berryBurstEnergy(info.profile,
+          berryUnits-(info.profile.berryEnergyPerItem||0));
+         if(burst>0)skills+=active*burst;
+         else skillUnpriced+=active;
         }else if(m1&&info.skill==='Tasty Chance S'&&
          effect.status==='BASE_VALUE_ONLY'){
          const next=deps.m1Lite.expectedTastyCast(cooking,info.level,

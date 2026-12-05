@@ -51,6 +51,8 @@
      const energy=deps.m1Lite.recipeEnergy(input.recipes[i],input.fieldBonus,input.m1Event.dish);
      if(energy.status!=='ENERGY_READY')return blocked(energy.reason);
      recipe.baseStrength=energy.base;
+     recipe.weekdaySuccess=energy.weekdaySuccess;
+     recipe.sundaySuccess=energy.sundaySuccess;
     }
    }
    const foods=deps.base.FOOD,byId=new Map(profiles.map(p=>[p.id,p]));
@@ -174,9 +176,12 @@
      effect?.status==='PARTIAL_SIDE_EFFECT_UNMODELED')&&
      ['ENERGY_PER_ACTIVATION','ENERGY_PER_ACTIVATION_EXPECTED','EXTRA_TASTY_CHANCE_POINTS'].includes(effect.unit))
      effects.set(p.id,{profile:p,value:effect.value,tasty:effect.unit==='EXTRA_TASTY_CHANCE_POINTS'});
+    else if(p.skillCode==='Berry Burst')effects.set(p.id,{profile:p,burst:true});
    }
+   const berryUnits=new Map(input.profiles.map(p=>[p.id,p.berryEnergyPerItem||0]));
    function windowSkills(team,w){
     let direct=0,tasty=0;
+    const teamBerryUnits=team.reduce((total,id)=>total+berryUnits.get(id),0);
     for(const id of team){
      const effect=effects.get(id);
      if(!effect)continue;
@@ -188,6 +193,8 @@
      const helps=w.hours*3600/(rate.helpSeconds*(w.slot==='sleep'?1:.45));
      const casts=Math.min(['Skills','All'].includes(p.skillSpecialty)?2:1,helps*chance);
      if(effect.tasty)tasty+=casts*effect.value;
+     else if(effect.burst)direct+=casts*(deps.skillValues.berryBurstEnergy?.(p,
+      teamBerryUnits-berryUnits.get(id))||0);
      else direct+=casts*effect.value;
     }
     return {direct,tasty};
@@ -243,7 +250,8 @@
       const after={...s.inventory};
       if(dish)for(const k of foods)after[k]-=dish.requirements[k];
       const chance=(w.day===6?.30:.10)+s.tasty/100;
-      const meal=!dish?0:lightweight?dish.baseStrength*(1+chance*(w.day===6?2:1)):
+      const meal=!dish?0:lightweight?dish.baseStrength+chance*
+       ((w.day===6?dish.sundaySuccess:dish.weekdaySuccess)-dish.baseStrength):
        Math.floor(dish.baseStrength*(1+input.fieldBonus/100)+1e-9);
       const remainingTaste=dish?s.tasty*(1-chance):s.tasty;
       for(const team of fixed){

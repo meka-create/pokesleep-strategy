@@ -120,6 +120,17 @@
   return output(skill,level,note.length?'PARTIAL_SIDE_EFFECT_UNMODELED':'BASE_VALUE_ONLY',
    SPECIFIC_UNIT[skill],raw,note);
  }
+ // Berry units already include each member's level, favorite and field bonus.
+ // Skill quantities are independent of the number gained per regular help.
+ const ALLY_BURST_COUNTS=Object.freeze([1,2,2,3,4,5]);
+ function berryBurstEnergy(actor,allyBerryEnergy){
+  if(actor?.skillCode!=='Berry Burst')return 0;
+  const level=actor.selectedMainSkillLevel-1;
+  const own=actor.berryEnergyPerItem;
+  if(!Number.isInteger(level)||level<0||level>=ALLY_BURST_COUNTS.length||
+   !Number.isFinite(own)||own<=0||!Number.isFinite(allyBerryEnergy)||allyBerryEnergy<0)return 0;
+  return TABLES['Berry Burst'][level]*own+ALLY_BURST_COUNTS[level]*allyBerryEnergy;
+ }
  return Object.freeze({TABLES,HELP_BOOST,RANDOM_CHARGE,CONTEXTUAL,maxLevel,
-  randomStrength,skillValue});
+  randomStrength,skillValue,berryBurstEnergy});
 });

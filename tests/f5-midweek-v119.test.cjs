@@ -322,3 +322,40 @@ test('v159: elapsed predictions survive consecutive replans without double count
  assert.equal(mid.adopt(f.storage,f.ctx,wrong,identity,COMMIT,recipes,f.ctx.clock,store).status,'BLOCKED');
  assert.equal(mid.adopt(f.storage,f.ctx,next,identity,COMMIT,recipes,f.ctx.clock,store).status,'ADOPTED');
 });
+
+test('M5: F5 counts Burst in skill energy and retains the previously adopted elapsed forecast',()=>{
+ const f=make();
+ const values=load('f1/f1-c-skill-values-v1.js');
+ function run(chance){
+  const adjusted=profiles.map((p,i)=>({...p,berryEnergyPerItem:100+i*10,
+   skillCode:i===2?'Berry Burst':null,selectedMainSkillLevel:i===2?6:null,
+   skillSpecialty:i===2?'Skills':null,
+   ratesByTeammateBonus:p.ratesByTeammateBonus.map(r=>({...r,
+    skillProbabilityPerEligibleHelp:i===2?chance:0}))}));
+  const d={...deps,storage:f.storage,skillValues:values,
+   roster:{adapt:()=>({status:'READY',sourceCommit:COMMIT,profiles:adjusted})},
+   m1Lite:load('f4/f4-m1-lite-energy-v128.js'),cookingSkills:load('f4/f4-c-cooking-skills-v102.js'),
+   recipes:recipes.map(r=>({...r,strength70:r.baseStrength+Math.round(r.baseStrength*2.58)}))};
+  const result=mid.reference(f.ctx,f.previous,identity,d);
+  assert.equal(result.status,'PROVISIONAL',result.reason);
+  return result;
+ }
+ const historical={version:1,from:f.previous.slots[1].startsAt,
+  before:{berry:0,meal:0,skill:0},instant:{berry:100,meal:200,skill:300},
+  spread:{berry:400,meal:0,skill:0}};
+ f.previous.slots[1].energyForecast=historical;
+ const zero=run(0),burst=run(.10);
+ assert.equal(zero.slots[zero.anchorIndex].energyForecast.spread.skill,0);
+ const active=burst.slots[burst.anchorIndex];
+ assert.equal(active.slot,'noon');
+ // From 13:35 to 18:00, 1 help/h at zero energy, then the model's .45 multiplier.
+ // Actor berry 120, allies 130 + 140 + 150 + 100.
+ const activeExpected=(53/12)/.45*.10*(30*120+5*520);
+ assert(Math.abs(active.energyForecast.spread.skill-activeExpected)<1e-6);
+ assert.deepEqual(JSON.parse(JSON.stringify(burst.slots[1].energyForecast)),historical);
+ assert(burst.expectedRemainingEnergy>zero.expectedRemainingEnergy);
+ const forecast=mid.energySummary(burst.slots);
+ assert(forecast.remaining.skill>0);
+ assert(Math.abs(Object.values(forecast.remaining).reduce((sum,n)=>sum+n,0)-
+  burst.expectedRemainingEnergy)<.001);
+});

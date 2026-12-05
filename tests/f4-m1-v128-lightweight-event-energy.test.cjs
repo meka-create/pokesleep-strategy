@@ -147,3 +147,29 @@ test('tasty support competes with replacement energy for the next cook only',()=
  assert.equal(credit[0](stock,{tastyDistribution:mixture}),1500);
  assert.equal(credit[3](stock,30),0);
 });
+
+test('M5: Lv70 cooking applies field and event once, then rounds each outcome',()=>{
+ // Current base 748, independently confirmed. Lv70 adds round(748 × 2.58)=1930.
+ // At +60% field and ×1.5 event, 2678 × 2.4 = 6427.2.
+ const normal=lite.recipeEnergy(apple,60,1.5);
+ assert.deepEqual({...normal},{status:'ENERGY_READY',base:6427,
+  weekdaySuccess:12854,sundaySuccess:19281});
+ // +35% field and ×1.5 event gives 5422.95: multiplying before flooring matters.
+ const fractional=lite.recipeEnergy(apple,35,1.5);
+ assert.deepEqual({...fractional},{status:'ENERGY_READY',base:5422,
+  weekdaySuccess:10845,sundaySuccess:16268});
+ // Wiki's measured soda: displayed 1166, extra 3313, +5% field.
+ const soda=lite.recipeEnergy({strength70:1166},5,1,3313);
+ assert.equal(soda.base,4702);
+ assert.equal(soda.sundaySuccess,14108);
+ const initial=cooking.initial({potExtra:0,tastyExtra:0});
+ const monday=lite.cook(initial,apple,35,1.5,0,cooking);
+ const sunday=lite.cook(initial,apple,35,1.5,6,cooking);
+ assert(Math.abs(monday.energyExpected-(.9*5422+.1*10845))<1e-8);
+ assert(Math.abs(sunday.energyExpected-(.7*5422+.3*16268))<1e-8);
+ const withTasty=lite.expectedTastyCast(initial,1,1,1,values,cooking);
+ assert(Math.abs(lite.cook(withTasty,apple,35,1.5,6,cooking).energyExpected-
+  (.66*5422+.34*16268))<1e-8);
+ for(const recipe of recipes)
+  assert.equal(recipe.strength70,recipe.baseStrength+Math.round(recipe.baseStrength*2.58),recipe.id);
+});
