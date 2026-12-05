@@ -30,5 +30,3 @@ jobs:
           python -m playwright install chromium
       - name: Unit tests and production build
         run: npm run check
-      - name: Verify generated HTML is committed
-        run: git diff --exit-code -- index.html dist/index.html

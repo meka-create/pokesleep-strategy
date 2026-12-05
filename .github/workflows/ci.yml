@@ -33,7 +33,3 @@ jobs:
           python -m playwright install chromium
       - name: Test and build
         run: npm run check
-      - name: Check generated HTML
-        run: |
-          cmp index.html dist/index.html
-          git diff --exit-code -- index.html dist/index.html

@@ -1,4 +1,4 @@
-name: Verify E7 preview publication inputs
+name: Verify F6 publication inputs
 # Pages already runs its own "pages build and deployment" workflow on main.
 # Do NOT upload/deploy a second github-pages artifact: the duplicate publisher
 # previously raced the Pages-native build and intermittently failed.
@@ -6,6 +6,8 @@ on:
   push:
     branches: [main]
     paths:
+      - 'index.html'
+      - 'scripts/verify-publication.mjs'
       - 'e7-preview/**'
       - 'src/**'
       - 'f1/**'
@@ -20,7 +22,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: e7-preview-preflight-${{ github.ref }}
+  group: f6-publication-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -35,12 +37,9 @@ jobs:
         with:
           node-version: '22'
           package-manager-cache: false
-      - name: Verify E7 preview content and keep root unchanged
+      - name: Verify official entry and PWA assets
         run: |
           set -euo pipefail
-          test -f index.html
-          test -f e7-preview/index.html
-          test -f e7-preview/e7-sw-v50.js
-          test -f e7-preview/e7-header-temp-v69.png
+          npm run build
           node --test tests/e7-pre-f1-publish-guard.test.cjs
           for file in e7-preview/*.js; do node --check "$file"; done
