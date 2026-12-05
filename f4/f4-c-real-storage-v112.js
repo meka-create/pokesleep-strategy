@@ -30,7 +30,28 @@
    typeof ctx.eventId==='string'&&ctx.eventId.length>0&&ctx.eventId.length<=160);
  const planningBasis=ctx=>JSON.stringify([ctx.fields,ctx.player,
   ctx.savedBerrySetup??null,ctx.autoSleep,ctx.previousCarryRevision??null,
-  ...(ctx.prepPreferenceRevision?[ctx.prepPreferenceRevision]:[])]);
+  ...(ctx.prepPreferenceRevision?[ctx.prepPreferenceRevision]:[]),
+  ...(ctx.openingPotExtra?[ctx.openingPotExtra]:[])]);
+ const potKey=ctx=>key('pot',ctx.weekStart,ctx.eventId);
+ function readPot(storage,ctx){
+  if(!ownerOK(ctx))return 0;
+  try{
+   const value=entry(storage,potKey(ctx)).value;
+   return value?.version===1&&value.weekStart===ctx.weekStart&&value.eventId===ctx.eventId&&
+    value.inventoryRevision===ctx.inventoryRevision&&value.conditionRevision===ctx.conditionRevision&&
+    Number.isSafeInteger(value.extra)&&value.extra>=0&&value.extra<=200?value.extra:0;
+  }catch(_){return 0;}
+ }
+ function savePot(storage,ctx,extra){
+  if(!ownerOK(ctx)||!Number.isSafeInteger(extra)||extra<0||extra>200)
+   return fail('POT_INPUT_INVALID');
+  try{
+   const k=potKey(ctx),raw=JSON.stringify({version:1,weekStart:ctx.weekStart,eventId:ctx.eventId,
+    conditionRevision:ctx.conditionRevision,inventoryRevision:ctx.inventoryRevision,extra});
+   storage.setItem(k,raw);
+   return storage.getItem(k)===raw?{status:'SAVED'}:fail('POT_WRITE_NOT_CONFIRMED');
+  }catch(_){return fail('POT_WRITE_FAILED');}
+ }
  const canonical=row=>{
   if(!isObj(row)||!FIELDS.every(f=>Object.hasOwn(row,f)))return null;
   const vals=FIELDS.map(k=>row[k]===undefined?null:row[k]);
@@ -144,6 +165,8 @@
     typeof w.startsAt!=='string'||typeof w.endsAt!=='string'||
     (!five(w.teamIds)&&!(i===0&&p.previousWeekCarryUnknown===true&&
        Array.isArray(w.teamIds)&&w.teamIds.length===0))||
+    (w.potChance!==undefined&&(w.recipeId===null||!Number.isFinite(w.potChance)||
+     w.potChance<=0||w.potChance>1))||
     !(w.recipeId===null||typeof w.recipeId==='string'&&
        /^[a-z][a-z0-9_]{0,79}$/.test(w.recipeId)))return false;
    if(i===0&&w.source!=='PREVIOUS_WEEK_SLEEP')return false;
@@ -218,6 +241,7 @@
    slots:slots.map(s=>({day:s.day,slot:s.slot,source:s.source,
     startsAt:s.startsAt,endsAt:s.endsAt,
     teamIds:s.teamIds,recipeId:s.recipeId,
+    ...(s.potChance!==undefined?{potChance:s.potChance}:{}),
     ...(s.energyForecast?{energyForecast:s.energyForecast}:{})}))};
   return planShape(out)?{status:'PLAN_READY',plan:out}:fail('PLAN_SHAPE_INVALID');
  }
@@ -447,5 +471,5 @@
   }catch(_){return fail('PREVIOUS_SUNDAY_SAVE_FAILED');}
  }
  return Object.freeze({PREFIX,LEDGER,SLEEP_GLOBAL,key,identities,verifyExistingIdentities,createRecord,
-  readPlan,adopt,readSleep,saveSleep,migrateSleep,readCarry,saveCarry,planShape});
+  readPlan,adopt,readPot,savePot,readSleep,saveSleep,migrateSleep,readCarry,saveCarry,planShape});
 });

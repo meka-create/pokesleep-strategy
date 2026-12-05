@@ -35,7 +35,7 @@
  const sum=x=>Object.values(x).reduce((n,v)=>n+v,0);
  function selectTeams({policy,slot,profiles,rawProfiles,recipes,foods,
    inventory={},count=12,skillValues,potCapacity=5000,camp=false,
-   preferredRecipes={},fieldBonus=0}={}){
+   preferredRecipes={},fieldBonus=0,expandedPot=false}={}){
   try{
    if(policy?.status!=='POLICY_READY'||!DAY.has(slot)||
     !Array.isArray(profiles)||!Array.isArray(rawProfiles)||!Array.isArray(recipes)||
@@ -69,7 +69,7 @@
     r.requirements&&Object.keys(r.requirements).length&&
     Object.entries(r.requirements).every(([k,v])=>foods.includes(k)&&finite(v))&&
     Object.values(r.requirements).some(v=>v>0)&&
-    finite(r.size)&&r.size<=potCapacity*(camp?1.5:1))
+    finite(r.size)&&r.size<=(expandedPot?potCapacity*2+200:potCapacity)*(camp?1.5:1))
     .sort((a,b)=>b.baseStrength-a.baseStrength||a.id.localeCompare(b.id))
     .map(r=>({...r,requirements:Object.fromEntries(
      Object.entries(r.requirements).filter(([,v])=>v>0))}));
@@ -100,7 +100,7 @@
     const direct=finite(chance)?hourly*chance*((directValues.get(id)||0)+burst):0;
     const support=finite(chance)?hourly*chance*supportWeight(skill,own?.selectedMainSkillLevel):0;
     return {id,berry:(r.berryEnergyPerHelp||0)*hourly,
-     food,amount:sum(food),direct,support,tasty:skill==='Tasty Chance S'?support:0};
+     food,amount:sum(food),direct,support,pot:skill==='Cooking Power-Up S'?support:0,tasty:skill==='Tasty Chance S'?support:0};
    };
    const singles=fill.map(single),byId=new Map(singles.map(x=>[x.id,x]));
    const order=(key)=>singles.slice().sort((a,b)=>key(b)-key(a)||
@@ -116,6 +116,8 @@
    const foundation=unique([...berry.slice(0,4),...ingredients.slice(0,4),
     ...direct.slice(0,2),...order(x=>x.tasty).filter(id=>byId.get(id).tasty>0).slice(0,1),...support.slice(0,2)]);
    addPool([...foundation,...fill]);
+   const potUsers=expandedPot?order(x=>x.pot).filter(id=>byId.get(id).pot>0):[];
+   if(potUsers.length)addPool([...potUsers.slice(0,2),...foundation,...fill]);
    // A holder below the individual cutoffs can still improve all four allies.
    const holders=order(x=>x.berry+x.direct+100*x.amount).filter(id=>all.get(id).helpingBonus);
    if(holders.length)addPool([...holders.slice(0,need),...foundation,...fill]);
@@ -128,7 +130,7 @@
    }
    const seen=new Map();
    function metrics(team){
-    let berry=0,direct=0,support=0,tasty=0,food=Object.fromEntries(foods.map(k=>[k,0]));
+    let berry=0,direct=0,support=0,tasty=0,pot=0,food=Object.fromEntries(foods.map(k=>[k,0]));
     const berryUnits=team.reduce((total,id)=>total+(raw.get(id)?.berryEnergyPerItem||0),0);
     for(const id of team){
      const p=all.get(id),own=raw.get(id);
@@ -147,6 +149,7 @@
       const weight=hourly*chance*supportWeight(skill,own.selectedMainSkillLevel);
       support+=weight;
       if(skill==='Tasty Chance S')tasty+=weight;
+      if(skill==='Cooking Power-Up S')pot+=weight;
      }
     }
     // Six hours is a screening horizon, NOT a predicted cooking time. The
@@ -159,7 +162,7 @@
     });
     const cooking=recipe.length?Math.max(...recipe):0;
     const throughput=sum(food);
-    return {berry,direct,support,tasty,throughput,cooking,recipe,
+    return {berry,direct,support,tasty,pot,throughput,cooking,recipe,
      hybrid:berry*6+direct*6+cooking};
    }
    function makeTeams(ids){
@@ -201,6 +204,7 @@
    take('ingredients',m=>m.throughput,1);
    take('direct',m=>m.direct,1,true);
    take('tasty',m=>m.tasty,1,true);
+   if(potUsers.length)take('pot',m=>m.pot,1,true);
    take('support_skill',m=>m.support,1,true);
    take('mixed',m=>m.hybrid,1);
    for(let i=0;i<targets.length;i++)

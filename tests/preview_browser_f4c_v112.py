@@ -347,6 +347,19 @@ try:
             ex_page.wait_for_function('k=>Boolean(localStorage.getItem(k))',arg=partial_key)
             after_ex=ex_page.evaluate('k=>JSON.parse(localStorage.getItem(k))',partial_key)
             assert after_ex['slots'][1]['energyForecast']==before_ex['slots'][1]['energyForecast']
+            # A first midweek plan must use only the fresh stock and publish no past history.
+            ex_page.evaluate("keys=>keys.forEach(k=>localStorage.removeItem(k))",[adopted_key,partial_key])
+            ex_page.reload(wait_until='domcontentloaded')
+            ex_page.locator('#e3-next[data-action="F4C_PROPOSE"]:not([disabled])').click()
+            ex_page.locator('#review-dialog .forecast-heading').get_by_text('残期間予測総エナジー').wait_for()
+            ex_page.locator('#review-adopt').click()
+            ex_page.wait_for_function('k=>Boolean(localStorage.getItem(k))',arg=partial_key)
+            first=ex_page.evaluate('k=>JSON.parse(localStorage.getItem(k))',partial_key)
+            assert first['rootPlanRevision'] is None and first['firstAnchorIndex']==first['anchorIndex']
+            assert all(not w['teamIds'] and not w['recipeId'] and 'energyForecast' not in w
+                       for w in first['slots'][:first['anchorIndex']])
+            ex_page.reload(wait_until='domcontentloaded')
+            ex_page.locator('#week-content').wait_for(state='visible')
             # Switching to the other EX clears volatile weekly selections.
             next_field='シアンの砂浜EX' if field=='ワカクサ本島EX' else 'ワカクサ本島EX'
             ex_page.evaluate("""field=>{

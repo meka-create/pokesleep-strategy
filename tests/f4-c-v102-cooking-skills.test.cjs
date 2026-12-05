@@ -184,3 +184,29 @@ test('v102: no new public app writes or source leaks',()=>{
  assert(!read('index.html').includes('f4-c-cooking-skills-v102'));
  assert(!read('e7-preview/index.html').includes('f4-c-cooking-skills-v102'));
 });
+
+test('M5 v165: F4 Monday breakfast uses confirmed carry once, only at sufficient capacity',()=>{
+ const recipe={id:'giant',type:'curry',baseStrength:500,strength70:2000,requirements:{apple:60}};
+ const m1Lite=load('f4/f4-m1-lite-energy-v128.js');
+ const scenario=input({
+  cookingSkillScenario:undefined,m1Mode:'M1_LIGHTWEIGHT_EVENT_V128',
+  m1Event:{status:'EVENT_READY',dish:1},weeklyOptimization:true,
+  previousWeekCarryUnknown:true,previousWeekSleepTeam:[],
+  initialInventory:{apple:120},
+  recipes:[recipe,...Array.from({length:80},(_,i)=>({...recipe,id:'extra_'+i}))],
+ });
+ for(const p of scenario.profiles)
+  for(const r of p.ratesByTeammateBonus)r.skillProbabilityPerEligibleHelp=0;
+ const timelines=clock.build(scenario.weekStart,scenario.asOf);
+ const slots=timelines.windows.map((w,i)=>({...w,team:i===0?[]:['p0','p1','p2','p3','p4'],
+  recipeId:i===1||i===2?'giant':null}));
+ const oracle={...deps,m1Lite,search:{plan:()=>({status:'PROVISIONAL',slotCount:29,
+  finalists:[{slots}],weeklyEnergyCertified:false,writesSavedData:false})}};
+ for(const extra of [0,2,3,4]){
+  const outcome=ranker.rank({...scenario,openingPotExtra:extra},oracle);
+  assert.equal(outcome.status,'PROVISIONAL',outcome.reason);
+  assert.equal(outcome.slots[1].cookedRecipeId,extra>=3?'giant':null);
+  assert.equal(outcome.slots[1].mealEnergyExpected,extra>=3?2200:0);
+  assert.equal(outcome.slots[2].cookedRecipeId,null);
+ }
+});
