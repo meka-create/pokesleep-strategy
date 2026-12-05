@@ -1,5 +1,6 @@
 """Exercise official entry, existing app update and offline on the Pages project path."""
 import functools
+import re
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
@@ -10,6 +11,13 @@ from playwright.sync_api import sync_playwright
 ROOT = Path(__file__).resolve().parents[1]
 PREFIX = '/pokesleep-strategy'
 APP = '/e7-preview/'
+version_tag = re.search(r'<meta name="application-version" content="(v[0-9]+)">', (ROOT / 'index.html').read_text())
+assert version_tag
+version = version_tag[1]
+worker_path = ROOT / 'e7-preview/e7-sw-v50.js'
+cache_name = re.search(r"^const CACHE='([^']+)';", worker_path.read_text(), re.MULTILINE)[1]
+prior_cache = cache_name.removesuffix('-v167-f6-release') if version == 'v167' else 'pokesleep-strategy-e7-prior-release-fixture'
+assert prior_cache != cache_name
 release = False
 fail_precache = False
 
@@ -29,7 +37,7 @@ class Handler(SimpleHTTPRequestHandler):
             return
         if not release and path in (PREFIX + APP, PREFIX + APP + 'index.html'):
             html = (ROOT / 'e7-preview/index.html').read_text()
-            body = html.replace('<meta name="application-version" content="v167">\n', '').encode()
+            body = html.replace(version_tag[0], '').encode()
             self.send_response(200)
             self.send_header('Content-Type', 'text/html; charset=utf-8')
             self.end_headers()
@@ -37,7 +45,7 @@ class Handler(SimpleHTTPRequestHandler):
             return
         if not release and path == PREFIX + APP + 'e7-sw-v50.js':
             worker = (ROOT / 'e7-preview/e7-sw-v50.js').read_text()
-            body = worker.replace('-v167-f6-release', '').encode()
+            body = worker.replace(cache_name, prior_cache, 1).encode()
             self.send_response(200)
             self.send_header('Content-Type', 'text/javascript')
             self.end_headers()
@@ -104,8 +112,8 @@ with ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(Handler, directory=
         existing.close()
         wait_for(monitor, """async()=>{
           const names=(await caches.keys()).filter(k=>k.startsWith('pokesleep-strategy-e7-'));
-          return names.length===1&&names[0].endsWith('v167-f6-release');
-        }""")
+          return names.length===1&&names[0]===EXPECTED_CACHE;
+        }""".replace('EXPECTED_CACHE', repr(cache_name)))
         app = context.new_page()
         app.goto(base + '?tab=box#saved')
         app.wait_for_url(base + 'e7-preview/?tab=box#saved')
@@ -123,7 +131,7 @@ with ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(Handler, directory=
         app = context.new_page()
         app.goto(base + 'e7-preview/')
         app.locator('#tab-box').wait_for()
-        assert app.locator('meta[name=application-version]').get_attribute('content') == 'v167'
+        assert app.locator('meta[name=application-version]').get_attribute('content') == version
         fresh = browser.new_page()
         fresh.goto(base + '?tab=prep')
         fresh.wait_for_url(base + 'e7-preview/?tab=prep')
