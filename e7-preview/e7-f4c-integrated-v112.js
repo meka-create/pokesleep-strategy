@@ -461,7 +461,7 @@ function drawAdopted(){
   button.disabled=data?.clock?.phase==='ENDED'||pending||!bound;
   flash(error||(data?.clock?.phase==='DURING'?
    '準備で在庫を更新してから、残り期間の作戦を再提案してください。':
-   '変更した条件・在庫を反映するには再提案してください。'),Boolean(error));
+   ''),Boolean(error));
  }else flash(error,Boolean(error));
  const footer=q('e6-footer-plan');
  if(footer)footer.dataset.reproposal=String(stale);
