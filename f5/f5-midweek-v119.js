@@ -47,16 +47,19 @@
   const e=w?.energyForecast,start=Date.parse(w?.startsAt),end=Date.parse(w?.endsAt),from=Date.parse(e?.from);
   return e?.version===1&&Number.isFinite(start)&&Number.isFinite(end)&&
    from>=start&&from<end&&(e.before===null||validEnergy(e.before))&&
+   (e.knownBefore===undefined||e.before===null&&validEnergy(e.knownBefore))&&
    validEnergy(e.instant)&&validEnergy(e.spread);
  }
- function elapsedForecast(w,anchor){
+ function elapsedPart(w,anchor,allowPartial=false){
   if(!validForecast(w))return null;
   const e=w.energyForecast,from=Date.parse(e.from),end=Date.parse(w.endsAt);
-  if(e.before===null||anchor<from)return null;
-  // Active slot's scheduled tap/meal is assumed already performed even
-  // at exact start, consistent with F5 not cooking again at anchor.
-  return plus(plus(e.before,e.instant),scale(e.spread,Math.max(0,Math.min(1,(anchor-from)/(end-from)))));
+  if((e.before===null&&!allowPartial)||anchor<from)return null;
+  const prior=e.before??e.knownBefore??zero();
+  // Replanning freezes the current meal and elapsed production even when
+  // the first estimate for this slot started after the start of the slot.
+  return plus(plus(prior,e.instant),scale(e.spread,Math.min(1,(anchor-from)/(end-from))));
  }
+ const elapsedForecast=(w,anchor)=>elapsedPart(w,anchor);
  function energySummary(slots){
   if(!Array.isArray(slots)||slots.length!==29)return {weekly:null,remaining:null};
   let weekly=zero(),remaining=zero(),known=true,remainingKnown=true;
@@ -175,7 +178,7 @@
    });
    const anchorIndex=clock.windows.findIndex(w=>Date.parse(w.endsAt)>anchor);
    if(anchorIndex<0)return fail('F5_NO_REMAINING_WINDOWS');
-   if(Number.isInteger(unplanned)&&anchorIndex<previous.plan.anchorIndex)
+   if(previous?.plan?.kind==='F5_PARTIAL_PLAN_V119'&&anchor<Date.parse(previous.plan.anchorAt))
     return fail('F5_INVENTORY_PREDATES_ADOPTION');
    const nightTeams=new Map();
    const refreshNights=initial||(!ctx.autoSleep&&Array.isArray(deps.manualNights))||
@@ -426,8 +429,10 @@
         }
         row.windowPhase=future?'FUTURE_FORECAST':'ACTIVE_REMAINDER';
         row.remainingHours=remaining;
-        row.energyForecast={version:1,from:future?w.startsAt:clock.asOf,
-         before:future?zero():elapsedForecast(old[i],anchor),
+        const before=future?zero():elapsedForecast(old[i],anchor);
+        const knownBefore=before===null?elapsedPart(old[i],anchor,true):null;
+        row.energyForecast={version:1,from:future?w.startsAt:clock.asOf,before,
+         ...(knownBefore?{knownBefore}:{}),
          instant:{berry:0,meal,skill:0},
          spread:{berry:estimated.berry,meal:0,skill:estimated.skillEnergy}};
         expanded.push({stock:estimated.stock,
@@ -651,8 +656,11 @@
       return fail('F5_PAST_ENERGY_FORECAST_CHANGED');
     }
     const active=record.slots[record.anchorIndex];
+    const prior=baseline?.slots[record.anchorIndex],before=elapsedForecast(prior,at);
+    const known=before===null?elapsedPart(prior,at,true):null;
     if(Date.parse(active.energyForecast?.from)!==at||
-     JSON.stringify(active.energyForecast?.before)!==JSON.stringify(elapsedForecast(baseline?.slots[record.anchorIndex],at)))
+     JSON.stringify(active.energyForecast?.before)!==JSON.stringify(before)||
+     JSON.stringify(active.energyForecast?.knownBefore??null)!==JSON.stringify(known))
      return fail('F5_ACTIVE_ENERGY_FORECAST_CHANGED');
    }
    const dup=record.slots.flatMap(w=>w.teamIds)

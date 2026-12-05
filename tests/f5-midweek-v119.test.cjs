@@ -378,11 +378,19 @@ test('M5 v165: first midweek adoption leaves history empty and remains the ancho
  assert.equal(f.storage.getItem(rootKey),null);
  assert.equal(adopted.plan.firstAnchorIndex,a);
  assert.equal(mid.reference(f.ctx,null,identity,d).reason,'F5_EXISTING_ADOPTION_REQUIRED');
+ const later={...f.ctx,inventorySavedAt:now,inventoryRevision:'later-same-window'};
+ const sameWindow=mid.reference(later,adopted,identity,{...d,initial:false});
+ assert.equal(sameWindow.status,'PROVISIONAL',sameWindow.reason);
+ const elapsed=sameWindow.slots[a].energyForecast;
+ assert.equal(elapsed.before,null);
+ assert(Math.abs(elapsed.knownBefore.berry-draft.slots[a].energyForecast.spread.berry/53)<1e-9);
+ const sameSaved=mid.adopt(f.storage,later,sameWindow,identity,COMMIT,recipes,later.clock,store);
+ assert.equal(sameSaved.status,'ADOPTED',sameSaved.reason);
  const next={...f.ctx,clock:clock.build(W,'2026-11-19T08:01:00+09:00'),
   inventorySavedAt:'2026-11-19T08:00:00+09:00',inventoryRevision:'next'};
- const replan=mid.reference(next,adopted,identity,{...d,initial:false});
+ const replan=mid.reference(next,sameSaved,identity,{...d,initial:false});
  assert.equal(replan.status,'PROVISIONAL',replan.reason);
- assert.deepEqual(replan.slots[a].energyForecast,draft.slots[a].energyForecast);
+ assert.deepEqual(replan.slots[a].energyForecast,sameWindow.slots[a].energyForecast);
  const saved=mid.adopt(f.storage,next,replan,identity,COMMIT,recipes,next.clock,store);
  assert.equal(saved.status,'ADOPTED',saved.reason);
  assert.equal(saved.plan.firstAnchorIndex,a);
