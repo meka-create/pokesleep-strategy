@@ -359,3 +359,149 @@ test('M5: F5 counts Burst in skill energy and retains the previously adopted ela
  assert(Math.abs(Object.values(forecast.remaining).reduce((sum,n)=>sum+n,0)-
   burst.expectedRemainingEnergy)<.001);
 });
+
+test('M5 v165: first midweek adoption leaves history empty and remains the anchor for a later replan',()=>{
+ const f=make(),rootKey=store.key('plan',W,ID);
+ f.storage.removeItem(rootKey);
+ const d={...deps,storage:f.storage,initial:true,
+  auto:{...deps.auto,selectNight:()=>[2,3,4,5,6]}};
+ const draft=mid.reference(f.ctx,null,identity,d);
+ assert.equal(draft.status,'PROVISIONAL',draft.reason);
+ const a=draft.anchorIndex;
+ assert.equal(draft.slots[a].remainingHours,4+25/60);
+ assert.equal(draft.slots[a].recipeId,null);
+ assert(draft.slots.slice(0,a).every(w=>w.team.length===0&&
+  w.recipeId===null&&!w.energyForecast));
+ assert.equal(mid.energySummary(draft.slots).weekly,null);
+ const adopted=mid.adopt(f.storage,f.ctx,draft,identity,COMMIT,recipes,f.ctx.clock,store);
+ assert.equal(adopted.status,'ADOPTED',adopted.reason);
+ assert.equal(f.storage.getItem(rootKey),null);
+ assert.equal(adopted.plan.firstAnchorIndex,a);
+ assert.equal(mid.reference(f.ctx,null,identity,d).reason,'F5_EXISTING_ADOPTION_REQUIRED');
+ const next={...f.ctx,clock:clock.build(W,'2026-11-19T08:01:00+09:00'),
+  inventorySavedAt:'2026-11-19T08:00:00+09:00',inventoryRevision:'next'};
+ const replan=mid.reference(next,adopted,identity,{...d,initial:false});
+ assert.equal(replan.status,'PROVISIONAL',replan.reason);
+ assert.deepEqual(replan.slots[a].energyForecast,draft.slots[a].energyForecast);
+ const saved=mid.adopt(f.storage,next,replan,identity,COMMIT,recipes,next.clock,store);
+ assert.equal(saved.status,'ADOPTED',saved.reason);
+ assert.equal(saved.plan.firstAnchorIndex,a);
+ assert.equal(mid.energySummary(saved.slots).weekly,null);
+});
+
+test('M5 v165: first midweek snapshot at the exact lunch boundary may plan that meal',()=>{
+ const f=make();
+ f.storage.removeItem(store.key('plan',W,ID));
+ const instant='2026-11-21T12:00:00+09:00';
+ const at={...f.ctx,clock:clock.build(W,instant),inventorySavedAt:instant,autoSleep:false};
+ const d={...deps,storage:f.storage,initial:true,manualNights:Array(7).fill([2,3,4,5,6])};
+ const result=mid.reference(at,null,identity,d);
+ assert.equal(result.status,'PROVISIONAL',result.reason);
+ const meal=result.slots[result.anchorIndex];
+ assert.equal(meal.slot,'noon');
+ assert.equal(meal.remainingHours,6);
+ assert(meal.recipeId);
+ assert.equal(mid.reference({...at,clock:clock.build(W,'2026-11-23T04:00:00+09:00')},
+  null,identity,d).status,'BLOCKED');
+});
+
+test('M5 v165: compare independent pot cast odds and weekday/Sunday energy',()=>{
+ const model=load('f4/f4-m1-lite-energy-v128.js');
+ const kernel=load('f4/f4-c-cooking-skills-v102.js');
+ // Two independent 25% stocks, each adding 7. P(X>=1)=7/16 and P(X=2)=1/16.
+ const zero=new Map([[0,1]]);
+ const odds=model.potCast(zero,7,0.5,2);
+ assert.equal(model.potProbability(odds,58,57,false,false),7/16);
+ assert.equal(model.potProbability(odds,64,57,false,false),7/16);
+ assert.equal(model.potProbability(odds,65,57,false,false),1/16);
+ assert.equal(model.potProbability(odds,72,57,false,false),0);
+ assert.equal(model.potLimit(57,true,true,7),182);
+ const after=model.spendPot(odds,65,57,false,false,1/16);
+ assert.equal(after.get(0),10/16);
+ assert.equal(after.get(7),6/16);
+ const recipe={strength70:1000};
+ const state=kernel.initial({potExtra:0,tastyExtra:0});
+ assert.equal(model.cook(state,recipe,0,1,5,kernel).energyExpected,1100);
+ assert.equal(model.cook(state,recipe,0,1,6,kernel).energyExpected,1600);
+ assert.equal(model.cook(state,recipe,0,1.5,6,kernel).energyExpected,2400);
+ // Confirmed opening capacity is spent on the first successful meal only.
+ const confirmed=new Map([[7,1]]);
+ const first=model.potProbability(confirmed,64,57,false,false);
+ assert.equal(first,1);
+ assert.equal(model.potProbability(model.spendPot(confirmed,64,57,false,false,first),
+  64,57,false,false),0);
+});
+
+test('M5 v165: scarce Saturday stock is saved for Sunday only when the expected gain warrants it',()=>{
+ const f=make(),instant='2026-11-21T17:59:00+09:00';
+ f.storage.removeItem(store.key('plan',W,ID));
+ const model=load('f4/f4-m1-lite-energy-v128.js');
+ const kernel=load('f4/f4-c-cooking-skills-v102.js');
+ const candidates=recipes.map(r=>({...r,strength70:500,requirements:{apple:60}}));
+ const limitedProfiles=profiles.map(p=>({...p,ratesByTeammateBonus:p.ratesByTeammateBonus.map(rate=>
+  ({...rate,ingredientCountsPerHelp:{}}))}));
+ const c={...f.ctx,clock:clock.build(W,instant),inventorySavedAt:instant,
+  player:{...f.ctx.player,pot:30,bonuses:{'シアンの砂浜':0}},
+  inventoryValues:{...f.ctx.inventoryValues,[dict.apple]:60}};
+ const d={...deps,initial:true,storage:f.storage,weeklyOptimization:true,
+  m1Lite:model,cookingSkills:kernel,recipes:candidates,
+  auto:{...deps.auto,selectNight:()=>[2,3,4,5,6]},roster:{adapt:()=>({
+   status:'READY',sourceCommit:COMMIT,profiles:limitedProfiles})}};
+ // Two small recipes: 2 × 300 × 1.6 = 960, below Sunday large dish at 1,000 × 1.6.
+ candidates[0]={...candidates[0],strength70:1000};
+ candidates[1]={...candidates[1],strength70:300,requirements:{apple:30}};
+ const hold=mid.reference(c,null,identity,d);
+ assert.equal(hold.status,'PROVISIONAL',hold.reason);
+ assert.deepEqual(Array.from(hold.slots.filter(w=>w.recipeId),w=>[w.day,w.recipeId]),[[6,'recipe_0']]);
+ assert.equal(mid.energySummary(hold.slots).remaining.meal,1600);
+ // Two high-energy small meals on Sunday now beat one large meal.
+ candidates[1]={...candidates[1],strength70:900};
+ const cook=mid.reference(c,null,identity,d);
+ assert.equal(cook.status,'PROVISIONAL',cook.reason);
+ assert.deepEqual(Array.from(cook.slots.filter(w=>w.recipeId),w=>[w.day,w.recipeId]),
+  [[6,'recipe_1'],[6,'recipe_1']]);
+ assert.equal(mid.energySummary(cook.slots).remaining.meal,2880);
+ // With three small portions and only a 60-item pot, Saturday cooking
+ // is still useful when it doesn't prevent any of Sunday's three meals.
+ const full={...c,inventoryValues:{...c.inventoryValues,[dict.apple]:120}};
+ const both=mid.reference(full,null,identity,d);
+ assert.equal(both.status,'PROVISIONAL',both.reason);
+ assert.equal(both.slots.filter(w=>w.day===5&&w.recipeId).length,1);
+ assert.equal(mid.energySummary(both.slots).remaining.meal,5310);
+});
+
+test('M5 v165: a pot specialist wins only when its expected Sunday meal gain exceeds its berry cost',()=>{
+ const f=make(),instant='2026-11-22T17:00:00+09:00',value=load('f1/f1-c-skill-values-v1.js');
+ f.storage.removeItem(store.key('plan',W,ID));
+ const c={...f.ctx,clock:clock.build(W,instant),inventorySavedAt:instant,
+  player:{...f.ctx.player,pot:7,bonuses:{'シアンの砂浜':0}},
+  inventoryValues:{...f.ctx.inventoryValues,[dict.apple]:21}};
+ const donors=profiles.map((p,i)=>({...p,
+  skillCode:i===6?'Cooking Power-Up S':null,
+  skillSpecialty:i===6?'Skills':null,
+  selectedMainSkillLevel:i===6?1:null,
+  ratesByTeammateBonus:p.ratesByTeammateBonus.map(r=>({...r,ingredientCountsPerHelp:{},
+   berryEnergyPerHelp:i===6?10:r.berryEnergyPerHelp,
+   skillProbabilityPerEligibleHelp:i===6?.09:0}))}));
+ const d={...deps,initial:true,storage:f.storage,weeklyOptimization:true,skillValues:value,
+  m1Lite:load('f4/f4-m1-lite-energy-v128.js'),
+  cookingSkills:load('f4/f4-c-cooking-skills-v102.js'),
+  auto:{...deps.auto,selectNight:()=>[2,3,4,5,6]},
+  roster:{adapt:()=>({status:'READY',sourceCommit:COMMIT,profiles:donors})},
+  recipes:recipes.map(r=>({...r,strength70:3000,requirements:{apple:21}}))};
+ const result=mid.reference(c,null,identity,d);
+ assert.equal(result.status,'PROVISIONAL',result.reason);
+ assert(result.slots[result.anchorIndex].team.includes('p6'));
+ const next=result.slots[result.anchorIndex+1];
+ // One hour at 3600 s/0.45 means 2.222 helps. Mean = 0.20.
+ // Two slots at probability 0.10 each imply P(at least one)=0.19.
+ assert(Math.abs(next.potChance-.19)<1e-10);
+ assert(Math.abs(mid.energySummary(result.slots).remaining.meal-912)<1e-9);
+ for(const extra of [6,7,8]){
+  const opening={...c,openingPotExtra:extra};
+  const plan=mid.reference(opening,null,identity,d);
+  assert.equal(plan.status,'PROVISIONAL',plan.reason);
+  assert.equal(plan.slots[plan.anchorIndex].team.includes('p6'),extra===6);
+  assert.equal(plan.slots[plan.anchorIndex+1].potChance,extra>=7?1:next.potChance);
+ }
+});

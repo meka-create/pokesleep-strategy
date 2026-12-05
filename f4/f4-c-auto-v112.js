@@ -291,6 +291,8 @@
      return fail(adjusted.reason||'M1_EVENT_PROFILE_INVALID');
     input.profiles=adjusted.profiles;
     input.m1Event=event;
+    input.weeklyOptimization=options.weeklyOptimization===true;
+    input.openingPotExtra=ctx.openingPotExtra??0;
     input.m1Mode='M1_LIGHTWEIGHT_EVENT_V128';
     // Event potSize acts on the base pot, before Sunday and camp.
     // Fractional input is conservatively rounded downward.
@@ -373,7 +375,8 @@
     sourceCommit:prepared.sourceCommit,
     conditionRevision:ctx.conditionRevision,inventoryRevision:ctx.inventoryRevision,
     planningBasis:JSON.stringify([ctx.fields,ctx.player,ctx.savedBerrySetup??null,ctx.autoSleep,ctx.previousCarryRevision??null,
-      ...(ctx.prepPreferenceRevision?[ctx.prepPreferenceRevision]:[])]),
+      ...(ctx.prepPreferenceRevision?[ctx.prepPreferenceRevision]:[]),
+  ...(ctx.openingPotExtra?[ctx.openingPotExtra]:[])]),
     selectedPrimary:win.pair[0],selectedSecondary:win.pair[1],
     candidatePairsChecked:considered.length,
     candidateStrategy:v125?'V125_DIVERSE_STRATEGY_SCREEN':'LEGACY_WEIGHTED',
@@ -389,11 +392,12 @@
     slots:slots.map(s=>({day:s.day,slot:s.slot,source:s.source,
      startsAt:s.startsAt,endsAt:s.endsAt,team:[...s.team],
      recipeId:Object.hasOwn(s,'cookedRecipeId')?s.cookedRecipeId:s.recipeId??null,
+     ...(s.potChance!==undefined?{potChance:s.potChance}:{}),
      ...(s.energyForecast?{energyForecast:s.energyForecast}:{})})),
     // Only the user may adopt after seeing the review; not yet certified.
     canAdopt:true,weeklyEnergyCertified:false,
     officialEventEnergyCertified:false,writesSavedData:false,
-    scopeNote:m1?'Lv70料理・大成功確率・料理チャンスの発動期待値と、確認済みのイベント倍率を考慮する軽量週間参考計算。鍋拡張・特殊イベントの未評価効果やげんき実測は含まない':
+    scopeNote:m1?'Lv70料理・大成功確率・料理チャンスの発動期待値と、確認済みのイベント倍率を考慮する軽量週間参考計算。特殊イベントの未評価効果やげんき実測は含まない':
      v125?'きのみ・食材・料理・スキル候補を保護した限定探索。未評価のスキル効果・げんき実測は含まない':
      '20食材/81料理の限定探索。主副ヒーラーのきのみと回復を含む参考シナリオ'});
   }catch(_){return fail('INVALID_INTEGRATED_PROPOSAL_INPUT');}

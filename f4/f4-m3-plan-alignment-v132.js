@@ -57,7 +57,10 @@
     const recipe=recipeMap.get(w.recipeId);
     const limit=Math.round(effectivePot*(w.day===6?2:1)*(camp?1.5:1));
     const size=sum(recipe.requirements);
-    if(size>limit)return fail('M3_PLAN_POT_CAPACITY_CONFLICT');
+    const conditional=Number.isFinite(w.potChance)&&w.potChance>0&&w.potChance<=1&&
+     size<=Math.ceil((effectivePot*(w.day===6?2:1)+200)*(camp?1.5:1)-1e-9);
+    if(size>limit&&!conditional&&w.windowPhase!=='PAST_FORECAST_ONLY'&&
+     w.windowPhase!=='ACTIVE_REMAINDER')return fail('M3_PLAN_POT_CAPACITY_CONFLICT');
     counts[w.recipeId]=(counts[w.recipeId]||0)+1;
     scheduled++;
     for(const [code,n] of Object.entries(recipe.requirements)){

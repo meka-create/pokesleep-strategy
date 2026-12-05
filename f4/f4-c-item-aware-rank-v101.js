@@ -38,6 +38,7 @@
     !deps.m1Lite?.cook||input.m1Event?.status!=='EVENT_READY'||
     input.criticalScenario!=='BASE_10_30_EXPECTATION'))
     return fail('M1_DEPENDENCIES_OR_EVENT_INVALID');
+   const optimize=m1&&input.weeklyOptimization===true;
    const cookingMode=input.cookingSkillScenario==='EXPLICIT_TAP_EVENTS_V1';
    if(m1&&cookingMode)return fail('M1_EXPLICIT_CASTS_CONFLICT');
    if(input.cookingSkillScenario!=null&&!cookingMode)
@@ -134,6 +135,7 @@
     let cooking=m1?deps.cookingSkills.initial({potExtra:0,tastyExtra:0}):
      cookingMode?deps.cookingSkills.initial(input.initialCookingBuffs):null;
     if(m1&&cooking.status!=='STATE_READY')return fail('M1_TASTY_STATE_INVALID');
+    let potOdds=new Map([[input.openingPotExtra??0,1]]);
     let casts=0,ingredientAdded=0,potUsed=0,ingredientMissed=0;
     function collect(){
      // A tap at 07:30/12:00/18:00 collects only the CURRENT on-field
@@ -173,6 +175,8 @@
           active,info.skillCap,skillValues,deps.cookingSkills);
          if(next.status!=='STATE_READY')return next.reason||'M1_TASTY_CAST_INVALID';
          cooking=next;
+        }else if(optimize&&effect.unit==='POT_CAPACITY_DELTA'&&effect.status==='BASE_VALUE_ONLY'){
+         potOdds=deps.m1Lite.potCast(potOdds,effect.value,active,info.skillCap);
         }else skillUnpriced+=active;
        }else skillUnpriced+=active;
       }
@@ -244,9 +248,14 @@
        (overrides[a.id]??a.baseStrength)||a.id.localeCompare(b.id));
       dish=possible[0]||null;
      }
+     let potChance=1;
+     if(optimize&&dish){
+      potChance=deps.m1Lite.potProbability(potOdds,dish.size,input.potCapacity,w.day===6,input.camp);
+      if(potChance<=0){dish=null;blockedCooking++;missed=true;}
+     }
      if(dish){
       if(!recipeMap.has(dish.id))return fail('UNKNOWN_RECIPE');
-      if(dish.size>pot)return fail('RECIPE_POT_LIMIT');
+      if(!optimize&&dish.size>pot)return fail('RECIPE_POT_LIMIT');
       if(foods.every(k=>bag[k]+1e-8>=dish.requirements[k])){
        for(const k of foods)bag[k]=Math.max(0,bag[k]-dish.requirements[k]);
        const levelEnergy=Object.hasOwn(overrides,dish.id)?
@@ -259,8 +268,10 @@
         const outcome=deps.m1Lite.cook(cooking,lv70ById.get(dish.id),
          input.fieldBonus,input.m1Event.dish,w.day,deps.cookingSkills);
         if(outcome.status!=='COOKED')return fail(outcome.reason||'M1_RECIPE_MODEL_INVALID');
-        cooking=outcome.state;meal=outcome.energyExpected;
-        extra=outcome.criticalIncrementExpected;
+        cooking=optimize?deps.m1Lite.mixTasty(cooking,outcome.state,potChance):outcome.state;
+        meal=outcome.energyExpected*potChance;
+        extra=outcome.criticalIncrementExpected*potChance;
+        if(optimize)potOdds=deps.m1Lite.spendPot(potOdds,dish.size,input.potCapacity,w.day===6,input.camp,potChance);
        }else if(cookingMode){
         const outcome=deps.cookingSkills.cook(cooking,{
          baseEnergy,successEnergy,day:w.day,useCritical:critical
@@ -316,6 +327,7 @@
      windows.push({day:w.day,slot:w.slot,source:w.source,
       startsAt:w.startsAt,endsAt:w.endsAt,
       team:[...s.team],recipeId:s.recipeId,
+      ...(optimize&&cooked&&dish.size>pot?{potChance}:{}),
       cookedRecipeId:cooked,recipeSkippedForStock:missed,
       ...(cookingMode?{recommendedRecipeId:cooked,
        potCapacityAtMeal:pot,unconsumedPotBonus:cooking.potExtra}:{}),
@@ -417,7 +429,7 @@
       '全体回復・料理チャンス・鍋拡張・食材ゲットなどの効果量はエナジーへ換算しない',
      m1?'Lv70固定の既存81レシピを使用。イベント料理倍率は該当成分に一度だけ適用':
       'レシピ表示エナジーを未指定の場合は基礎エナジー。大成功率は検証Wikiの仮説値',
-     m1?'確認済みイベント補正のみ。鍋・未評価間接スキル・EX固有効果・実げんき時系列は未接続':
+     m1?'確認済みイベント補正のみ。未評価間接スキルと実げんき時系列は未接続':
       '公式イベントやEX補正・20/81新食材カタログは未接続。週間エナジーは未認証'
     ]});
   }catch(_){return fail('INVALID_ITEM_AWARE_INPUT');}

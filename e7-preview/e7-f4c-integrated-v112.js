@@ -25,6 +25,31 @@ let collapsedRealEvent='';
 let forecastOwner='',forecastExpanded=false;
 const val=(storageKey)=>{try{return JSON.parse(localStorage.getItem(storageKey)||'null');}catch(_){return null;}};
 const selected=()=>val('pokesleep-strategy-u3-e3-v1:selected');
+ const potValue=c=>store.readPot(localStorage,c);
+ const potField=buildPotField();
+ function buildPotField(){
+  const label=doc.createElement('label'),input=doc.createElement('input');
+  label.className='field hint';label.hidden=true;
+  input.type='number';input.min='0';input.max='200';input.step='1';
+  input.id='m5-current-pot-extra';input.placeholder='0';
+  label.append('次の料理の鍋拡張（確認済みの追加個数）',input);
+  q('e3-next')?.before(label);
+  input.addEventListener('change',()=>{
+   const c=ctx();
+   if(c?.status!=='CONTEXT_READY'||!input.reportValidity())return;
+   const saved=store.savePot(localStorage,c,input.value===''?0:input.valueAsNumber);
+   if(saved.status==='SAVED')void synchronize(true);
+   else flash('鍋拡張を保存できませんでした。',true);
+  });
+  return {label,input};
+ }
+ function showPot(c,visible){
+  if(!potField.label.isConnected)return;
+  potField.label.style.display=visible?'':'none';
+  potField.label.hidden=!visible;
+  if(visible&&doc.activeElement!==potField.input)
+   potField.input.value=potValue(c)||'';
+ }
  const prepKey=c=>'pokesleep-strategy-f3-v120:prep:'+c.weekStart+':'+encodeURIComponent(c.eventId);
  function prepPreference(c){
   const raw=localStorage.getItem(prepKey(c));
@@ -89,6 +114,7 @@ const ctx=()=>{
  // Keep any legacy record for backup, but do not READ it in the
  // lightweight planner: the 04:00-07:30 boundary is always unobserved.
  return {...c,previousCarryRevision:null,
+  openingPotExtra:potValue(c),
   prepPreferenceRevision:localStorage.getItem(prepKey(c))||null};
 };
 const textNode=(tag,txt,cl)=>{
@@ -228,8 +254,14 @@ function drawSlots(parent,visible,day){
   for(const i of w.teamIndices)lineup.append(realAvatar(i));
   section.append(lineup);
   if(w.slot!=='sleep'){
-   const name=w.recipeId?(known.get(w.recipeId)||'未照合レシピ'):'料理なし';
+   const name=w.recipeId?(known.get(w.recipeId)||'未照合レシピ'):
+    w.windowPhase==='PAST_FORECAST_ONLY'&&!w.teamIndices.length?'未評価':'料理なし';
    const notes=doc.createDocumentFragment();
+   if(w.potChance>0){
+    const pct=Math.round(w.potChance*100);
+    notes.append(textNode('p',w.potChance===1?'鍋拡張が必要。調理前にゲーム内の容量を確認してください。':
+     '鍋容量の成立見込み '+(pct===0?'1%未満':pct===100?'99%超':pct+'%')+'。容量不足ならこの料理を見送る想定。','hint'));
+   }
    // Past and active F5 windows are unobserved forecasts, not a safe
    // current meal decision. Display advisory reserves only for future
    // windows or a pre-event full-week proposal.
@@ -316,9 +348,9 @@ function drawSlots(parent,visible,day){
    }else section.append(textNode('div',name,'meal'));
   }
   if(w.windowPhase==='PAST_FORECAST_ONLY')section.append(textNode('p',
-   '以前に採用した予測（実績は未確認・再計算対象外）','hint'));
+   w.teamIndices.length?'以前に採用した予測（実績は未確認・再計算対象外）':'初回提案前のため未評価','hint'));
   if(w.windowPhase==='ACTIVE_REMAINDER')section.append(textNode('p',
-   '現在の時間枠：旧編成と料理を保持し、在庫確定後の残り時間だけ試算','hint'));
+   '現在の時間枠：在庫確定後の残り時間だけ試算','hint'));
   parent.append(section);
  }
  root.PokeSprite?.enhance(parent);
@@ -402,6 +434,7 @@ function drawAdopted(){
  if(stockLink)stockLink.hidden=data?.clock?.phase!=='DURING';
  const button=q('e3-next'),card=q('e3-primary');
  card.hidden=!stale;button.hidden=!stale;
+ showPot(data,stale&&data.clock?.phase!=='ENDED');
  if(stale){
   button.textContent='作戦を再提案';
   button.dataset.action=data?.clock?.phase==='DURING'?'F5_REPROPOSE':'F4C_REPROPOSE';
@@ -436,18 +469,20 @@ function renderEffective(){
  const can=data.status==='CONTEXT_READY'&&
   ['BEFORE','DURING'].includes(data.clock.phase)&&!!bound;
  // Never bypass E7 condition validation when the player has unsaved edits.
- if(['SELECT_EVENT','SET_EVENT','SET_INVENTORY'].includes(button.dataset.action))return;
- button.textContent=data.clock.phase==='DURING'?'作戦を再提案':'作戦を提案';
- button.dataset.action=data.clock.phase==='DURING'?'F5_REPROPOSE':'F4C_PROPOSE';
+ if(['SELECT_EVENT','SET_EVENT','SET_INVENTORY'].includes(button.dataset.action)){
+  showPot(data,false);return;
+ }
+ showPot(data,can);
+ button.textContent=data.clock.phase==='DURING'?'残期間の作戦を提案':'作戦を提案';
+ button.dataset.action='F4C_PROPOSE';
  button.disabled=!can||pending;
- if(data.clock.phase==='DURING'&&!plan)flash('残期間の再提案には、以前に採用した実個体作戦と現在庫が必要です。',true);
- else if(error)flash(error,true);
+ if(error)flash(error,true);
  else if(!can)flash('イベント条件・在庫・ボックス・プレイヤー設定を確認してください。',true);
  else flash('');
 }
 function dataFingerprint(c){
  return JSON.stringify([c?.status,c?.eventId,c?.weekStart,c?.prepPreferenceRevision,c?.conditionRevision,
-  c?.inventoryRevision,c?.autoSleep,c?.fields,c?.player,c?.savedBerrySetup,c?.previousCarryRevision,
+  c?.inventoryRevision,c?.openingPotExtra,c?.autoSleep,c?.fields,c?.player,c?.savedBerrySetup,c?.previousCarryRevision,
   c?.privateBoxRows,localStorage.getItem(store.LEDGER),
   c?.autoSleep?null:localStorage.getItem(store.SLEEP_GLOBAL),
   localStorage.getItem(c?.eventId?store.key('plan',c.weekStart,c.eventId):'invalid'),
@@ -504,7 +539,8 @@ async function synchronize(force=false){
   // Explicit manual night changes invalidate a formerly adopted plan.
   if(['ADOPTED','STALE_ADOPTED'].includes(adopted.status)&&!c.autoSleep){
    const saved=nights.status==='SLEEP_READY'?nights.teams:null;
-   if(!saved||adopted.slots.some(w=>w.slot==='sleep'&&w.day>=0&&
+   if(!saved||adopted.slots.some(w=>w.slot==='sleep'&&w.day>=0&&w.teamIndices.length>0&&
+    w.windowPhase!=='PAST_FORECAST_ONLY'&&w.windowPhase!=='ACTIVE_REMAINDER'&&
     (!saved[w.day]||w.teamIndices.join('|')!==saved[w.day].join('|'))))
     adopted={...adopted,status:'STALE_ADOPTED',reason:'MANUAL_SLEEP_CHANGED'};
   }
@@ -534,6 +570,7 @@ async function synchronize(force=false){
 }
 function refresh(){void synchronize();}
 async function preflight(allowDuring=false){
+ if(!potField.label.hidden&&!potField.input.reportValidity())return null;
  const c=ctx();
  if(c.status!=='CONTEXT_READY'){error=c.message||c.reason;renderEffective();return null;}
  if(c.clock.phase!=='BEFORE'&&!(allowDuring&&c.clock.phase==='DURING')){
@@ -562,7 +599,7 @@ async function propose(){
    error='手動の睡眠編成に計算対象外の個体がいます。該当する個体を入れ替えるか、睡眠編成を自動にしてください。';return;
   }
   const o={manualNights:sleep,previousWeekSleepIndices:null,
-   prepPreference:pref.status==='READY'?pref:null};
+   weeklyOptimization:true,prepPreference:pref.status==='READY'?pref:null};
   const result=auto.propose(c,o,{...deps,...mods});
   if(result.status!=='PROVISIONAL'){
    const reason={
@@ -597,15 +634,16 @@ async function proposeDuring(){
    if(pref.status==='BLOCKED'){error=pref.reason;return;}
    const result=mid.reference(c,plan,bound,{...deps,...mods,
    auto,base:deps.baseCore,policy:deps.healerPolicy,store,storage:localStorage,
-   prepPreference:pref.status==='READY'?pref:null});
+   initial:!plan,weeklyOptimization:true,manualNights:sleep,prepPreference:pref.status==='READY'?pref:null});
   if(result.status!=='PROVISIONAL'){
    error=['F5_TWO_QUALIFIED_HEALERS_REQUIRED','F5_HEALER_PAIR_RECOVERY_INSUFFICIENT'].includes(result.reason)?
     '回復性能を満たす主・副ヒーラーが不足しています。スキルLvと発動期待値を確認してください。':
-    '残期間を再提案できません：'+result.reason+
-    '。現在庫を更新し、採用済み作戦とボックスを確認してください。';
+    '残期間の作戦を提案できません：'+result.reason+
+    '。現在庫・ボックス・睡眠編成を確認してください。';
    return;
   }
-  draftFingerprint=fingerprint;draft=result;draftPlanRaw=null;reviewDay=0;
+  draftFingerprint=fingerprint;draft=result;draftPlanRaw=null;
+  reviewDay=Math.max(0,result.slots[result.anchorIndex].day);
   drawReview();q('review-dialog').showModal();
  }catch(_){error='残期間の再計算に失敗しました。現在庫・実個体・保存状態を確認してください。';}
  finally{pending=false;renderEffective();}
@@ -640,7 +678,8 @@ async function adopt(){
   data=c;bound=refs;plan=adopted;draft=null;draftPlanRaw=null;forecastExpanded=false;
   q('review-dialog').close();lastKey='';
   await synchronize(true);
-  if(plan?.status==='ADOPTED')root.PokeUI?.toast(partial?
+  if(plan?.status==='ADOPTED')root.PokeUI?.toast(partial&&Number.isInteger(adopted.plan?.firstAnchorIndex)&&
+   adopted.plan.firstAnchorIndex===adopted.plan.anchorIndex?'残期間の作戦を採用しました':partial?
    '現在庫を基準に残期間の作戦を更新しました':'作戦を採用しました');
  }catch(_){error='実個体作戦を安全に保存できませんでした。';}
  finally{pending=false;q('review-adopt').disabled=false;renderEffective();

@@ -242,26 +242,77 @@
   return {status:'STATE_READY',potExtra:state.potExtra,
    tastyDistribution:next,weeklyEnergyCertified:false,writesSavedData:false};
  }
- // Frontier heuristic only. Value the next affordable meal up to a total
- // 40% chance; the actual cook still uses the full distribution and cap.
- function nextMealCredit(recipes,pot,camp,windows){
+ // The probability of zero, one or two stocked casts uses the same
+ // approximation as Tasty Chance. Bonus items are not doubled on Sunday.
+ function potCast(distribution,delta,mean,cap){
+  if(!delta||!mean)return distribution;
+  const p=Math.min(1,mean/cap);
+  const stock=cap===2?[(1-p)**2,2*p*(1-p),p*p]:[1-p,p];
+  const next=new Map();
+  for(const [extra,mass] of distribution)for(let k=0;k<stock.length;k++){
+   if(stock[k]===0)continue;
+   const size=Math.min(200,extra+k*delta);
+   next.set(size,(next.get(size)||0)+mass*stock[k]);
+  }
+  return next;
+ }
+ const potLimit=(base,sunday,camp,extra=0)=>
+  Math.ceil((base*(sunday?2:1)+extra)*(camp?1.5:1)-1e-9);
+ function potProbability(distribution,size,base,sunday,camp){
+  if(size<=potLimit(base,sunday,camp))return 1;
+  let chance=0;
+  for(const [extra,mass] of distribution)
+   if(potLimit(base,sunday,camp,extra)>=size)chance+=mass;
+  return Math.min(1,chance);
+ }
+ function spendPot(distribution,size,base,sunday,camp,chance){
+  if(chance===1)return new Map([[0,1]]);
+  const next=new Map([[0,chance]]);
+  for(const [extra,mass] of distribution)
+   if(potLimit(base,sunday,camp,extra)<size)next.set(extra,(next.get(extra)||0)+mass);
+  return next;
+ }
+ function mixTasty(before,after,chance){
+  if(chance===1)return after;
+  return {...after,tastyDistribution:before.tastyDistribution.map((mass,i)=>
+   mass*(1-chance)+after.tastyDistribution[i]*chance)};
+ }
+ // Frontier credit helps keep Saturday paths with ingredients for Sunday.
+ // It never enters the final weekly energy, which scores actual choices.
+ function nextMealCredit(recipes,pot,camp,windows,optimize=false){
   const dishes=[...recipes].sort((a,b)=>b.baseStrength-a.baseStrength)
    .map(r=>({base:r.baseStrength,weekdayGain:(r.weekdaySuccess??r.baseStrength*2)-r.baseStrength,
     sundayGain:(r.sundaySuccess??r.baseStrength*3)-r.baseStrength,
     size:r.size,needs:Object.entries(r.requirements).filter(([,n])=>n>0)}));
   const byDay=[false,true].map(sunday=>dishes.filter(r=>
    r.size<=Math.round(pot*(camp?1.5:1)*(sunday?2:1))));
+  const sundayDensity=optimize?[...byDay[1]].sort((a,b)=>
+   (b.base+b.sundayGain*.30)/b.size-(a.base+a.sundayGain*.30)/a.size):[];
+  function sundayValue(order,stock,points){
+   const bag={...stock};
+   let total=0;
+   for(let meal=0;meal<3;meal++){
+    const recipe=order.find(r=>r.needs.every(([k,n])=>(bag[k]||0)+1e-8>=n));
+    if(!recipe)break;
+    total+=recipe.base+recipe.sundayGain*(.30+(meal===0?points/100:0));
+    for(const [food,n] of recipe.needs)bag[food]-=n;
+   }
+   return total;
+  }
   return windows.map((_,i)=>{
    const next=windows.slice(i+1).find(w=>w.slot!=='sleep');
    if(!next)return ()=>0;
    const sunday=next.day===6,limit=sunday?10:30;
+   const nearSunday=optimize&&windows[i].day===5&&windows.some(w=>w.day===6);
    return (stock,tasty)=>{
-    if(!tasty)return 0;
+    if(tasty==null)return 0;
     const points=typeof tasty==='number'?Math.min(limit,tasty):
      tasty.tastyDistribution.reduce((sum,mass,b)=>sum+mass*Math.min(limit,b),0);
-    if(!points)return 0;
+    const sundayReserve=nearSunday?Math.max(sundayValue(byDay[1],stock,points),
+     sundayValue(sundayDensity,stock,points)):0;
+    if(!points)return sundayReserve;
     const dish=byDay[Number(sunday)].find(r=>r.needs.every(([k,n])=>(stock[k]||0)+1e-8>=n));
-    return dish?(sunday?dish.sundayGain:dish.weekdayGain)*points/100:0;
+    return sundayReserve+(dish?(sunday?dish.sundayGain:dish.weekdayGain)*points/100:0);
    };
   });
  }
@@ -272,5 +323,5 @@
    successEnergy:day===6?level.sundaySuccess:level.weekdaySuccess,
    day,useCritical:true});
  }
- return Object.freeze({event,exField,applies,skillLevelBonus,withEvent,recipeEnergy,expectedTastyCast,nextMealCredit,cook});
+ return Object.freeze({event,exField,applies,skillLevelBonus,withEvent,recipeEnergy,expectedTastyCast,nextMealCredit,potLimit,potCast,potProbability,spendPot,mixTasty,cook});
 });
