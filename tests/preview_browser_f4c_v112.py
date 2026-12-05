@@ -231,7 +231,9 @@ try:
         page.locator('#week-content').wait_for(state='visible',timeout=30000)
         page.locator('#e3-next[data-action="F4C_REPROPOSE"]').wait_for(state='visible',timeout=15000)
         assert 'Lv.' in page.locator('#slots').inner_text()
-        assert '再提案' in page.locator('#e3-warning').inner_text()
+        assert page.locator('#e3-next').inner_text()=='作戦を再提案'
+        assert not page.locator('#e3-warning').is_visible()
+        assert page.locator('#e3-warning').text_content()==''
         page.locator('#e3-next').click()
         page.locator('#review-dialog').wait_for(state='visible',timeout=90000)
         # A review contains temporary Box indices. Reordering the Box while
