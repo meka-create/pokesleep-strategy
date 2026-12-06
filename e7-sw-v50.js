@@ -1,5 +1,5 @@
 /* App shell and versioned offline assets for the official project root. */
-const CACHE='pokesleep-strategy-root-v173';
+const CACHE='pokesleep-strategy-root-v174';
 const IMAGE_FILES=Array.from({length:20},(_,i)=>
  'assets/ingredients/ingredient-'+String(i+1).padStart(2,'0')+'.png');
 const APP_FILES=[
@@ -48,5 +48,24 @@ self.addEventListener('fetch',event=>{
   const saved=cache&&await cache.match(canonical.href).catch(()=>null);
   if(saved)return saved;
   return fetch(event.request,{cache:'no-store'});
+ })());
+});
+
+self.addEventListener('message', event => {
+ if (event.data?.type !== 'retire-legacy-cache' || !event.source?.url) return;
+ const scope = new URL(self.registration.scope);
+ const source = new URL(event.source.url);
+ if (source.origin !== scope.origin ||
+     (source.pathname !== scope.pathname && source.pathname !== scope.pathname + 'index.html')) return;
+ const legacy = new URL('e7-preview/', scope);
+ event.waitUntil((async () => {
+  const windows = await self.clients.matchAll({type:'window', includeUncontrolled:true});
+  if (windows.some(client => {
+   const url = new URL(client.url);
+   return url.origin === legacy.origin && url.pathname.startsWith(legacy.pathname);
+  })) return;
+  const names = await caches.keys();
+  await Promise.all(names.filter(name => /^pokesleep-strategy-e7-v[0-9]+-/.test(name))
+   .map(name => caches.delete(name)));
  })());
 });
