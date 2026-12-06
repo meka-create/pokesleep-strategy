@@ -129,29 +129,57 @@ try:
         page.reload(wait_until='domcontentloaded')
         page.locator('#e3-next[data-action="F4C_PROPOSE"]:not([disabled])').wait_for(
           state='visible',timeout=20000)
-        # Maintenance 02 v169: directly editable compact row, no accordion.
+        # Maintenance 02 v170: compact anchored overlay, no layout shift.
         pot=page.locator('#m5-pot-control')
+        pot_open=pot.locator('#m5-additional-info-open')
+        pot_pop=pot.locator('#m5-pot-popover')
         pot_input=pot.locator('#m5-current-pot-extra')
-        assert pot.is_visible() and pot_input.is_visible()
-        assert pot.locator('summary').count()==0
-        assert '月曜朝の鍋拡張' in pot.inner_text()
-        assert pot_input.input_value()=='' and pot_input.get_attribute('placeholder')=='0'
+        next_btn=page.locator('#e3-next')
+        assert pot_open.is_visible() and not pot_input.is_visible()
+        assert pot_open.inner_text()=='追加情報入力'
         for width in (320,393,430):
             page.set_viewport_size({'width':width,'height':852})
-            row=pot.bounding_box()
+            before_rect=next_btn.bounding_box()
+            card_rect=page.locator('#e3-primary').bounding_box()
+            button_rect=pot_open.bounding_box()
+            pot_open.click()
+            assert pot_open.get_attribute('aria-expanded')=='true'
+            assert pot_input.is_visible() and '月曜朝の鍋拡張' in pot_pop.inner_text()
+            popup_rect=pot_pop.bounding_box()
             num=pot_input.bounding_box()
-            assert row['height']<=48 and num['height']>=44
-            assert num['x']>=row['x'] and num['x']+num['width']<=width
-            assert num['width']<=88
+            assert before_rect==next_btn.bounding_box()
+            assert card_rect==page.locator('#e3-primary').bounding_box()
+            assert abs(popup_rect['x']+popup_rect['width']-button_rect['x']-button_rect['width'])<1
+            assert abs(popup_rect['y']-button_rect['y']-button_rect['height']-5)<1
+            assert popup_rect['x']>=0 and popup_rect['x']+popup_rect['width']<=width
+            assert 23<=num['height']<=25 and num['width']==50
+            assert popup_rect['width']<220 and popup_rect['height']<60
+            assert pot_pop.locator('button').count()==0
+            assert pot_input.input_value()=='' and pot_input.get_attribute('placeholder')=='0'
+            pot_open.click()
+            assert not pot_pop.is_visible()
+            assert before_rect==next_btn.bounding_box()
         page.set_viewport_size({'width':393,'height':852})
+        pot_open.click()
         pot_input.fill('7')
-        pot_input.press('Tab')
+        # Pointerdown outside commits before the popup is hidden (even without blur).
+        page.locator('#e3-primary').click(position={'x':3,'y':3})
+        assert not pot_pop.is_visible()
         page.reload(wait_until='domcontentloaded')
         page.locator('#e3-next[data-action="F4C_PROPOSE"]:not([disabled])').wait_for()
-        assert pot_input.is_visible() and pot_input.input_value()=='7'
+        assert not pot_pop.is_visible()
+        pot_open.click()
+        assert pot_input.input_value()=='7'
+        pot_input.fill('201')
+        pot_open.click()
+        assert pot_pop.is_visible() and not pot_input.evaluate('(el)=>el.validity.valid')
         pot_input.fill('')
-        pot_input.press('Tab')
+        pot_input.press('Enter')
+        assert not pot_pop.is_visible()
+        pot_open.click()
         assert pot_input.input_value()==''
+        pot_input.press('Escape')
+        assert not pot_pop.is_visible()
         assert page.locator('#f4c-carry-trigger').count()==0
         assert page.locator('#f4c-carry-entry').count()==0
         assert page.locator('#f4c-carry-edit').count()==0
@@ -369,14 +397,16 @@ try:
             ex_next=ex_page.locator('#e3-next[data-action="F5_REPROPOSE"]:not([disabled])')
             ex_next.wait_for()
             ex_pot=ex_page.locator('#m5-pot-control')
+            ex_open=ex_pot.locator('#m5-additional-info-open')
+            ex_pop=ex_pot.locator('#m5-pot-popover')
             ex_input=ex_pot.locator('#m5-current-pot-extra')
-            assert ex_pot.is_visible() and ex_input.is_visible()
-            assert ex_pot.locator('summary').count()==0
-            assert ex_input.input_value()==''
+            assert ex_open.is_visible() and not ex_pop.is_visible()
+            ex_open.click()
+            assert ex_input.is_visible() and ex_input.input_value()==''
+            # Reproposal can start directly from an open popup; commit first.
             ex_input.fill('7')
-            ex_input.press('Tab')
-            assert ex_input.input_value()=='7'
-            ex_next.click()
+            ex_next.click(position={'x':10,'y':22})
+            assert not ex_pop.is_visible()
             ex_page.locator('#review-dialog').wait_for(state='visible',timeout=30000)
             ex_page.locator('#review-adopt').click()
             ex_page.wait_for_function('k=>Boolean(localStorage.getItem(k))',arg=partial_key)
@@ -391,7 +421,24 @@ try:
             }""",stock_key)
             ex_page.reload(wait_until='domcontentloaded')
             ex_next.wait_for()
+            assert not ex_pop.is_visible()
+            ex_open.click()
             assert ex_input.is_visible() and ex_input.input_value()==''
+            # An edit opened on an older inventory revision must not save to the new one.
+            ex_input.fill('9')
+            ex_page.evaluate("""k=>{
+              const record=JSON.parse(localStorage.getItem(k));
+              record.currentInventory.revision='fresh-ex-while-editing';
+              localStorage.setItem(k,JSON.stringify(record));
+            }""",stock_key)
+            ex_open.click()
+            ex_pop.wait_for(state='hidden')
+            ex_next.wait_for()
+            ex_page.reload(wait_until='domcontentloaded')
+            ex_next.wait_for()
+            ex_open.click()
+            assert ex_input.input_value()==''
+            ex_open.click()
             # A first midweek plan must use only the fresh stock and publish no past history.
             ex_page.evaluate("keys=>keys.forEach(k=>localStorage.removeItem(k))",[adopted_key,partial_key])
             ex_page.reload(wait_until='domcontentloaded')
