@@ -101,6 +101,19 @@ test('v102: tasty chance carries on failure, resets probabilistically on success
  assert.equal(k.cast(future,{skill:'Tasty Chance S',level:1,count:1},
   {skillValues:values}).state.tastyDistribution[70],1);
 });
+test('Maintenance 02: capped tasty stock survives floating-point rounding and resets on Sunday',()=>{
+ const lite=load('f4/f4-m1-lite-energy-v128.js');
+ const opening=k.initial({potExtra:0,tastyExtra:70});
+ const buff=lite.expectedTastyCast(opening,1,0.122,2,values,k);
+ assert.equal(buff.status,'STATE_READY',buff.reason);
+ assert(Math.abs(buff.tastyDistribution[70]-1)<1e-12);
+ const sunday=k.cook(buff,{baseEnergy:1000,successEnergy:3000,day:6,useCritical:true});
+ assert.equal(sunday.status,'COOKED',sunday.reason);
+ assert.equal(sunday.energyExpected,3000);
+ assert.equal(sunday.criticalProbability,1);
+ const monday=k.cook(sunday.state,{baseEnergy:1000,successEnergy:2000,day:0,useCritical:true});
+ assert.equal(monday.energyExpected,1100);
+});
 test('v102: ingredient magnet uses declared unlocked pool and respects bag capacity',()=>{
  const state=k.initial({potExtra:0,tastyExtra:0}),food=base.FOOD;
  const ev={skill:'Ingredient Magnet S',level:1,count:1,
@@ -209,4 +222,40 @@ test('M5 v165: F4 Monday breakfast uses confirmed carry once, only at sufficient
   assert.equal(outcome.slots[1].mealEnergyExpected,extra>=3?2200:0);
   assert.equal(outcome.slots[2].cookedRecipeId,null);
  }
+});
+
+// Opening prep buffs apply to the first cooked meal, not every meal.
+test('Maintenance 02 v171: F4 prestart input buffs, pot consumed and tasty reset distribution',()=>{
+ const m1Lite=load('f4/f4-m1-lite-energy-v128.js');
+ const prep=load('f4/f4-c-real-storage-v112.js').PREPARATION_SKILLS;
+ assert.equal(prep.potExtra,200);assert.equal(prep.tastyExtra,70);
+ const big={id:'giant',type:'curry',baseStrength:500,strength70:2000,requirements:{apple:60}};
+ const small={...big,id:'small',requirements:{apple:50}};
+ const scenario=input({cookingSkillScenario:undefined,m1Mode:'M1_LIGHTWEIGHT_EVENT_V128',
+  m1Event:{status:'EVENT_READY',dish:1},weeklyOptimization:true,
+  previousWeekCarryUnknown:true,previousWeekSleepTeam:[],
+  initialInventory:{apple:120},recipes:[big,small,...Array.from({length:79},(_,i)=>({...big,id:'extra_'+i}))]});
+ for(const p of scenario.profiles)for(const r of p.ratesByTeammateBonus)r.skillProbabilityPerEligibleHelp=0;
+ const timeline=clock.build(scenario.weekStart,scenario.asOf);
+ const slots=timeline.windows.map((w,i)=>({...w,team:i===0?[]:['p0','p1','p2','p3','p4'],
+  recipeId:i===1?'giant':i===2?'small':null}));
+ const oracle={...deps,m1Lite,search:{plan:()=>({status:'PROVISIONAL',slotCount:29,
+  finalists:[{slots}],weeklyEnergyCertified:false,writesSavedData:false})}};
+ const full=ranker.rank({...scenario,openingPotExtra:prep.potExtra,openingTastyExtra:prep.tastyExtra},oracle);
+ assert.equal(full.status,'PROVISIONAL',full.reason);
+ assert.equal(full.slots[1].cookedRecipeId,'giant');
+ assert.equal(full.slots[1].mealEnergyExpected,3600);
+ assert.equal(full.slots[2].cookedRecipeId,'small');
+ assert.equal(full.slots[2].mealEnergyExpected,2480);
+ const empty=ranker.rank({...scenario,openingPotExtra:0,openingTastyExtra:0},oracle);
+ assert.equal(empty.status,'PROVISIONAL',empty.reason);
+ assert.equal(empty.slots[1].cookedRecipeId,null);
+ assert.equal(empty.slots[2].mealEnergyExpected,2200);
+ const middle=ranker.rank({...scenario,openingPotExtra:3,openingTastyExtra:25},oracle);
+ assert.equal(middle.slots[1].cookedRecipeId,'giant');
+ assert.equal(middle.slots[1].mealEnergyExpected,2700);
+ assert.equal(middle.slots[2].mealEnergyExpected,2525);
+ const short=ranker.rank({...scenario,openingPotExtra:2,openingTastyExtra:25},oracle);
+ assert.equal(short.slots[1].cookedRecipeId,null);
+ assert.equal(short.slots[2].mealEnergyExpected,2700);
 });

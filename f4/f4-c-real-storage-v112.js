@@ -28,10 +28,40 @@
  const sleepOwnerOK=ctx=>ownerOK(ctx)||ctx?.status==='SLEEP_CONTEXT_READY'&&
   (ctx.weekStart===null&&ctx.eventId===null||weekOK(ctx.weekStart)&&
    typeof ctx.eventId==='string'&&ctx.eventId.length>0&&ctx.eventId.length<=160);
+ const PREPARATION_SKILLS=Object.freeze({potExtra:200,tastyExtra:70});
+ const ACTUAL_SKILLS=Object.freeze({potExtra:0,tastyExtra:0});
+ const validSkills=v=>isObj(v)&&Number.isInteger(v.potExtra)&&v.potExtra>=0&&v.potExtra<=200&&
+  Number.isInteger(v.tastyExtra)&&v.tastyExtra>=0&&v.tastyExtra<=70;
+ const preparationSkillBasis=v=>['PREP_SKILLS',v.potExtra,v.tastyExtra];
+ const skillPhase=c=>['BEFORE','DURING'].includes(c?.clock?.phase)?c.clock.phase:null;
+ const skillKey=c=>key(skillPhase(c)==='BEFORE'?'prep-skills':'actual-skills',c.weekStart,c.eventId);
+ function readSkills(storage,c){
+  const before=skillPhase(c)==='BEFORE',defaults=before?PREPARATION_SKILLS:ACTUAL_SKILLS;
+  if(!ownerOK(c)||!skillPhase(c))return defaults;
+  try{
+   const v=entry(storage,skillKey(c)).value;
+   if(v?.version===1&&v.weekStart===c.weekStart&&v.eventId===c.eventId&&validSkills(v)&&
+    (before||v.conditionRevision===c.conditionRevision&&v.inventoryRevision===c.inventoryRevision))
+    return {potExtra:v.potExtra,tastyExtra:v.tastyExtra};
+  }catch(_){}
+  return defaults;
+ }
+ function saveSkills(storage,c,values){
+  const phase=skillPhase(c);
+  if(!ownerOK(c)||!phase||!validSkills(values))return fail('PREP_SKILLS_INVALID');
+  try{
+   const revisions=phase==='DURING'?{conditionRevision:c.conditionRevision,inventoryRevision:c.inventoryRevision}:{};
+   const raw=JSON.stringify({version:1,weekStart:c.weekStart,eventId:c.eventId,...revisions,
+    potExtra:values.potExtra,tastyExtra:values.tastyExtra});
+   const k=skillKey(c);
+   storage.setItem(k,raw);
+   return storage.getItem(k)===raw?{status:'SAVED'}:fail('PREP_SKILLS_WRITE_NOT_CONFIRMED');
+  }catch(_){return fail('PREP_SKILLS_WRITE_FAILED');}
+ }
  const planningBasis=ctx=>JSON.stringify([ctx.fields,ctx.player,
   ctx.savedBerrySetup??null,ctx.autoSleep,ctx.previousCarryRevision??null,
   ...(ctx.prepPreferenceRevision?[ctx.prepPreferenceRevision]:[]),
-  ...(ctx.openingPotExtra?[ctx.openingPotExtra]:[])]);
+  ...(ctx.preparationSkillBasis?[ctx.preparationSkillBasis]:ctx.openingPotExtra?[ctx.openingPotExtra]:[])]);
  const potKey=ctx=>key('pot',ctx.weekStart,ctx.eventId);
  function readPot(storage,ctx){
   if(!ownerOK(ctx))return 0;
@@ -260,7 +290,9 @@
    const staleReason=p.autoSleep!==ctx.autoSleep?'SAVED_SLEEP_MODE_CHANGED':
     (p.conditionRevision!==ctx.conditionRevision||
      p.inventoryRevision!==ctx.inventoryRevision)?'SAVED_PLAN_INPUTS_CHANGED':
-    p.planningBasis!==planningBasis(ctx)?'PLAYER_OR_BERRY_SETTINGS_CHANGED':null;
+    p.planningBasis!==planningBasis(ctx)?'PLAYER_OR_BERRY_SETTINGS_CHANGED':
+    ctx.clock?.phase==='DURING'&&ctx.preparationSkillBasis&&(ctx.openingPotExtra||ctx.openingTastyExtra)?
+     'ACTUAL_PREP_SKILLS_CHANGED':null;
    const invalid=planSourcesReason(p,clock,recipes);
    if(invalid)return fail(invalid);
    const all=[p.primaryId,p.secondaryId,...p.slots.flatMap(s=>s.teamIds)];
@@ -470,6 +502,6 @@
     fail('PREVIOUS_SUNDAY_WRITE_FAILED');
   }catch(_){return fail('PREVIOUS_SUNDAY_SAVE_FAILED');}
  }
- return Object.freeze({PREFIX,LEDGER,SLEEP_GLOBAL,key,identities,verifyExistingIdentities,createRecord,
+ return Object.freeze({PREFIX,LEDGER,SLEEP_GLOBAL,PREPARATION_SKILLS,readSkills,saveSkills,preparationSkillBasis,key,identities,verifyExistingIdentities,createRecord,
   readPlan,adopt,readPot,savePot,readSleep,saveSleep,migrateSleep,readCarry,saveCarry,planShape});
 });

@@ -27,7 +27,7 @@ function snapshot(storage,selection,{requireSelected=false}={}){
  const keys=[base+'conditions',base+'plan',PREP+week+':'+encoded];
  // New real-box adopted and manual sleep state belong to this exact owner.
  // Include them in the same comparison/rollback transaction as E7 deletion.
- const sidecars=[F4C+'plan:'+week+':'+encoded,F4C+'sleep:'+week+':'+encoded,F4C+'carry:'+week+':'+encoded,F4C+'pot:'+week+':'+encoded,F5+week+':'+encoded,PREP120+week+':'+encoded];
+ const sidecars=[F4C+'plan:'+week+':'+encoded,F4C+'sleep:'+week+':'+encoded,F4C+'carry:'+week+':'+encoded,F4C+'pot:'+week+':'+encoded,F4C+'prep-skills:'+week+':'+encoded,F4C+'actual-skills:'+week+':'+encoded,F5+week+':'+encoded,PREP120+week+':'+encoded];
  const values={};
  for(const key of keys)values[key]=storage.getItem(key);
  for(const key of sidecars){

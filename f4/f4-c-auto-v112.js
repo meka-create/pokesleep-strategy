@@ -293,6 +293,7 @@
     input.m1Event=event;
     input.weeklyOptimization=options.weeklyOptimization===true;
     input.openingPotExtra=ctx.openingPotExtra??0;
+    input.openingTastyExtra=ctx.openingTastyExtra??0;
     input.m1Mode='M1_LIGHTWEIGHT_EVENT_V128';
     // Event potSize acts on the base pot, before Sunday and camp.
     // Fractional input is conservatively rounded downward.
@@ -376,7 +377,7 @@
     conditionRevision:ctx.conditionRevision,inventoryRevision:ctx.inventoryRevision,
     planningBasis:JSON.stringify([ctx.fields,ctx.player,ctx.savedBerrySetup??null,ctx.autoSleep,ctx.previousCarryRevision??null,
       ...(ctx.prepPreferenceRevision?[ctx.prepPreferenceRevision]:[]),
-  ...(ctx.openingPotExtra?[ctx.openingPotExtra]:[])]),
+  ...(ctx.preparationSkillBasis?[ctx.preparationSkillBasis]:ctx.openingPotExtra?[ctx.openingPotExtra]:[])]),
     selectedPrimary:win.pair[0],selectedSecondary:win.pair[1],
     candidatePairsChecked:considered.length,
     candidateStrategy:v125?'V125_DIVERSE_STRATEGY_SCREEN':'LEGACY_WEIGHTED',

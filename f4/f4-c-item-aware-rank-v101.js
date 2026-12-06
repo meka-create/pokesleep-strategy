@@ -132,7 +132,7 @@
      extraTastyUnpriced=0,sneaky=0,forfeited=0,foodOverflow=0,
      blockedCooking=0,skillUnpriced=0,skillExpected=0,fullWindows=0;
     const windows=[];
-    let cooking=m1?deps.cookingSkills.initial({potExtra:0,tastyExtra:0}):
+    let cooking=m1?deps.cookingSkills.initial({potExtra:0,tastyExtra:input.openingTastyExtra??0}):
      cookingMode?deps.cookingSkills.initial(input.initialCookingBuffs):null;
     if(m1&&cooking.status!=='STATE_READY')return fail('M1_TASTY_STATE_INVALID');
     let potOdds=new Map([[input.openingPotExtra??0,1]]);
