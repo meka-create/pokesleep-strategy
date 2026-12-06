@@ -13,7 +13,7 @@ const deps={scope:root.PokeE7InventoryScope,e1:root.PokeE7E1,
  healerSearch:root.PokeF4CHealerSearch,healerPolicy:root.PokeF4CHealerPolicy,
  itemRank:root.PokeF4CItemAwareRank,skillValues:root.PokeF1SkillValues,
  cookingSkills:root.PokeF4CCookingSkillState,m1Lite:root.PokeM1LiteEnergyV128,
- diversity:root.PokeF4CStrategyDiversityV125,independentStrategySearch:true,
+ diversity:root.PokeF4CStrategyDiversityV125,independentStrategySearch:true,extraFoodRerank:true,
  master:root.PokeMaster,recipes:root.PokeRecipes,crypto:root.crypto};
 let data=null,bound=null,modelPromise=null,plan=null,sleep=null,draft=null;
 let draftPlanRaw=null,draftFingerprint='',editFingerprint='';
@@ -484,6 +484,7 @@ function drawEnergy(container,source){
   const row=textNode('div',undefined,'forecast-row');
   row.append(textNode('span',labels[i],'forecast-label forecast-kind-'+keys[i]),textNode('b',whole?fmt(whole[i]):'—'));container.append(row);
  }
+ if(values?.meal>0)container.append(textNode('p','料理予測には余剰食材の追加投入分を含む場合があります。','forecast-warning'));
  container.hidden=false;
 }
 // View-only state: no persistence or planner mutation. Retain expansion on

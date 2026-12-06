@@ -374,6 +374,7 @@
     input.profiles=adjusted.profiles;
     input.m1Event=event;
     input.weeklyOptimization=options.weeklyOptimization===true;
+    if(deps.extraFoodRerank===true)input.extraFoodStrength=deps.master.strength;
     input.openingPotExtra=ctx.openingPotExtra??0;
     input.openingTastyExtra=ctx.openingTastyExtra??0;
     input.m1Mode='M1_LIGHTWEIGHT_EVENT_V128';
@@ -431,12 +432,16 @@
     Number(Boolean(a.solo))-Number(Boolean(b.solo))||
     a.pair.join('|').localeCompare(b.pair.join('|'));
    const comparePair=(a,b)=>b.recoveryPriority-a.recoveryPriority||compareEnergy(a,b);
+   const original=x=>x.result.withoutExtras?
+    {...x,result:x.result.withoutExtras,score:x.result.withoutExtras.energyExpected}:x;
    function choose(group,compare){
-    let winner=group.sort(compare)[0],selectedNights=nights;
+    const compareOriginal=(a,b)=>compare(original(a),original(b));
+    let winner=group.sort(compareOriginal)[0],selectedNights=nights;
     if(!winner)return null;
     if(m1&&alternative?.some((team,day)=>team!==nights[day])){
      const other=evaluate(winner.pair,alternative.map(team=>team.map(i=>'p'+i)),false,winner.solo);
-     if(other&&compare(other,winner)<0){winner=other;selectedNights=alternative;}
+     // Use the same night refinement as v180 before comparing final scores.
+     if(other&&compareOriginal(other,winner)<0){winner=other;selectedNights=alternative;}
     }
     let strategyComparison;
     if(m1&&input.weeklyOptimization&&v125&&deps.independentStrategySearch===true){
@@ -448,7 +453,9 @@
       baselineCandidates:baseline.evaluatedCandidates,
       addedCandidates:enhanced?.result.evaluatedCandidates??0,
       ...(enhanced?.result.strategyFinalists?{finalists:enhanced.result.strategyFinalists}:{}),
-      selected:accepted?enhanced.result.searchStrategy:'baseline'};
+      selected:accepted?enhanced.result.searchStrategy:'baseline',
+      ...(baseline.withoutExtras?{originalFinalist:baseline.withoutExtras,
+       strategyOriginalFinalist:enhanced?.result.withoutExtras}:{})};
     }
     return {...winner,selectedNights,strategyComparison};
    }
@@ -459,8 +466,8 @@
    // Preserve the v177 recovery-led result, and give the best production-led
    // pair the same refinement in events where a solo alternative is feasible.
    if(one&&two&&pairGroup.length>1){
-    const leader=[...pairGroup].sort(compareEnergy)[0];
-    if(leader.pair!==two.pair&&compareEnergy(leader,two)<0&&leader.score>=two.score){
+    const leader=[...pairGroup].sort((a,b)=>compareEnergy(original(a),original(b)))[0];
+    if(leader.pair!==two.pair&&compareEnergy(original(leader),original(two))<0&&leader.score>=two.score){
      const other=choose([leader],compareEnergy);
      if(compareEnergy(other,two)<0&&other.score>=two.score)two=other;
     }

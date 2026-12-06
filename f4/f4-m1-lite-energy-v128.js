@@ -450,12 +450,51 @@
    };
   });
  }
- function cook(state,recipe,fieldBonus,dishMultiplier,day,kernel){
-  const level=recipeEnergy(recipe,fieldBonus,dishMultiplier);
+ // Only the fixed final path is replayed with fillers. These reserves
+ // protect every later scheduled recipe without crediting future supply.
+ function extraFoodPolicy(foods,strength){
+  if(!foods.every(f=>Number.isSafeInteger(strength?.[f])&&strength[f]>0))return null;
+  const priority=[...foods].sort((a,b)=>strength[b]-strength[a]||a.localeCompare(b));
+  function reserves(slots,recipes){
+   const totals=Object.fromEntries(foods.map(f=>[f,0]));
+   const result=new Array(slots.length);
+   for(let i=slots.length-1;i>=0;i--){
+    result[i]={...totals};
+    const r=recipes.get(slots[i].recipeId);
+    if(r)for(const f of foods)totals[f]+=r.requirements[f]||0;
+   }
+   return result;
+  }
+  function consume(stock,reserve,dish,potOdds,base,sunday,camp){
+   if(foods.some(f=>stock[f]+1e-8<dish.requirements[f]))return 0;
+   let guaranteed=Infinity;
+   for(const [extra,mass] of potOdds)if(mass>0)
+    guaranteed=Math.min(guaranteed,potLimit(base,sunday,camp,extra));
+   if(!Number.isFinite(guaranteed))return 0;
+   let room=guaranteed-dish.size,energy=0;
+   if(room<=0)return energy;
+   for(const f of priority){
+    const n=Math.min(room,Math.max(0,Math.floor(stock[f]-dish.requirements[f]-reserve[f])));
+    stock[f]-=n;
+    energy+=n*strength[f];
+    room-=n;
+    if(room===0)break;
+   }
+   return energy;
+  }
+  return {reserves,consume};
+ }
+ // Compare like-for-like scheduled dishes and preserve both feasibility
+ // components. A larger bag can change which weighted food is collected.
+ const keepsMeal=(baseline,replay,recipeKey='recipeId')=>baseline[recipeKey]===replay[recipeKey]&&
+  (replay.potChance??1)+1e-9>=(baseline.potChance??1)&&
+  (replay.foodChance??1)+1e-9>=(baseline.foodChance??1);
+ function cook(state,recipe,fieldBonus,dishMultiplier,day,kernel,extraIngredientEnergy=0){
+  const level=recipeEnergy(recipe,fieldBonus,dishMultiplier,extraIngredientEnergy);
   if(level.status!=='ENERGY_READY')return level;
   return kernel.cook(state,{baseEnergy:level.base,
    successEnergy:day===6?level.sundaySuccess:level.weekdaySuccess,
    day,useCritical:true});
  }
- return Object.freeze({event,exField,applies,skillLevelBonus,withEvent,recipeEnergy,expectedTastyCast,nextMealCredit,strategyMealCredit,potLimit,potCast,potProbability,spendPot,mixTasty,cook,forecastDraw,drawMean,windowDraw,mergeHeldDraws,collectDraws,mealFoodChance});
+ return Object.freeze({event,exField,applies,skillLevelBonus,withEvent,recipeEnergy,expectedTastyCast,extraFoodPolicy,keepsMeal,nextMealCredit,strategyMealCredit,potLimit,potCast,potProbability,spendPot,mixTasty,cook,forecastDraw,drawMean,windowDraw,mergeHeldDraws,collectDraws,mealFoodChance});
 });
