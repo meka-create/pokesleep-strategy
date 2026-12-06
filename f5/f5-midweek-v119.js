@@ -267,6 +267,7 @@
    function produce(stock,team,hours,slot,carry,tasty,potOdds){
     const got={...stock},items=Object.fromEntries(foods.map(f=>[f,0]));
     let berry=0,skillEnergy=0,afterTaste=tasty,afterPot=potOdds;
+    const draws=[];
     for(const id of team){
      const r=rate(id,team),help=hours*3600/(r.helpSeconds*(slot==='sleep'?1:0.45));
      const own=rawById.get(id);
@@ -302,6 +303,10 @@
       if(effect.status==='BASE_VALUE_ONLY'&&effect.unit==='POT_CAPACITY_DELTA')
        afterPot=deps.m1Lite.potCast(afterPot,effect.value,Math.min(cap,eligibleHelps*chance),cap);
      }
+     if(optimize&&!carry&&own.ingredientDrawPool){
+      const draw=deps.m1Lite.forecastDraw(own,deps.m1Lite.drawMean(own,raw,eligibleHelps),deps.skillValues);
+      if(draw)draws.push(draw);
+     }
      for(const f of foods)items[f]+=eligibleHelps*r.ingredientCountsPerHelp[f];
     }
     const used=Object.values(got).reduce((a,b)=>a+b,0);
@@ -309,7 +314,7 @@
     const factor=incoming?Math.min(1,Math.max(0,player.bag-used)/incoming):0;
     for(const f of foods)got[f]+=items[f]*factor;
     return {stock:got,berry:carry?0:berry,skillEnergy:carry?0:skillEnergy,
-     tasty:afterTaste,potOdds:afterPot};
+     tasty:afterTaste,potOdds:afterPot,draws};
    }
    const lookahead=m1?deps.m1Lite.nextMealCredit(recipes,effectivePot,ctx.fields.camp,clock.windows,optimize):null;
    const rank=state=>state.energy+(state.nextMealCredit||0)+Object.values(state.stock).reduce((a,b)=>a+b,0)*8;
@@ -347,7 +352,8 @@
       const chosen=deps.diversity.selectTeams({policy,slot,profiles,
        rawProfiles:liveProfiles,recipes,foods,inventory,
        count:8,potCapacity:effectivePot,camp:ctx.fields.camp,expandedPot:optimize,
-       skillValues:deps.skillValues,preferredRecipes:pref,fieldBonus});
+       skillValues:deps.skillValues,preferredRecipes:pref,fieldBonus,
+       drawModel:optimize?deps.m1Lite:null,bagCapacity:player.bag});
       if(chosen.status!=='CANDIDATES_READY'||!chosen.teams.length){bad=true;break;}
       choices[slot]=chosen.teams;
       continue;
@@ -368,7 +374,7 @@
     if(bad)continue;
     const initialTaste=m1?deps.cookingSkills.initial({potExtra:0,tastyExtra:ctx.openingTastyExtra??0}):null;
     if(m1&&initialTaste.status!=='STATE_READY')return fail('F5_M1_INITIAL_TASTY_INVALID');
-    let beam=[{stock:{...inventory},energy:0,slots:[],signature:'',prefCount:{},
+    let beam=[{stock:{...inventory},heldDraws:[],draws:[],energy:0,slots:[],signature:'',prefCount:{},
      tasty:initialTaste,potOdds:new Map([[ctx.openingPotExtra??0,1]])}];
     for(let i=anchorIndex;i<29;i++){
      const w=clock.windows[i],future=i>anchorIndex;
@@ -387,13 +393,22 @@
        if(!potChances.has(size))potChances.set(size,deps.m1Lite.potProbability(state.potOdds,size,effectivePot,w.day===6,ctx.fields.camp));
        return potChances.get(size);
       };
-      const feasible=!canCook?[]:recipes.filter(r=>chanceOf(r.size)>0&&foods.every(f=>state.stock[f]+1e-8>=r.requirements[f]))
+      const tap=w.slot!=='sleep',availableDraws=optimize&&tap?deps.m1Lite.collectDraws(
+       state.draws,state.heldDraws,player.bag-Object.values(state.stock).reduce((a,b)=>a+b,0)):state.draws;
+      const foodChances=new Map();
+      const foodChance=r=>{
+       if(!availableDraws.length)return Number(foods.every(f=>state.stock[f]+1e-8>=r.requirements[f]));
+       if(!foodChances.has(r))foodChances.set(r,deps.m1Lite.mealFoodChance(state.stock,r.requirements,availableDraws));
+       return foodChances.get(r);
+      };
+      const feasible=!canCook?[]:recipes.filter(r=>chanceOf(r.size)>0&&foodChance(r)>0)
        .sort((a,b)=>Number(pref[b.type]===b.id&&(state.prefCount[b.type]||0)<remainingBudget[b.type])-
          Number(pref[a.type]===a.id&&(state.prefCount[a.type]||0)<remainingBudget[a.type])||
-         b.baseStrength*chanceOf(b.size)-a.baseStrength*chanceOf(a.size)).slice(0,3);
+         b.baseStrength*chanceOf(b.size)*foodChance(b)-a.baseStrength*chanceOf(a.size)*foodChance(a)).slice(0,3);
       for(const dish of [null,...feasible]){
        const eaten={...state.stock};
-       if(dish)for(const f of foods)eaten[f]-=dish.requirements[f];
+       const chanceFood=dish?foodChance(dish):1;
+       if(dish)for(const f of foods)eaten[f]=Math.max(0,eaten[f]-dish.requirements[f]);
        let meal=dish?Math.floor(dish.baseStrength*(1+fieldBonus/100)+1e-9):0;
        let afterMeal=state.tasty,afterPot=state.potOdds,potChance=1;
        if(m1&&dish){
@@ -402,10 +417,11 @@
         if(outcome.status!=='COOKED')throw Error('F5_M1_MEAL_INVALID');
         if(optimize){
          potChance=chanceOf(dish.size);
-         afterPot=deps.m1Lite.spendPot(state.potOdds,dish.size,effectivePot,w.day===6,ctx.fields.camp,potChance);
+         afterPot=deps.m1Lite.spendPot(state.potOdds,dish.size,effectivePot,w.day===6,ctx.fields.camp,potChance,chanceFood);
         }
-        meal=outcome.energyExpected*potChance;
-        afterMeal=optimize?deps.m1Lite.mixTasty(state.tasty,outcome.state,potChance):outcome.state;
+        const chanceMeal=potChance*chanceFood;
+        meal=outcome.energyExpected*chanceMeal;
+        afterMeal=optimize?deps.m1Lite.mixTasty(state.tasty,outcome.state,chanceMeal):outcome.state;
        }
        for(const team of teams){
         const estimated=produce(eaten,team,remaining,w.slot,
@@ -424,11 +440,13 @@
          ...(knownBefore?{knownBefore}:{}),
          instant:{berry:0,meal,skill:0},
          spread:{berry:estimated.berry,meal:0,skill:estimated.skillEnergy}};
-        expanded.push({stock:estimated.stock,
+        const heldDraws=optimize?deps.m1Lite.mergeHeldDraws(
+         tap?[]:state.heldDraws,estimated.draws,team):[];
+        expanded.push({stock:estimated.stock,heldDraws,draws:chanceFood<1?[]:availableDraws,
          nextMealCredit:lookahead?lookahead[i](estimated.stock,estimated.tasty):0,
          energy:state.energy+meal+estimated.berry+estimated.skillEnergy,
          prefCount:dish&&pref[dish.type]===dish.id?
-          {...state.prefCount,[dish.type]:(state.prefCount[dish.type]||0)+1}:state.prefCount,
+          {...state.prefCount,[dish.type]:(state.prefCount[dish.type]||0)+chanceFood}:state.prefCount,
          slots:[...state.slots,row],tasty:estimated.tasty,potOdds:estimated.potOdds,
          signature:state.signature+(dish?.id||'-')+':'+team.join(',')+';'});
        }

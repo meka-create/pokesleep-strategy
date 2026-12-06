@@ -126,7 +126,8 @@
       rawProfiles:input.profiles,recipes:allowed,foods,inventory,
       count:candidateCount,skillValues:deps.skillValues,
       potCapacity:input.potCapacity,camp:input.camp,expandedPot:optimize,
-      preferredRecipes:preferred,fieldBonus:input.fieldBonus});
+      preferredRecipes:preferred,fieldBonus:input.fieldBonus,
+      drawModel:optimize?deps.m1Lite:null,bagCapacity:input.bagCapacity});
      if(chosen.status!=='CANDIDATES_READY'||!chosen.teams.length)
       return blocked(chosen.reason||'V125_DIVERSITY_SCREEN_EMPTY');
      favorites.set(slot,chosen.teams);
@@ -178,12 +179,13 @@
      effect?.status==='PARTIAL_SIDE_EFFECT_UNMODELED')&&
      ['ENERGY_PER_ACTIVATION','ENERGY_PER_ACTIVATION_EXPECTED','EXTRA_TASTY_CHANCE_POINTS',...(optimize?['POT_CAPACITY_DELTA']:[])].includes(effect.unit))
      effects.set(p.id,{profile:p,value:effect.value,tasty:effect.unit==='EXTRA_TASTY_CHANCE_POINTS',pot:effect.unit==='POT_CAPACITY_DELTA'});
+    else if(optimize&&p.ingredientDrawPool)effects.set(p.id,{profile:p,draw:true});
     else if(p.skillCode==='Berry Burst')effects.set(p.id,{profile:p,burst:true});
    }
    const berryUnits=new Map(input.profiles.map(p=>[p.id,p.berryEnergyPerItem||0]));
    function windowSkills(team,w){
     let direct=0,tasty=0;
-    const pot=[];
+    const pot=[],draws=[];
     const teamBerryUnits=team.reduce((total,id)=>total+berryUnits.get(id),0);
     for(const id of team){
      const effect=effects.get(id);
@@ -196,15 +198,18 @@
      const helps=w.hours*3600/(rate.helpSeconds*(w.slot==='sleep'?1:.45));
      const cap=['Skills','All'].includes(p.skillSpecialty)?2:1;
      const casts=Math.min(cap,helps*chance);
-     if(effect.tasty)tasty+=casts*effect.value;
+     if(effect.draw){
+      const draw=deps.m1Lite.forecastDraw(p,deps.m1Lite.drawMean(p,rate,helps),deps.skillValues);
+      if(draw)draws.push(draw);
+     }else if(effect.tasty)tasty+=casts*effect.value;
      else if(effect.pot)pot.push([effect.value,casts,cap]);
      else if(effect.burst)direct+=casts*(deps.skillValues.berryBurstEnergy?.(p,
       teamBerryUnits-berryUnits.get(id))||0);
      else direct+=casts*effect.value;
     }
-    return {direct,tasty,pot};
+    return {direct,tasty,pot,draws};
    }
-   let beam=[{inventory,energy:0,meals:0,berry:0,meal:0,carry:0,discarded:0,
+   let beam=[{inventory,heldDraws:[],draws:[],energy:0,meals:0,berry:0,meal:0,carry:0,discarded:0,
     lastTeam:[],slots:[],signature:'',prefCount:{},tasty:lightweight?(input.openingTastyExtra??0):0,potOdds:new Map([[input.openingPotExtra??0,1]])}];
    const lookahead=lightweight?deps.m1Lite.nextMealCredit(allowed,input.potCapacity,input.camp,clock.windows,optimize):null;
    function rank(s){
@@ -252,37 +257,49 @@
       if(!potChances.has(size))potChances.set(size,deps.m1Lite.potProbability(s.potOdds,size,input.potCapacity,w.day===6,input.camp));
       return potChances.get(size);
      };
-     const feasible=sleep?[]:allowed.filter(r=>chanceOf(r.size)>0&&foods.every(k=>
-      s.inventory[k]+1e-8>=r.requirements[k]))
+     const availableDraws=optimize&&!sleep?deps.m1Lite.collectDraws(s.draws,s.heldDraws,
+      input.bagCapacity-Object.values(s.inventory).reduce((a,b)=>a+b,0)):s.draws;
+     const foodChances=new Map();
+     const foodChance=r=>{
+      if(!availableDraws.length)return Number(foods.every(k=>s.inventory[k]+1e-8>=r.requirements[k]));
+      if(!foodChances.has(r))foodChances.set(r,deps.m1Lite.mealFoodChance(s.inventory,r.requirements,availableDraws));
+      return foodChances.get(r);
+     };
+     const feasible=sleep?[]:allowed.filter(r=>chanceOf(r.size)>0&&foodChance(r)>0)
       .sort((a,b)=>Number(preferredId.has(b.id)&&(s.prefCount[b.type]||0)<(limits[b.type]||0))-
        Number(preferredId.has(a.id)&&(s.prefCount[a.type]||0)<(limits[a.type]||0))||
-       b.baseStrength*chanceOf(b.size)-a.baseStrength*chanceOf(a.size)||a.id.localeCompare(b.id))
+       b.baseStrength*chanceOf(b.size)*foodChance(b)-a.baseStrength*chanceOf(a.size)*foodChance(a)||a.id.localeCompare(b.id))
       .slice(0,3);
      for(const dish of [null,...feasible]){
       const chancePot=dish?chanceOf(dish.size):1;
+      const chanceFood=dish?foodChance(dish):1;
+      const chanceMeal=chancePot*chanceFood;
       const afterPot=dish&&optimize?deps.m1Lite.spendPot(s.potOdds,dish.size,
-       input.potCapacity,w.day===6,input.camp,chancePot):s.potOdds;
+       input.potCapacity,w.day===6,input.camp,chancePot,chanceFood):s.potOdds;
       const after={...s.inventory};
-      if(dish)for(const k of foods)after[k]-=dish.requirements[k];
+      if(dish)for(const k of foods)after[k]=Math.max(0,after[k]-dish.requirements[k]);
       const chance=(w.day===6?.30:.10)+s.tasty/100;
-      const meal=!dish?0:lightweight?chancePot*(dish.baseStrength+chance*
+      const meal=!dish?0:lightweight?chanceMeal*(dish.baseStrength+chance*
        ((w.day===6?dish.sundaySuccess:dish.weekdaySuccess)-dish.baseStrength)):
        Math.floor(dish.baseStrength*(1+input.fieldBonus/100)+1e-9);
-      const remainingTaste=dish?s.tasty*(1-chance*chancePot):s.tasty;
+      const remainingTaste=dish?s.tasty*(1-chance*chanceMeal):s.tasty;
       for(const team of fixed){
        const got=produce(after,team,w),carry=w.source==='PREVIOUS_WEEK_SLEEP';
        const countedBerry=carry?0:got.berry;
        const tasty=Math.min(70,remainingTaste+(carry?0:skills.get(team).tasty));
        const potOdds=skills.get(team).pot.reduce((odds,args)=>
         deps.m1Lite.potCast(odds,...args),afterPot);
-       expanded.push({inventory:got.inventory,tasty,potOdds,
+       const heldDraws=optimize&&!carry?deps.m1Lite.mergeHeldDraws(
+        sleep?s.heldDraws:[],skills.get(team).draws,team):[];
+       expanded.push({inventory:got.inventory,tasty,potOdds,heldDraws,
+        draws:chanceFood<1?[]:availableDraws,
         nextMealCredit:lookahead?lookahead[index](got.inventory,tasty):0,
         energy:s.energy+countedBerry+meal+(carry?0:skills.get(team).direct),berry:s.berry+countedBerry,
         meal:s.meal+meal,carry:s.carry+(carry?got.berry:0),
         discarded:s.discarded+got.discarded,meals:s.meals+Number(Boolean(dish)),
         lastTeam:team,
          prefCount:dish&&preferred[dish.type]===dish.id?
-          {...s.prefCount,[dish.type]:(s.prefCount[dish.type]||0)+1}:s.prefCount,
+          {...s.prefCount,[dish.type]:(s.prefCount[dish.type]||0)+chanceFood}:s.prefCount,
          signature:s.signature+(dish?.id||'-')+':'+team.join(',')+';',
         slots:[...s.slots,{day:w.day,slot:w.slot,source:w.source,
          startsAt:w.startsAt,endsAt:w.endsAt,hours:w.hours,team:[...team],

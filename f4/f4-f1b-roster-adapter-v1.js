@@ -119,6 +119,8 @@
     // A self-heal, random cheer or targeted heal is not substituted for
     // the user's team-wide main/secondary healer by speculation.
     const skill=shardMew?shardSkill:target.sourceProfile?.mainSkill;
+    const drawPool=skill==='Ingredient Draw S'?
+     ['ing1','ing2','ing3'].map(key=>target.sourceProfile[key]?.name):null;
     const healerRole=skill==='Energy for Everyone S'||
      skill==='Energy for Everyone S (Berry Juice)'?'TEAM_WIDE_HEALER':null;
     results.push({id:'p'+idx,source:'F1_B_PINNED_66_SPECIES',
@@ -128,6 +130,8 @@
      helpingBonus:hasHelpingBonus,ratesByTeammateBonus,healerRole,
      // Fixed F1 source classification, not CSV-controlled arbitrary effects.
      skillCode:skill,skillSpecialty:target.specialty,
+     ...(drawPool?.every(key=>FOOD.has(key))&&new Set(drawPool).size===3?
+      {ingredientDrawPool:drawPool}:{}),
      carryLimit:ratesByTeammateBonus[0].carryLimit,
      // Skill probability is not a trigger or an automatically applied effect.
      skillProbabilityPerEligibleHelp:ratesByTeammateBonus[0].skillProbabilityPerEligibleHelp,
