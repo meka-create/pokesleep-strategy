@@ -24,7 +24,7 @@ const getCtx=()=>({
   startsAt:'2026-11-16T04:00',endsAt:'2026-11-23T04:00',windows:records}
 });
 const names=['alpha','beta','F1','F2','F3','F4'];
-function profiles(fav){
+function profiles(fav,probability=.06){
  return names.map((_,i)=>({
   id:'p'+i,source:'F1_B_PINNED_66_SPECIES',healerRole:i<2?'TEAM_WIDE_HEALER':null,
   skillCode:i<2?'Energy for Everyone S':null,
@@ -33,18 +33,18 @@ function profiles(fav){
    berryEnergyPerHelp:i===0?(fav[0]==='grass'?30:3):
     i===1?(fav[0]==='water'?30:3):1,
    ingredientCountsPerHelp:{apple:1},
-   helpSeconds:3600,skillProbabilityPerEligibleHelp:.06
+   helpSeconds:3600,skillProbabilityPerEligibleHelp:probability
   }]
  }));
 }
-function fake(){
+function fake(probability=.06){
  const state={checked:[],source:null,favorites:[],nights:[]};
  let active=null;
  const deps={
   master:{types:{water:'みず',fairy:'フェアリー',flying:'ひこう',
    grass:'くさ',fire:'ほのお',normal:'ノーマル'}},
   roster:{adapt:({favoriteTypes})=>{state.favorites=favoriteTypes;
-   active=profiles(favoriteTypes);
+   active=profiles(favoriteTypes,probability);
    return {status:'READY',profiles:active};}},
   bridge:{buildNeutralInput:(ctx,opt)=>{
    state.source=ctx.fields.source;state.nights=opt.realNightTeamIndices;
@@ -76,8 +76,8 @@ function fake(){
  };
  return {deps,state};
 }
-test('field favorite berry energy can beat higher-healing Pokemon for primary healer',()=>{
- const {deps,state}=fake(),c=getCtx();
+test('field favorite berry energy can beat higher-healing Pokemon when both recovery priorities saturate',()=>{
+ const {deps,state}=fake(.18),c=getCtx();
  const a=auto.propose(c,{previousWeekSleepIndices:null},{...deps});
  assert.equal(a.status,'PROVISIONAL',a.reason);
  assert.equal(a.selectedPrimary,'p1','preferred water healer should beat strong healer p0');
@@ -91,13 +91,19 @@ test('field favorite berry energy can beat higher-healing Pokemon for primary he
  assert(state.checked.some(([m,s])=>m==='p0'&&s==='p1'));
  assert(state.checked.some(([m,s])=>m==='p1'&&s==='p0'));
 });
-test('a berry favorite change can restore the recovery-strong primary healer',()=>{
- const {deps}=fake(),c=getCtx();
+test('a berry favorite change can restore the recovery-strong primary healer at equal saturated priority',()=>{
+ const {deps}=fake(.18),c=getCtx();
  c.savedBerrySetup={types:['grass','fire','normal']};
  const p=auto.propose(c,{},deps);
  assert.equal(p.status,'PROVISIONAL',p.reason);
  assert.equal(p.selectedPrimary,'p0');
  assert.deepEqual(Array.from(p.favoriteTypes),['grass','fire','normal']);
+});
+test('higher capped recovery priority wins even against preferred berry energy when recovery is insufficient',()=>{
+ const {deps}=fake(),c=getCtx();
+ const p=auto.propose(c,{},deps);
+ assert.equal(p.status,'PROVISIONAL',p.reason);
+ assert.equal(p.selectedPrimary,'p0');
 });
 test('unverified favorite berry combinations fail without guessing',()=>{
  const {deps}=fake(),c=getCtx();
