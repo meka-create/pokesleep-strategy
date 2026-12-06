@@ -25,32 +25,38 @@ let collapsedRealEvent='';
 let forecastOwner='',forecastExpanded=false;
 const val=(storageKey)=>{try{return JSON.parse(localStorage.getItem(storageKey)||'null');}catch(_){return null;}};
 const selected=()=>val('pokesleep-strategy-u3-e3-v1:selected');
- const potValue=c=>store.readPot(localStorage,c);
- const potField=buildPotField();
- function potScope(c){
-  return c?.status==='CONTEXT_READY'&&c.clock?.phase==='DURING'?JSON.stringify([c.weekStart,c.eventId,
+ const skillField=buildSkillField();
+ function skillScope(c){
+  return c?.status==='CONTEXT_READY'&&['BEFORE','DURING'].includes(c.clock?.phase)?JSON.stringify([c.weekStart,c.eventId,
    c.inventoryRevision,c.conditionRevision,c.clock?.phase]):null;
  }
- function buildPotField(){
+ function buildSkillField(){
   const wrap=doc.createElement('div'),button=doc.createElement('button');
-  const popup=doc.createElement('div'),label=doc.createElement('label');
-  const title=doc.createElement('span'),amount=doc.createElement('span');
-  const input=doc.createElement('input'),unit=doc.createElement('span');
+  const popup=doc.createElement('div');
   wrap.id='m5-pot-control';wrap.hidden=true;
-  button.id='m5-additional-info-open';button.type='button';
-  button.textContent='追加情報入力';button.setAttribute('aria-expanded','false');
+  button.id='m5-prep-skills-open';button.type='button';
+  button.textContent='準備スキル';button.setAttribute('aria-expanded','false');
   button.setAttribute('aria-controls','m5-pot-popover');
   button.setAttribute('aria-haspopup','dialog');
   popup.id='m5-pot-popover';popup.hidden=true;popup.setAttribute('role','dialog');
-  popup.setAttribute('aria-label','追加情報入力');
-  label.className='m5-pot-row';title.textContent='鍋拡張';
-  amount.className='m5-pot-amount';unit.textContent='個';
-  input.type='number';input.min='0';input.max='200';input.step='1';
-  input.id='m5-current-pot-extra';input.placeholder='0';input.inputMode='numeric';
-  input.setAttribute('aria-label','確認済みの鍋拡張追加個数');
-  amount.append(input,unit);label.append(title,amount);popup.append(label);
+  popup.setAttribute('aria-label','準備スキル');
+  const inputs={};
+  for(const [key,labelText,max,suffix,id] of [
+   ['potExtra','鍋拡張',200,'個','m5-current-pot-extra'],
+   ['tastyExtra','料理チャンス',70,'%','m5-current-tasty-extra']
+  ]){
+   const label=doc.createElement('label'),title=doc.createElement('span');
+   const amount=doc.createElement('span'),input=doc.createElement('input');
+   const unit=doc.createElement('span');
+   label.className='m5-pot-row';title.textContent=labelText;
+   amount.className='m5-pot-amount';unit.textContent=suffix;
+   input.type='number';input.min='0';input.max=String(max);input.step='1';input.required=true;
+   input.id=id;input.inputMode='numeric';
+   amount.append(input,unit);label.append(title,amount);popup.append(label);
+   inputs[key]=input;
+  }
   wrap.append(button,popup);q('e3-next')?.before(wrap);
-  const field={wrap,button,popup,title,input,scope:null};
+  const field={wrap,button,popup,inputs,scope:null};
   // Preserve the pointer gesture's close intent across input blur/change.
   // A stale edit can close the popup before the button's click is dispatched.
   let pointerWasOpen=false;
@@ -59,62 +65,76 @@ const selected=()=>val('pokesleep-strategy-u3-e3-v1:selected');
   button.addEventListener('click',e=>{
    const closing=!popup.hidden||(e.detail>0&&pointerWasOpen);
    pointerWasOpen=false;
-   if(closing){finishPot(field);return;}
+   if(closing){dismissSkills(field);return;}
    const c=ctx();
-   if(pending||wrap.hidden||!field.scope||field.scope!==potScope(c)){
-    showPot(c,false);void synchronize(true);return;
+   if(pending||wrap.hidden||!field.scope||field.scope!==skillScope(c)){
+    showSkills(c,false);void synchronize(true);return;
    }
-   input.value=potValue(c)||'';
+   fillSkills(field,c);
    popup.hidden=false;button.setAttribute('aria-expanded','true');
   });
-  input.addEventListener('change',()=>{if(!popup.hidden)commitPot(field);});
+  for(const key of Object.keys(inputs)){
+   inputs[key].addEventListener('change',()=>{if(!popup.hidden)commitSkills(field,[key]);});
+  }
   doc.addEventListener('pointerdown',e=>{
-   if(!popup.hidden&&!wrap.contains(e.target))finishPot(field);
+   if(popup.hidden||wrap.contains(e.target))return;
+   if(e.target.closest('#e3-next'))finishSkills(field);
+   else dismissSkills(field);
   });
   doc.addEventListener('keydown',e=>{
    if(popup.hidden)return;
-   if(e.key==='Escape'||(e.key==='Enter'&&e.target===input)){
+   if(e.key==='Escape'||(e.key==='Enter'&&Object.values(inputs).includes(e.target))){
     e.preventDefault();
-    if(finishPot(field))button.focus();
+    if(e.key==='Escape'){dismissSkills(field);button.focus();}
+    else if(finishSkills(field))button.focus();
    }
   });
   return field;
  }
- function closePot(field){
+ function closeSkills(field){
   field.popup.hidden=true;field.button.setAttribute('aria-expanded','false');
  }
- function commitPot(field){
-  const c=ctx(),input=field.input;
-  // Check freshness again at the point of saving, not only on opening.
-  if(field.wrap.hidden||!field.scope||field.scope!==potScope(c)){
-   showPot(c,false);void synchronize(true);return false;
+ function fillSkills(field,c){
+  const values=store.readSkills(localStorage,c);
+  for(const [key,input] of Object.entries(field.inputs))input.value=String(values[key]);
+ }
+ const validSkillInput=input=>/^\d+$/.test(input.value)&&input.validity.valid;
+ function dismissSkills(field){
+  if(field.popup.hidden)return;
+  commitSkills(field,Object.keys(field.inputs).filter(key=>validSkillInput(field.inputs[key])));
+  closeSkills(field);
+ }
+ function commitSkills(field,keys){
+  const c=ctx();
+  if(field.wrap.hidden||!field.scope||field.scope!==skillScope(c)){
+   showSkills(c,false);void synchronize(true);return false;
   }
-  if(!input.reportValidity())return false;
-  const extra=input.value===''?0:input.valueAsNumber;
-  if(extra===potValue(c))return true;
-  const saved=store.savePot(localStorage,c,extra);
-  if(saved.status!=='SAVED'){
-   input.value=potValue(c)||'';flash('鍋拡張を保存できませんでした。',true);
+  const saved=store.readSkills(localStorage,c),next={...saved};
+  for(const key of keys){
+   const input=field.inputs[key];
+   if(!validSkillInput(input)){input.reportValidity();return false;}
+   next[key]=input.valueAsNumber;
+  }
+  if(keys.every(key=>saved[key]===next[key]))return true;
+  if(store.saveSkills(localStorage,c,next).status!=='SAVED'){
+   fillSkills(field,c);flash('準備スキルを保存できませんでした。',true);
    return false;
   }
   void synchronize(true);return true;
  }
- function finishPot(field){
+ function finishSkills(field){
   if(field.popup.hidden)return true;
-  if(!commitPot(field))return false;
-  closePot(field);return true;
+  if(!commitSkills(field,Object.keys(field.inputs)))return false;
+  closeSkills(field);return true;
  }
- function showPot(c,visible){
-  const field=potField;
+ function showSkills(c,visible){
+  const field=skillField;
   if(!field.wrap.isConnected)return;
-  const scope=visible?potScope(c):null,changed=field.scope!==scope;
-  if(changed||!scope)closePot(field);
+  const scope=visible?skillScope(c):null,changed=field.scope!==scope;
+  if(changed||!scope)closeSkills(field);
   field.scope=scope;field.wrap.hidden=!scope;
-  if(!scope){field.input.value='';return;}
-  field.title.textContent='鍋拡張';
   field.button.disabled=pending;
-  if(changed||field.popup.hidden||(doc.activeElement!==field.input&&field.input.validity.valid))
-   field.input.value=potValue(c)||'';
+  if(scope&&field.popup.hidden)fillSkills(field,c);
  }
  const prepKey=c=>'pokesleep-strategy-f3-v120:prep:'+c.weekStart+':'+encodeURIComponent(c.eventId);
  function prepPreference(c){
@@ -179,11 +199,12 @@ const ctx=()=>{
  if(c.status!=='CONTEXT_READY')return c;
  // Keep any legacy record for backup, but do not READ it in the
  // lightweight planner: the 04:00-07:30 boundary is always unobserved.
- const prep=store.PREPARATION_SKILLS,before=c.clock.phase==='BEFORE';
+ const opening=store.readSkills(localStorage,c);
+ const prep=store.readSkills(localStorage,{...c,clock:{phase:'BEFORE'}});
  return {...c,previousCarryRevision:null,
-  preparationSkillBasis:prep.basis,
-  openingPotExtra:before?prep.potExtra:potValue(c),
-  openingTastyExtra:before?prep.tastyExtra:0,
+  preparationSkillBasis:store.preparationSkillBasis(prep),
+  openingPotExtra:opening.potExtra,
+  openingTastyExtra:opening.tastyExtra,
   prepPreferenceRevision:localStorage.getItem(prepKey(c))||null};
 };
 const textNode=(tag,txt,cl)=>{
@@ -502,8 +523,9 @@ function drawAdopted(){
  const stockLink=q('e3-update-stock');
  if(stockLink)stockLink.hidden=data?.clock?.phase!=='DURING';
  const button=q('e3-next'),card=q('e3-primary');
- card.hidden=!stale;button.hidden=!stale;
- showPot(data,stale&&data.status==='CONTEXT_READY'&&!!bound&&data.clock?.phase!=='ENDED');
+ const showSkillControl=Boolean(bound&&skillScope(data));
+ card.hidden=!stale&&!showSkillControl;button.hidden=!stale;
+ showSkills(data,showSkillControl);
  if(stale){
   button.textContent='作戦を再提案';
   button.dataset.action=data?.clock?.phase==='DURING'?'F5_REPROPOSE':'F4C_REPROPOSE';
@@ -525,23 +547,23 @@ function drawAdopted(){
 }
 function renderEffective(){
  const sel=selected();
- if(!sel||!data||sel.weekStart!==data.weekStart||sel.id!==data.eventId){showPot(data,false);return;}
+ if(!sel||!data||sel.weekStart!==data.weekStart||sel.id!==data.eventId){showSkills(data,false);return;}
  if(['ADOPTED','STALE_ADOPTED'].includes(plan?.status)){
   drawAdopted();return;
  }
  q('week-content').hidden=true;
  drawAdoptedEnergy();
  const button=q('e3-next'),card=q('e3-primary');
- if(data.clock?.phase==='ENDED'){showPot(data,false);card.hidden=true;return;}
+ if(data.clock?.phase==='ENDED'){showSkills(data,false);card.hidden=true;return;}
  if(!card||!button)return;
  card.hidden=false;button.hidden=false;
  const can=data.status==='CONTEXT_READY'&&
   ['BEFORE','DURING'].includes(data.clock.phase)&&!!bound;
  // Never bypass E7 condition validation when the player has unsaved edits.
  if(['SELECT_EVENT','SET_EVENT','SET_INVENTORY'].includes(button.dataset.action)){
-  showPot(data,false);return;
+  showSkills(data,false);return;
  }
- showPot(data,can);
+ showSkills(data,can);
  button.textContent=data.clock.phase==='DURING'?'残期間の作戦を提案':'作戦を提案';
  button.dataset.action='F4C_PROPOSE';
  button.disabled=!can||pending;
@@ -551,7 +573,7 @@ function renderEffective(){
 }
 function dataFingerprint(c){
  return JSON.stringify([c?.status,c?.eventId,c?.weekStart,c?.prepPreferenceRevision,c?.conditionRevision,
-  c?.inventoryRevision,c?.openingPotExtra,c?.openingTastyExtra,c?.preparationSkillBasis,c?.autoSleep,c?.fields,c?.player,c?.savedBerrySetup,c?.previousCarryRevision,
+  c?.inventoryRevision,c?.clock?.phase,c?.openingPotExtra,c?.openingTastyExtra,c?.preparationSkillBasis,c?.autoSleep,c?.fields,c?.player,c?.savedBerrySetup,c?.previousCarryRevision,
   c?.privateBoxRows,localStorage.getItem(store.LEDGER),
   c?.autoSleep?null:localStorage.getItem(store.SLEEP_GLOBAL),
   localStorage.getItem(c?.eventId?store.key('plan',c.weekStart,c.eventId):'invalid'),
@@ -639,7 +661,7 @@ async function synchronize(force=false){
 }
 function refresh(){void synchronize();}
 async function preflight(allowDuring=false){
- if(!finishPot(potField))return null;
+ if(!finishSkills(skillField))return null;
  const c=ctx();
  if(c.status!=='CONTEXT_READY'){error=c.message||c.reason;renderEffective();return null;}
  if(c.clock.phase!=='BEFORE'&&!(allowDuring&&c.clock.phase==='DURING')){

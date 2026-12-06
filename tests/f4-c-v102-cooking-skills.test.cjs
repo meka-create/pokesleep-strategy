@@ -211,12 +211,11 @@ test('M5 v165: F4 Monday breakfast uses confirmed carry once, only at sufficient
  }
 });
 
-// Fixed prep buffs apply to the first cooked meal, not every meal.
-test('Maintenance 02 v171: F4 prestart max buffs, pot consumed and tasty reset distribution',()=>{
+// Opening prep buffs apply to the first cooked meal, not every meal.
+test('Maintenance 02 v171: F4 prestart input buffs, pot consumed and tasty reset distribution',()=>{
  const m1Lite=load('f4/f4-m1-lite-energy-v128.js');
  const prep=load('f4/f4-c-real-storage-v112.js').PREPARATION_SKILLS;
  assert.equal(prep.potExtra,200);assert.equal(prep.tastyExtra,70);
- assert.equal(prep.basis,'PREP_MAX_200_70_V171');
  const big={id:'giant',type:'curry',baseStrength:500,strength70:2000,requirements:{apple:60}};
  const small={...big,id:'small',requirements:{apple:50}};
  const scenario=input({cookingSkillScenario:undefined,m1Mode:'M1_LIGHTWEIGHT_EVENT_V128',
@@ -239,4 +238,11 @@ test('Maintenance 02 v171: F4 prestart max buffs, pot consumed and tasty reset d
  assert.equal(empty.status,'PROVISIONAL',empty.reason);
  assert.equal(empty.slots[1].cookedRecipeId,null);
  assert.equal(empty.slots[2].mealEnergyExpected,2200);
+ const middle=ranker.rank({...scenario,openingPotExtra:3,openingTastyExtra:25},oracle);
+ assert.equal(middle.slots[1].cookedRecipeId,'giant');
+ assert.equal(middle.slots[1].mealEnergyExpected,2700);
+ assert.equal(middle.slots[2].mealEnergyExpected,2525);
+ const short=ranker.rank({...scenario,openingPotExtra:2,openingTastyExtra:25},oracle);
+ assert.equal(short.slots[1].cookedRecipeId,null);
+ assert.equal(short.slots[2].mealEnergyExpected,2700);
 });

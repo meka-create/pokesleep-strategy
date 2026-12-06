@@ -7,8 +7,8 @@ const read=name=>fs.readFileSync(path.join(base,name),'utf8');
 const names=['U2_Prep_Local_Ingredients_20261109_v50_E7.html',
  'U3_Strategy_UI_20261109_v50_E7.html',
  'U4_Box_Preview_20261109_v50_E7.html'];
-// v170 reviews only anchored additional-info CSS in U3; retain approved Prep and Box pins.
-const auditedSHA=['bf2980981e488aac524c687ece604e3610776198', '2e53f3ec613cf2fa3276cd85c83cc149759c2b45', '0ddb97205289026c1d719c3094fcdebff2651d42'];
+// v171 reviews the preparation-skill UI move across Prep and Strategy.
+const auditedSHA=['694990ad1b4b97a14d936e9f8f1e53aa0a454fa0', '62c1349cf0a527e8bf35bc97b5bd5f545a79c3ca', '0ddb97205289026c1d719c3094fcdebff2651d42'];
 const gitBlobSHA=text=>{
  const bytes=Buffer.from(text,'utf8');
  return crypto.createHash('sha1').update(Buffer.from('blob '+bytes.length+'\0','utf8')).update(bytes).digest('hex');

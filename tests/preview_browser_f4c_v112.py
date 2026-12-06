@@ -129,16 +129,28 @@ try:
         page.reload(wait_until='domcontentloaded')
         page.locator('#e3-next[data-action="F4C_PROPOSE"]:not([disabled])').wait_for(
           state='visible',timeout=20000)
-        # Pre-event proposals use planned prep buffs; no manual input.
+        # Pre-event defaults can be edited and survive a reload.
         pot=page.locator('#m5-pot-control')
-        assert not pot.is_visible()
+        assert pot.is_visible()
         pot_key='pokesleep-strategy-f4c-v112:pot:'+week+':'+quote(event,safe="~!*'()-._")
         legacy_pot=json.dumps({'version':1,'weekStart':week,'eventId':event,
           'conditionRevision':'f4b-conditions','inventoryRevision':'f4b-stock','extra':7})
         page.evaluate('([k,v])=>localStorage.setItem(k,v)',[pot_key,legacy_pot])
         page.reload(wait_until='domcontentloaded')
         page.locator('#e3-next[data-action="F4C_PROPOSE"]:not([disabled])').wait_for()
-        assert not pot.is_visible()
+        assert pot.is_visible()
+        prep_open=pot.locator('#m5-prep-skills-open')
+        prep_pot=pot.locator('#m5-current-pot-extra')
+        prep_tasty=pot.locator('#m5-current-tasty-extra')
+        prep_open.click()
+        assert [prep_pot.input_value(),prep_tasty.input_value()]==['200','70']
+        prep_pot.fill('0')
+        prep_tasty.fill('27')
+        prep_tasty.press('Enter')
+        page.reload(wait_until='domcontentloaded')
+        prep_open.click()
+        assert [prep_pot.input_value(),prep_tasty.input_value()]==['0','27']
+        prep_open.click()
         assert page.locator('#f4c-carry-trigger').count()==0
         assert page.locator('#f4c-carry-entry').count()==0
         assert page.locator('#f4c-carry-edit').count()==0
@@ -199,7 +211,7 @@ try:
          'pokesleep-strategy-f4c-v112:plan:2026-11-16:manual%3A2026-11-16'))''')
         assert len(actual['slots'][0]['teamIds'])==0,'prior Sunday must stay unobserved'
         assert actual['previousWeekCarryUnknown'] is True
-        assert json.loads(actual['planningBasis'])[-1]=='PREP_MAX_200_70_V171'
+        assert json.loads(actual['planningBasis'])[-1]==['PREP_SKILLS',0,27]
         assert page.evaluate('k=>localStorage.getItem(k)',pot_key)==legacy_pot
         assert page.evaluate('k=>localStorage.getItem(k)',legacy)=='{legacy-invalid-json'
         after=page.evaluate('(keys)=>Object.fromEntries(keys.map(k=>[k,localStorage.getItem(k)]))',list(seed))
@@ -221,7 +233,7 @@ try:
         page.locator('#e3-next[data-action="F4C_REPROPOSE"]').wait_for(state='visible',timeout=15000)
         assert 'Lv.' in page.locator('#slots').inner_text()
         assert page.locator('#e3-next').inner_text()=='作戦を再提案'
-        assert not pot.is_visible()
+        assert pot.is_visible()
         assert not page.locator('#e3-warning').is_visible()
         assert page.locator('#e3-warning').text_content()==''
         page.locator('#e3-next').click()
@@ -327,6 +339,7 @@ try:
                 '/U2_Prep_Local_Ingredients_20261109_v50_E7.html?previewNow=2026-11-16T00:10'
                 '&eventStart='+week+'&eventId='+quote(event_id,safe=''))
             ex_page.goto(prep_url,wait_until='domcontentloaded')
+            assert ex_page.locator('#prep-skill-open,#prep-skill-popover').count()==0
             ex_page.locator('#f3-prep-status[data-state="ready"]').wait_for(state='attached')
             ex_page.locator('#f3-b-production>summary').click()
             ex_page.locator('#f3-b-production-content .ingredient-picks').first.wait_for()
@@ -341,14 +354,24 @@ try:
                 ex_page.locator('#e7-feedback-ok').click()
                 ex_page.locator('#sleep-close').click()
                 ex_page.reload(wait_until='domcontentloaded')
+            ex_page.locator('#m5-prep-skills-open').click()
+            ex_page.locator('#m5-current-tasty-extra').fill('70')
+            ex_page.locator('#m5-current-tasty-extra').press('Enter')
             ex_page.locator('#e3-next[data-action="F4C_PROPOSE"]:not([disabled])').click()
             ex_page.locator('#review-dialog').wait_for(state='visible',timeout=30000)
             ex_page.locator('#review-adopt').click()
             ex_page.locator('#week-content').wait_for(state='visible')
             before_ex=ex_page.evaluate('k=>JSON.parse(localStorage.getItem(k))',adopted_key)
             assert len(before_ex['slots'])==29 and before_ex['slots'][1]['energyForecast']
-            assert json.loads(before_ex['planningBasis'])[-1]=='PREP_MAX_200_70_V171'
-            assert not ex_page.locator('#m5-pot-control').is_visible()
+            assert json.loads(before_ex['planningBasis'])[-1]==['PREP_SKILLS',200,70]
+            assert ex_page.locator('#m5-pot-control').is_visible()
+            ex_page.goto(BASE.replace('2026-11-16T00:10','2026-11-16T04:00'),wait_until='domcontentloaded')
+            ex_page.locator('#week-content').wait_for(state='visible')
+            assert not ex_page.locator('#e3-next').is_visible()
+            ex_page.locator('#m5-prep-skills-open').click()
+            assert ex_page.locator('#m5-current-pot-extra').input_value()=='0'
+            assert ex_page.locator('#m5-current-tasty-extra').input_value()=='0'
+            assert ex_page.evaluate('k=>JSON.parse(localStorage.getItem(k))',adopted_key)==before_ex
             if not source:
                 nights=[w['teamIds'] for w in before_ex['slots'] if w['slot']=='sleep' and w['day']>=0]
                 assert len(nights)==7 and nights==[nights[0]]*7
@@ -361,11 +384,12 @@ try:
             ex_next=ex_page.locator('#e3-next[data-action="F5_REPROPOSE"]:not([disabled])')
             ex_next.wait_for()
             ex_pot=ex_page.locator('#m5-pot-control')
-            ex_open=ex_pot.locator('#m5-additional-info-open')
+            ex_open=ex_pot.locator('#m5-prep-skills-open')
             ex_pop=ex_pot.locator('#m5-pot-popover')
             ex_input=ex_pot.locator('#m5-current-pot-extra')
+            ex_tasty=ex_pot.locator('#m5-current-tasty-extra')
             assert ex_open.is_visible() and not ex_input.is_visible()
-            assert ex_open.inner_text()=='追加情報入力'
+            assert ex_open.inner_text()=='準備スキル'
             for width in (320,393,430):
                 ex_page.set_viewport_size({'width':width,'height':852})
                 before_rect=ex_next.bounding_box()
@@ -382,9 +406,10 @@ try:
                 assert abs(popup_rect['y']-button_rect['y']-button_rect['height']-5)<1
                 assert popup_rect['x']>=0 and popup_rect['x']+popup_rect['width']<=width
                 assert 23<=num['height']<=25 and num['width']==50
-                assert popup_rect['width']<220 and popup_rect['height']<60
+                assert popup_rect['width']<220 and popup_rect['height']<95
                 assert ex_pop.locator('button').count()==0
-                assert ex_input.input_value()=='' and ex_input.get_attribute('placeholder')=='0'
+                assert ex_input.input_value()==ex_tasty.input_value()=='0'
+                assert abs(num['x']-ex_tasty.bounding_box()['x'])<1
                 ex_open.click()
                 assert not ex_pop.is_visible()
                 assert before_rect==ex_next.bounding_box()
@@ -399,19 +424,15 @@ try:
             assert not ex_pop.is_visible()
             ex_open.click()
             assert ex_input.input_value()=='7'
-            ex_input.fill('201')
+            for invalid in ('201','-1','1.5','','1e2'):
+                ex_input.fill(invalid)
+                ex_input.press('Escape')
+                ex_open.click()
+                assert ex_input.input_value()=='7'
+            ex_tasty.fill('35')
+            ex_tasty.press('Enter')
             ex_open.click()
-            assert ex_pop.is_visible() and not ex_input.evaluate('(el)=>el.validity.valid')
-            ex_input.fill('')
-            ex_input.press('Enter')
-            assert not ex_pop.is_visible()
-            ex_open.click()
-            assert ex_input.input_value()==''
-            ex_input.press('Escape')
-            assert not ex_pop.is_visible()
-            assert ex_open.is_visible() and not ex_pop.is_visible()
-            ex_open.click()
-            assert ex_input.is_visible() and ex_input.input_value()==''
+            assert ex_tasty.input_value()=='35'
             # Reproposal can start directly from an open popup; commit first.
             ex_input.fill('7')
             ex_next.click(position={'x':10,'y':22})
@@ -421,7 +442,7 @@ try:
             ex_page.wait_for_function('k=>Boolean(localStorage.getItem(k))',arg=partial_key)
             after_ex=ex_page.evaluate('k=>JSON.parse(localStorage.getItem(k))',partial_key)
             assert after_ex['slots'][1]['energyForecast']==before_ex['slots'][1]['energyForecast']
-            ex_pot.wait_for(state='hidden')
+            ex_next.wait_for(state='hidden')
             # A new inventory revision must not display or reuse the old extra.
             ex_page.evaluate("""k=>{
               const record=JSON.parse(localStorage.getItem(k));
@@ -432,7 +453,7 @@ try:
             ex_next.wait_for()
             assert not ex_pop.is_visible()
             ex_open.click()
-            assert ex_input.is_visible() and ex_input.input_value()==''
+            assert ex_input.is_visible() and ex_input.input_value()=='0'
             # An edit opened on an older inventory revision must not save to the new one.
             ex_input.fill('9')
             ex_page.evaluate("""k=>{
@@ -446,16 +467,20 @@ try:
             ex_page.reload(wait_until='domcontentloaded')
             ex_next.wait_for()
             ex_open.click()
-            assert ex_input.input_value()==''
+            assert ex_input.input_value()=='0'
             ex_open.click()
             # A first midweek plan must use only the fresh stock and publish no past history.
             ex_page.evaluate("keys=>keys.forEach(k=>localStorage.removeItem(k))",[adopted_key,partial_key])
             ex_page.reload(wait_until='domcontentloaded')
+            ex_page.locator('#m5-prep-skills-open').click()
+            ex_page.locator('#m5-current-tasty-extra').fill('70')
+            ex_page.locator('#m5-current-tasty-extra').press('Enter')
             ex_page.locator('#e3-next[data-action="F4C_PROPOSE"]:not([disabled])').click()
             ex_page.locator('#review-dialog .forecast-heading').get_by_text('残期間予測総エナジー').wait_for()
             ex_page.locator('#review-adopt').click()
             ex_page.wait_for_function('k=>Boolean(localStorage.getItem(k))',arg=partial_key)
             first=ex_page.evaluate('k=>JSON.parse(localStorage.getItem(k))',partial_key)
+            assert json.loads(first['planningBasis'])[-1]==['TASTY_EXTRA',70]
             assert first['rootPlanRevision'] is None and first['firstAnchorIndex']==first['anchorIndex']
             assert all(not w['teamIds'] and not w['recipeId'] and 'energyForecast' not in w
                        for w in first['slots'][:first['anchorIndex']])

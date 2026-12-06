@@ -560,7 +560,8 @@ test('Maintenance 02: F5 replan uses only fresh confirmed pot extras and keeps a
   const catalog=recipes.map(r=>({...r,strength70:3000,requirements:{apple:size}}));
   const d={...deps,storage:f.storage,weeklyOptimization:true,m1Lite:model,cookingSkills:kernel,
    recipes:catalog,roster:{adapt:()=>({status:'READY',sourceCommit:COMMIT,profiles:noPot})}};
-  const p=mid.reference({...ctx,openingPotExtra:store.readPot(f.storage,ctx)},f.previous,identity,d);
+  const p=mid.reference({...ctx,openingPotExtra:store.readSkills(f.storage,ctx).potExtra,
+   openingTastyExtra:store.readSkills(f.storage,ctx).tastyExtra},f.previous,identity,d);
   assert.equal(p.status,'PROVISIONAL',p.reason);
   for(let i=0;i<=p.anchorIndex;i++){
    assert.equal(p.slots[i].recipeId,f.previous.slots[i].recipeId);
@@ -571,17 +572,22 @@ test('Maintenance 02: F5 replan uses only fresh confirmed pot extras and keeps a
  const zero=run(21,c),normal=run(14,c);
  assert.equal(mid.energySummary(zero.slots).remaining.meal,0);
  assert.equal(mid.energySummary(normal.slots).remaining.meal,4800);
- assert.equal(store.savePot(f.storage,c,7).status,'SAVED');
+ assert.equal(store.saveSkills(f.storage,c,{potExtra:7,tastyExtra:0}).status,'SAVED');
  const confirmed=run(21,c),normalPlus=run(14,c);
  assert.equal(confirmed.slots[confirmed.anchorIndex+1].potChance,1);
  assert.equal(mid.energySummary(confirmed.slots).remaining.meal,4800);
  assert.equal(confirmed.expectedRemainingEnergy-zero.expectedRemainingEnergy,4800);
  assert.equal(normalPlus.expectedRemainingEnergy,normal.expectedRemainingEnergy);
+ assert.equal(store.saveSkills(f.storage,c,{potExtra:7,tastyExtra:35}).status,'SAVED');
+ const boosted=run(21,c);
+ // Sunday: floor strength = 3000, success = 9000, chance = 0.30 + 0.35.
+ assert.equal(mid.energySummary(boosted.slots).remaining.meal,6900);
+ assert.notEqual(boosted.planningBasis,confirmed.planningBasis);
  for(const changed of [{...c,inventoryRevision:'fresh'},{...c,conditionRevision:'changed'}]){
-  assert.equal(store.readPot(f.storage,changed),0);
+  assert.equal(store.readSkills(f.storage,changed).potExtra,0);
   assert.equal(mid.energySummary(run(21,changed).slots).remaining.meal,0);
  }
- assert.equal(store.readPot(f.storage,{...c,eventId:'other'}),0);
+ assert.equal(store.readSkills(f.storage,{...c,eventId:'other'}).potExtra,0);
  assert.equal(model.potProbability(new Map([[0,1]]),64,57,false,false),0);
  assert.equal(model.potProbability(new Map([[7,1]]),64,57,false,false),1);
  assert.equal(model.potProbability(new Map([[7,1]]),65,57,false,false),0);

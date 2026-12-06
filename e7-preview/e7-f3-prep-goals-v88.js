@@ -255,11 +255,12 @@ async function applyAdoptedOpening(ctx,base,token){
   const prefs='pokesleep-strategy-f3-v120:prep:'+ctx.week+':'+encodeURIComponent(ctx.id);
   // v136 retired prior-Sunday input. Match the actual F4 context;
   // retain any legacy carry record without reading or interpreting it.
+  const prepSkills=Store.readSkills(localStorage,{...original,clock:{phase:'BEFORE'}});
   const c={...original,
    previousCarryRevision:null,
-   preparationSkillBasis:Store.PREPARATION_SKILLS.basis,
-   openingPotExtra:Store.PREPARATION_SKILLS.potExtra,
-   openingTastyExtra:Store.PREPARATION_SKILLS.tastyExtra,
+   preparationSkillBasis:Store.preparationSkillBasis(prepSkills),
+   openingPotExtra:prepSkills.potExtra,
+   openingTastyExtra:prepSkills.tastyExtra,
    prepPreferenceRevision:localStorage.getItem(prefs)||null};
   const model=await sourceModels();
   const ids=await Store.verifyExistingIdentities(localStorage,c.privateBoxRows,{
@@ -387,6 +388,7 @@ q('#e6-prep-save')?.addEventListener('click',rerender);
 q('#save-inventory')?.addEventListener('click',rerender);
 window.addEventListener('storage',e=>{
  if(e.key===null||e.key?.startsWith('pokesleep-strategy-u2-e6-prep-v1:')||
+  e.key?.startsWith('pokesleep-strategy-f4c-v112:prep-skills:')||
   e.key?.startsWith('pokesleep-strategy-u2-e2-v1:')||
   e.key?.startsWith('pokesleep-strategy-u3-e3-v1:')||
   e.key==='pokesleep-strategy-e7-player-v1'||

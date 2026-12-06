@@ -281,3 +281,35 @@ test('v154 when planning becomes ready the exact seven real manual nights feed t
   assert.deepEqual(Array.from(w.team),nights[w.day].map(i=>'p'+i));
  assert.equal(auto.propose(c,{manualNights:null},deps).reason,'SLEEP_PARTIES_NOT_CONFIGURED');
 });
+
+test('Maintenance 02 keeps planned and observed skill values in separate event and revision scopes',()=>{
+ const rows=new Map();
+ const storage={getItem:key=>rows.get(key)??null,setItem:(key,value)=>rows.set(key,value)};
+ const before=getCtx(),during={...before,clock:{...before.clock,phase:'DURING'}};
+ const pair=c=>Object.values(safe.readSkills(storage,c));
+ assert.deepEqual(pair(before),[200,70]);
+ assert.deepEqual(pair(during),[0,0]);
+ // v170 records do not identify whether their value was planned or observed.
+ assert.equal(safe.savePot(storage,during,30).status,'SAVED');
+ assert.deepEqual(pair(during),[0,0]);
+ assert.equal(safe.saveSkills(storage,before,{potExtra:0,tastyExtra:23}).status,'SAVED');
+ assert.equal(safe.saveSkills(storage,during,{potExtra:190,tastyExtra:70}).status,'SAVED');
+ assert.deepEqual(pair({...before,inventoryRevision:'new',conditionRevision:'new'}),[0,23]);
+ assert.deepEqual(pair(during),[190,70]);
+ assert.deepEqual(pair({...during,inventoryRevision:'new'}),[0,0]);
+ assert.deepEqual(pair({...during,conditionRevision:'new'}),[0,0]);
+ assert.deepEqual(pair({...before,eventId:'other'}),[200,70]);
+ assert.deepEqual(pair({...during,weekStart:'2026-11-23'}),[0,0]);
+ for(const v of [-1,201,1.5,NaN,null,'0']){
+  assert.equal(safe.saveSkills(storage,during,{potExtra:v,tastyExtra:0}).status,'BLOCKED');
+  assert.deepEqual(pair(during),[190,70]);
+ }
+ assert.equal(safe.saveSkills(storage,before,{potExtra:0,tastyExtra:0}).status,'SAVED');
+ assert.deepEqual(pair(before),[0,0]);
+ // The preexisting backup format serializes key/value pairs, including these scoped records.
+ const restored=new Map(JSON.parse(JSON.stringify([...rows])));
+ assert.deepEqual(Object.values(safe.readSkills({getItem:k=>restored.get(k)??null},before)),[0,0]);
+ rows.set(safe.key('actual-skills',during.weekStart,during.eventId),'{"version":1,"tastyExtra":99}');
+ assert.deepEqual(pair(during),[0,0]);
+ assert.equal(safe.readPot(storage,during),30);
+});
