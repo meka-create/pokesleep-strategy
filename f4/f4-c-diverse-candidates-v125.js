@@ -35,7 +35,8 @@
  const sum=x=>Object.values(x).reduce((n,v)=>n+v,0);
  function selectTeams({policy,slot,profiles,rawProfiles,recipes,foods,
    inventory={},count=12,skillValues,potCapacity=5000,camp=false,
-   preferredRecipes={},fieldBonus=0,expandedPot=false,drawModel,bagCapacity=5000}={}){
+   preferredRecipes={},fieldBonus=0,expandedPot=false,drawModel,bagCapacity=5000,
+   independent=false,openingTasty=0}={}){
   try{
    if(policy?.status!=='POLICY_READY'||!DAY.has(slot)||
     !Array.isArray(profiles)||!Array.isArray(rawProfiles)||!Array.isArray(recipes)||
@@ -115,6 +116,8 @@
     direct=order(x=>x.direct),support=order(x=>x.support);
    const byFood=new Map(foods.map(k=>[k,order(x=>x.food[k]||0)]));
    const pools=[];
+   const tastyUsers=order(x=>x.tasty).filter(id=>byId.get(id).tasty>0);
+   const supportPool=order(x=>x.support).slice(0,3);
    const addPool=(ids)=>{
     const p=unique(ids).filter(id=>byId.has(id)).slice(0,12);
     if(p.length>=need&& !pools.some(x=>x.join('|')===p.join('|')))pools.push(p);
@@ -126,6 +129,10 @@
    if(potUsers.length)addPool([...potUsers.slice(0,2),...foundation,...fill]);
    // A holder below the individual cutoffs can still improve all four allies.
    const holders=order(x=>x.berry+x.direct+100*x.amount).filter(id=>all.get(id).helpingBonus);
+   if(independent){
+    addPool([...berry.slice(0,8),...fill]);
+    addPool([...direct.slice(0,6),...supportPool,...berry,...fill]);
+   }
    if(holders.length)addPool([...holders.slice(0,need),...foundation,...fill]);
    for(const recipe of targets){
     const req=Object.keys(recipe.requirements).sort((a,b)=>
@@ -134,12 +141,14 @@
      order(x=>x.food[k]*6+(x.draw?.pool.includes(k)?x.draw.amount*x.draw.mean/3:0))
       .slice(0,2).filter(id=>byId.get(id).draw?.pool.includes(k))):[];
     const producers=req.flatMap(k=>byFood.get(k).slice(0,2));
+    if(independent)addPool([...tastyUsers.slice(0,3),...potUsers.slice(0,1),
+     ...drawProducers.slice(0,1),...producers.slice(0,5),...berry.slice(0,2),...fill]);
     addPool([...drawProducers,...producers,...berry.slice(0,3),...direct.slice(0,2),
      ...support.slice(0,2),...ingredients.slice(0,2),...fill]);
    }
    const seen=new Map();
    function metrics(team){
-    let berry=0,direct=0,support=0,tasty=0,pot=0,food=Object.fromEntries(foods.map(k=>[k,0]));
+    let berry=0,direct=0,support=0,tasty=0,pot=0,tastyCount=0,tastyPoints=0,potPoints=0,food=Object.fromEntries(foods.map(k=>[k,0]));
     const draws=[];
     const berryUnits=team.reduce((total,id)=>total+(raw.get(id)?.berryEnergyPerItem||0),0);
     for(const id of team){
@@ -163,6 +172,17 @@
       support+=weight;
       if(skill==='Tasty Chance S')tasty+=weight;
       if(skill==='Cooking Power-Up S')pot+=weight;
+      if(independent&&(skill==='Tasty Chance S'||skill==='Cooking Power-Up S')){
+       const effect=skillValues.skillValue(skill,own.selectedMainSkillLevel);
+       if(effect.status==='BASE_VALUE_ONLY'&&effect.value>0){
+        const hours=slot==='morning'?4.5:6;
+        const items=(baseRate.berryItemsPerHelp||0)+sum(rate.ingredientCountsPerHelp);
+        const helps=Math.min(hours*hourly/.45,items&&own.carryLimit?own.carryLimit/items:Infinity);
+        const casts=Math.min(['Skills','All'].includes(own.skillSpecialty)?2:1,helps*chance);
+        if(skill==='Tasty Chance S'&&casts>0){tastyCount++;tastyPoints+=casts*effect.value;}
+        if(skill==='Cooking Power-Up S')potPoints+=casts*effect.value;
+       }
+      }
      }
     }
     // Six hours is a screening horizon, NOT a predicted cooking time. The
@@ -170,18 +190,40 @@
     // for a high-energy recipe that lacks one mandatory ingredient.
     const forecast=draws.length?Object.fromEntries(foods.map(k=>[k,(inventory[k]||0)+food[k]*6])):null;
     const ready=forecast?drawModel.collectDraws([],draws,bagCapacity-sum(forecast)):[];
-    let drawGain=0;
+    let drawGain=0,cookingPlan=0,tastyGain=0,potGain=0;
+    const basePot=Math.round(potCapacity*(camp?1.5:1));
     const recipe=targets.map(r=>{
      const cover=Math.min(1,...Object.entries(r.requirements).map(([k,n])=>
       ((inventory[k]||0)+food[k]*6)/n));
      const benefit=ready.length&&cover<1?drawModel.mealFoodChance(forecast,r.requirements,ready)*r.baseStrength:0;
      drawGain=Math.max(drawGain,benefit);
+     if(independent){
+      const weekday=r.size<=basePot?1:Math.min(1,potPoints/Math.max(1,r.size-basePot));
+      const sunday=r.size<=basePot*2?1:Math.min(1,potPoints/Math.max(1,r.size-basePot*2));
+      const readiness=Math.max(cover,r.baseStrength>0?benefit/r.baseStrength:0);
+      const weekdayGain=(r.weekdaySuccess??r.baseStrength*2)-r.baseStrength;
+      const sundayGain=(r.sundaySuccess??r.baseStrength*3)-r.baseStrength;
+      const marginal=sundayMeal=>{
+       const base=sundayMeal?.3:.1;
+       const afterReset=base+openingTasty/100;
+       const immediate=Math.min(70-openingTasty,tastyPoints);
+       const reset=Math.min(70,tastyPoints);
+       return (immediate*(1-afterReset)+reset*afterReset)/100;
+      };
+      const critical=readiness*(weekday*weekdayGain*marginal(false)*6+
+       sunday*sundayGain*marginal(true))/7;
+      const everyday=readiness*(weekday*(r.baseStrength+.1*weekdayGain)*6+
+       sunday*(r.baseStrength+.3*sundayGain))/7;
+      tastyGain=Math.max(tastyGain,critical);
+      if(r.size>basePot)potGain=Math.max(potGain,everyday+critical);
+      cookingPlan=Math.max(cookingPlan,everyday+critical);
+     }
      return Math.max(cover*r.baseStrength,benefit);
     });
     const cooking=recipe.length?Math.max(...recipe):0;
     const throughput=sum(food);
     return {berry,direct,support,tasty,pot,throughput,cooking,recipe,
-     drawGain,hybrid:berry*6+direct*6+cooking};
+     drawGain,tastyCount,tastyGain,potGain,cookingPlan,hybrid:berry*6+direct*6+cooking};
    }
    function makeTeams(ids){
     const rec=(index,chosen)=>{
@@ -203,6 +245,29 @@
    for(const p of pools)makeTeams(p);
    const entries=[...seen.values()];
    if(!entries.length)return fail('V125_NO_FEASIBLE_TEAMS');
+   if(independent){
+    const actionEnergy=m=>(m.berry+m.direct)*(slot==='morning'?4.5:6)/.45;
+    const top=(rank,n,eligible=()=>true)=>entries.filter(x=>eligible(x.measure))
+     .map(x=>({...x,score:rank(x.measure)}))
+     .sort((a,b)=>b.score-a.score||b.measure.hybrid-a.measure.hybrid||a.key.localeCompare(b.key))
+     .slice(0,n);
+    const cookingRank=m=>m.cookingPlan+actionEnergy(m);
+    const cookingTeams=[
+     ...top(m=>m.cookingPlan,2,m=>m.tastyCount===0),
+     ...top(cookingRank,1,m=>m.tastyCount===1&&m.tastyGain>0),
+     ...top(cookingRank,1,m=>m.tastyCount>=2&&m.tastyGain>0),
+     ...top(cookingRank,1,m=>m.potGain>0&&m.tastyCount>0),
+     ...top(cookingRank,1)
+    ];
+    const strategies={
+     berry:top(m=>m.berry,3).map(x=>x.team),
+     cooking:cookingTeams.filter((x,i,list)=>list.findIndex(y=>y.key===x.key)===i).map(x=>x.team),
+     skill:top(m=>m.direct*(slot==='morning'?4.5:6)/.45+m.tastyGain,3).map(x=>x.team),
+     balanced:top(cookingRank,3).map(x=>x.team)
+    };
+    return {status:'CANDIDATES_READY',strategies,screenedCombinations:entries.length,
+     selected:new Set(Object.values(strategies).flat()).size};
+   }
    const picked=[],pickedKeys=new Set(),lanes={};
    const take=(name,key,amount,positiveOnly=false)=>{
     const order=entries.slice().filter(x=>!positiveOnly||key(x.measure)>0)
@@ -305,5 +370,18 @@
     scoreIsWeeklyEnergy:false,weeklyEnergyCertified:false,writesSavedData:false});
   }catch(_){return fail('V125_STATE_FRONTIER_CALCULATION_INVALID');}
  }
- return Object.freeze({selectTeams,selectStates});
+ const strategies=Object.freeze(['berry','cooking','skill','balanced']);
+ // These scores only prune each independent search. The returned paths are
+ // compared using realized forecast energy from the normal evaluator.
+ function strategyFrontier(states,strategy,preferredCount){
+  const value=s=>s.energy+(strategy==='cooking'?s.futureCooking||0:
+   strategy==='balanced'?(s.futureCooking||0)*.45:
+   strategy==='skill'?(s.skillTotal||0)*.65+(s.futureTasty||0):
+   (s.berryTotal||0)*.45);
+  const ranked=states.map(s=>({s,preferred:preferredCount(s),score:value(s)}))
+   .sort((a,b)=>b.preferred-a.preferred||b.score-a.score||b.s.energy-a.s.energy||
+    a.s.signature.localeCompare(b.s.signature));
+  return ranked.slice(0,2).map(x=>x.s);
+ }
+ return Object.freeze({selectTeams,selectStates,strategies,strategyFrontier});
 });

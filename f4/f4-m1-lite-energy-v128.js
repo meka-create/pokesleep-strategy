@@ -396,6 +396,55 @@
    };
   });
  }
+ // Estimate the value of food and retained bonus up to the next meals.
+ // This is used for search pruning only. Actual meal credit and bonus
+ // consumption belong to the chronological evaluator.
+ function strategyMealCredit(recipes,pot,camp,windows,preferred={}){
+  const pinned=new Set(Object.values(preferred));
+  const sorted=recipes.slice().sort((a,b)=>Number(pinned.has(b.id))-Number(pinned.has(a.id))||
+   b.baseStrength-a.baseStrength);
+  const shortlist=[false,true].map(sunday=>{
+   const capacity=Math.round(pot*(camp?1.5:1)*(sunday?2:1));
+   const base=sorted.filter(r=>r.size<=capacity).slice(0,6);
+   const expanded=sorted.filter(r=>r.size>capacity&&r.size<=capacity+200).slice(0,4);
+   return [...base,...expanded].map(r=>({r,needs:Object.entries(r.requirements).filter(([,n])=>n>0)}));
+  });
+  return windows.map((_,i)=>{
+   const upcoming=windows.slice(i+1).filter(w=>w.slot!=='sleep').slice(0,3);
+   if(!upcoming.length)return ()=>({futureCooking:0,futureTasty:0});
+   return (stock,tasty,potOdds,draws=[])=>{
+    const points=typeof tasty==='number'?tasty:tasty?.tastyDistribution.reduce((n,mass,b)=>n+mass*b,0)||0;
+    const bag={...stock};
+    let retained=points,odds=potOdds,futureCooking=0,futureTasty=0;
+    for(const [index,w] of upcoming.entries()){
+     const sunday=w.day===6,baseline=sunday?.3:.1;
+     let highest=0,bonus=0,chosen=null,ready=0,chosenPot=1,chosenFood=0;
+     for(const {r,needs} of shortlist[Number(sunday)]){
+      const potChance=potProbability(odds,r.size,pot,sunday,camp);
+      if(!potChance)continue;
+      const cover=Math.min(1,...needs.map(([f,n])=>(bag[f]||0)/n));
+      const foodChance=cover>=1?1:index===0&&draws.length?mealFoodChance(bag,r.requirements,draws):0;
+      const gain=(sunday?r.sundaySuccess:r.weekdaySuccess)-r.baseStrength;
+      const extra=gain*retained/100*foodChance*potChance;
+      const score=(r.baseStrength+baseline*gain)*Math.max(foodChance,cover*.65)*potChance+extra;
+      if(score>highest){
+       highest=score;bonus=extra;chosen={r,needs};
+       chosenPot=potChance;chosenFood=foodChance;ready=foodChance*potChance;
+      }
+     }
+     if(!chosen)break;
+     const discount=index===0?1:index===1?.65:.45;
+     futureCooking+=discount*highest;
+     futureTasty+=discount*bonus;
+     if(!ready)break;
+     odds=spendPot(odds,chosen.r.size,pot,sunday,camp,chosenPot,chosenFood);
+     for(const [f,n] of chosen.needs)bag[f]=Math.max(0,(bag[f]||0)-n*ready);
+     retained*=1-(baseline+retained/100)*ready;
+    }
+    return {futureCooking,futureTasty};
+   };
+  });
+ }
  function cook(state,recipe,fieldBonus,dishMultiplier,day,kernel){
   const level=recipeEnergy(recipe,fieldBonus,dishMultiplier);
   if(level.status!=='ENERGY_READY')return level;
@@ -403,5 +452,5 @@
    successEnergy:day===6?level.sundaySuccess:level.weekdaySuccess,
    day,useCritical:true});
  }
- return Object.freeze({event,exField,applies,skillLevelBonus,withEvent,recipeEnergy,expectedTastyCast,nextMealCredit,potLimit,potCast,potProbability,spendPot,mixTasty,cook,forecastDraw,drawMean,windowDraw,mergeHeldDraws,collectDraws,mealFoodChance});
+ return Object.freeze({event,exField,applies,skillLevelBonus,withEvent,recipeEnergy,expectedTastyCast,nextMealCredit,strategyMealCredit,potLimit,potCast,potProbability,spendPot,mixTasty,cook,forecastDraw,drawMean,windowDraw,mergeHeldDraws,collectDraws,mealFoodChance});
 });

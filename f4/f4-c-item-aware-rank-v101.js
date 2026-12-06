@@ -116,6 +116,8 @@
      level:p.selectedMainSkillLevel,skillCap:['Skills','All'].includes(p.skillSpecialty)?2:1,
      rates,profile:p});
    }
+   const repairRecipes=input.independentStrategySearch?recipes.filter(r=>
+    input.foodMode==='all'||r.type===input.foodMode):[];
    function simulate(path,recipeMode='KEEP_CANDIDATE'){
     if(!Array.isArray(path?.slots)||path.slots.length!==29)
      return fail('PATH_MISMATCH');
@@ -255,16 +257,34 @@
        (overrides[a.id]??a.baseStrength)||a.id.localeCompare(b.id));
       dish=possible[0]||null;
      }
+     const foodProbability=r=>availableDraws.length?
+      deps.m1Lite.mealFoodChance(bag,r.requirements,availableDraws):
+      Number(foods.every(k=>bag[k]+1e-8>=r.requirements[k]));
+     const potProbability=r=>deps.m1Lite.potProbability(potOdds,r.size,
+      input.potCapacity,w.day===6,input.camp);
+     // The proxy can promise more food than the replay actually collects.
+     // Preserve planned skips, but try an affordable alternative to a failed meal.
+     if(recipeMode==='REPAIR_MEAL'&&dish&&(!potProbability(dish)||!foodProbability(dish))){
+      let best=0;
+      dish=null;
+      for(const alternative of repairRecipes){
+       const chance=potProbability(alternative)*foodProbability(alternative);
+       if(!chance)continue;
+       const outcome=deps.m1Lite.cook(cooking,lv70ById.get(alternative.id),
+        input.fieldBonus,input.m1Event.dish,w.day,deps.cookingSkills);
+       const energy=outcome.energyExpected*chance;
+       if(energy>best){best=energy;dish=alternative;}
+      }
+     }
      let potChance=1,foodChance=1;
      if(optimize&&dish){
-      potChance=deps.m1Lite.potProbability(potOdds,dish.size,input.potCapacity,w.day===6,input.camp);
+      potChance=potProbability(dish);
       if(potChance<=0){dish=null;blockedCooking++;missed=true;}
      }
      if(dish){
       if(!recipeMap.has(dish.id))return fail('UNKNOWN_RECIPE');
       if(!optimize&&dish.size>pot)return fail('RECIPE_POT_LIMIT');
-      foodChance=availableDraws.length?deps.m1Lite.mealFoodChance(bag,dish.requirements,availableDraws):
-       Number(foods.every(k=>bag[k]+1e-8>=dish.requirements[k]));
+      foodChance=foodProbability(dish);
       if(foodChance>0){
        // Reserve ordinary ingredients and draw opportunities once on this path.
        // A failed cook may leave more food than this conservative projection.
@@ -339,7 +359,7 @@
      if(overflowInWindow>1e-7)fullWindows++;
      windows.push({day:w.day,slot:w.slot,source:w.source,
       startsAt:w.startsAt,endsAt:w.endsAt,
-      team:[...s.team],recipeId:s.recipeId,
+      team:[...s.team],recipeId:recipeMode==='REPAIR_MEAL'?cooked:s.recipeId,
       ...(optimize&&cooked&&dish.size>pot?{potChance}:{}),
       cookedRecipeId:cooked,recipeSkippedForStock:missed,
       ...(cooked&&foodChance<1?{foodChance}:{}),
@@ -390,11 +410,13 @@
      sum+Math.min(limits[cat]||0,rows.reduce((count,w)=>count+(w.cookedRecipeId===preferred[cat]?(w.foodChance??1):0),0)),0);
    for(let i=0;i<candidate.finalists.length;i++){
     const modes=cookingMode&&input.recipeChoicePolicy==='GREEDY_AWARE'?
-     ['KEEP_CANDIDATE','GREEDY_AWARE']:['KEEP_CANDIDATE'];
+     ['KEEP_CANDIDATE','GREEDY_AWARE']:input.independentStrategySearch&&
+      ['cooking','balanced'].includes(candidate.finalists[i].strategy)?
+      ['KEEP_CANDIDATE','REPAIR_MEAL']:['KEEP_CANDIDATE'];
     for(const mode of modes){
      const result=simulate(candidate.finalists[i],mode);
      if(result.status==='PROVISIONAL')
-      evaluated.push({candidateIndex:i,...result,preferredAchieved:preferredCount(result.slots)});
+      evaluated.push({candidateIndex:i,searchStrategy:candidate.finalists[i].strategy,...result,preferredAchieved:preferredCount(result.slots)});
      else reasons.push(result.reason);
     }
    }
@@ -410,6 +432,7 @@
     model:m1?'LV70_EVENT_TASTY_BOUNDED_DISTRIBUTION_REFERENCE':
       cookingMode?'EXPLICIT_COOKING_SKILL_29_WINDOW_REFERENCE':
      'BOUNDED_ASSUMED_COLLECTION_STATE_REFERENCE',
+    ...(candidate.strategyFinalists?{strategyFinalists:candidate.strategyFinalists}:{}),
     evaluatedCandidates:evaluated.length,chosenCandidateIndex:winner.candidateIndex,
     collectionScenario:input.collectionScenario,
     sleepScoreAssumed:100,
