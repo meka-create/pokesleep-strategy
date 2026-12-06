@@ -371,3 +371,169 @@ test('v177 F5 adoption and reload protect elapsed meals and the active team',()=
  assert.equal(adopted.status,'ADOPTED',adopted.reason);
  assert.equal(adopted.plan.actualObservedCount,0);
 });
+
+const soloHealers=['サーナイト','ニンフィア'].map(n=>row(n,60,6,'Careful',trigger));
+const cookingBox=[...soloHealers,...v177Tasty,...v177Ingredients,v177Skills[0]];
+const cookingBoost=v177Event({skillTrigger:1.8,dish:4});
+const assertProposal=r=>assert.equal(r.status,'PROVISIONAL',r.reason);
+
+test('v178 independent solo recovery oracle requires applied trigger, actual level and Helping Bonus',()=>{
+ const holder=row('キテルグマ',50,3,'Hardy',
+  ['Helping Bonus','Inventory Up M','Inventory Up L','Sleep EXP Bonus','Research EXP Bonus']);
+ const rows=[...A.slice(0,2),holder,...fillers.filter(p=>p.pokemon!=='キテルグマ')];
+ const base=[...profiles(rows).values()],p=base[0];
+ const ctx=v177Context(rows,PRE,{source:{...v177Event({skillTrigger:1}),verifiedTarget:{type:['psychic']}}});
+ const model=deps.m1Lite;
+ const perHour=bonus=>3600/(p.ratesByTeammateBonus[bonus].helpSeconds*.45)*.042*18;
+ close(perHour(0),3600/(2400*451/500*.45)*.042*18);
+ assert(perHour(1)>perHour(0));
+ const multiplier=6/((perHour(0)+perHour(1))/2);
+ const change=event=>model.withEvent(base,event,deps.skillValues).profiles;
+ const possible=deps.auto.soloHealerCandidates(change({...model.event(ctx,deps.master),skillTrigger:multiplier}),deps.skillValues);
+ assert.equal(possible.length,1);
+ assert.equal(possible[0].ids[0],'p0');
+ assert.deepEqual(Array.from(possible[0].eligibleBonusCounts),[1]);
+ close(possible[0].hourlyRecovery[1],perHour(1)*multiplier);
+ assert(4.5*possible[0].hourlyRecovery[1]>=27);
+ assert(12*possible[0].hourlyRecovery[1]>=72);
+ const roster=change({...model.event(ctx,deps.master),skillTrigger:multiplier});
+ const policy=deps.healerPolicy.validate({profiles:roster,primaryHealerId:'p0',
+  secondaryHealerId:null,soloBonusCounts:possible[0].eligibleBonusCounts,sleepScore:100});
+ assert.equal(policy.status,'POLICY_READY',policy.reason);
+ assert.equal(deps.healerPolicy.makeTeam(policy,'morning',['p3','p4','p5','p6']).status,'BLOCKED');
+ assert.deepEqual(Array.from(deps.healerPolicy.makeTeam(policy,'morning',['p2','p4','p5','p6']).team),
+  ['p2','p4','p5','p6','p0']);
+ const exContext=v177Context(rows,PRE,{f:'ワカクサ本島EX',types:['psychic','grass','fighting'],
+  source:{...v177Event({skillTrigger:1.2,skillLevel:1}),verifiedTarget:{type:['psychic']}}});
+ const masked=change(model.event(exContext,deps.master));
+ close(masked[0].ratesByTeammateBonus[0].skillProbabilityPerEligibleHelp,.042*1.25);
+ assert.equal(masked[0].eventAddsSkillChance,false);
+ assert.equal(masked[1].eventAddsSkillChance,false);
+ assert.equal(deps.auto.soloHealerCandidates(masked,deps.skillValues).length,0);
+});
+
+test('v178 F4 and F5 choose the solo cooking plan when its common energy is higher',()=>{
+ const options={food:'salad',source:cookingBoost};
+ const plans=[full(v177Context(cookingBox,PRE,options),true).result,
+  remaining(v177Context(cookingBox,MID,options),null,undefined,true)];
+ for(const plan of plans){
+  assertProposal(plan);
+  const {one,two}=plan.healerComparison;
+  assert.equal(plan.selectedSecondary,null);
+  assert(one.energy>two.energy);
+  assert.equal(plan.expectedEnergy??plan.expectedRemainingEnergy,one.energy);
+  assert(one.recovery>=6*(plan.expectedEnergy?115.5:dayTeams(plan).length*4.5));
+  assert(dayTeams(plan).every(t=>t[4]===plan.selectedPrimary&&!t.slice(0,4).some(id=>id==='p0'||id==='p1')));
+  assert(dayTeams(plan).some(t=>countTasty(t,cookingBox)>=1));
+  const pot=cookingBox.findIndex(x=>x.pokemon==='ジバコイル');
+  assert(dayTeams(plan).some(t=>t.includes('p'+pot)));
+  assert.equal(plan.strategyComparison.finalists.balanced,2);
+ }
+ assert(dayTeams(plans[0]).filter((_,i)=>i%3===0).some(t=>countTasty(t,cookingBox)===2));
+});
+
+test('v178 eligible event can retain two healers when the secondary is a better producer',()=>{
+ const weakFillers=['タツベイ','ミズゴロウ','ロコン','ヒノアラシ'].map(n=>row(n,1,1));
+ const sylveon=row('ニンフィア',60,6,'Hardy',
+  ['Berry Finding S','Helping Bonus','Helping Speed M','Inventory Up L','Sleep EXP Bonus']);
+ const c=v177Context([soloHealers[0],sylveon,...weakFillers],PRE,
+  {f:'シアンの砂浜',source:v177Event({skillTrigger:1.8})});
+ const plan=full(c,true).result;
+ assertProposal(plan);
+ assert(plan.healerComparison.one.energy<plan.healerComparison.two.energy);
+ assert.deepEqual([plan.selectedPrimary,plan.selectedSecondary].sort(),['p0','p1']);
+ assert(dayTeams(plan).filter((_,i)=>i%3===0).every(t=>
+  t[3]===plan.selectedSecondary&&t[4]===plan.selectedPrimary));
+});
+
+test('v178 unmet and untargeted boosts retain the v175 two-healer policy',()=>{
+ for(const [items,source] of [[A,null],[A,v177Event({skillTrigger:1.5})],
+  [[...soloHealers,...fillers],{...v177Event({skillTrigger:3}),verifiedTarget:{specialty:'Berries'}}]]){
+  const a=full(v177Context(items,PRE,{source})).result;
+  const b=remaining(v177Context(items,MID,{source}));
+  for(const plan of [a,b]){
+   assertProposal(plan);
+   assert.equal(typeof plan.selectedSecondary,'string');
+   assert.equal(plan.healerComparison,undefined);
+   assert(plan.slots.filter(w=>w.slot==='morning'&&w.team.length).every(w=>w.team[3]===plan.selectedSecondary));
+  }
+ }
+ const minimal=[soloHealers[0],...fillers.slice(0,4)];
+ const positive=full(v177Context(minimal,PRE,{source:cookingBoost})).result;
+ assertProposal(positive);
+ assert.equal(positive.selectedSecondary,null);
+ assert.equal(full(v177Context(minimal)).result.reason,'TWO_VERIFIED_HEALERS_MISSING');
+});
+
+test('v178 both EX fields apply event-specific trigger and admit legal solo rosters',()=>{
+ const items=[...soloHealers,...v177Berries,...v177Tasty];
+ for(const [f,types] of [['ワカクサ本島EX',['psychic','grass','fighting']],
+  ['シアンの砂浜EX',['fairy','water','flying']]]){
+  const cfg={f,types,source:v177Event({skillTrigger:1.8,skillLevel:1,dish:2})};
+  const pre=full(v177Context(items,PRE,cfg)).result;
+  const mid=remaining(v177Context(items,MID,cfg));
+  for(const plan of [pre,mid]){
+   assertProposal(plan);
+   assert(plan.healerComparison.one.energy>0);
+   assert(plan.healerComparison.two.energy>0);
+   assert(dayTeams(plan).every(t=>t[4]===plan.selectedPrimary));
+  }
+ }
+});
+
+test('v178 persisted solo plans replan to two when the boost ends and preserve manual nights and past',()=>{
+ const settings={food:'salad',source:cookingBoost};
+ const ctx={...v177Context(cookingBox,PRE,settings),autoSleep:false};
+ const proposal=deps.auto.propose(ctx,{weeklyOptimization:true,manualNights:nights},
+  {...deps,independentStrategySearch:true});
+ assertProposal(proposal);
+ assert.equal(proposal.selectedSecondary,null);
+ const ids=cookingBox.map((_,i)=>'f4c_'+String(i).padStart(8,'0')+'-0000-4000-8000-000000000000');
+ const identity={status:'IDENTITIES_READY',ids,byId:new Map(ids.map((id,i)=>[id,i])),
+  digests:ids.map((_,i)=>String(i).padStart(64,'0')),boxRaw:'synthetic-box',ledgerRevision:'synthetic-ledger'};
+ const newStorage=()=>{
+  const map=new Map([['pokesleep-strategy-e7-box-v1',identity.boxRaw],
+   [deps.store.LEDGER,identity.ledgerRevision]]);
+  return {getItem:key=>map.get(key)??null,setItem:(key,value)=>map.set(key,value)};
+ };
+ const storage=newStorage();
+ const commit=deps.snapshot.upstream.commit;
+ const accepted=deps.store.adopt(storage,ctx,proposal,identity,commit,deps.recipes,ctx.clock,null);
+ assert.equal(accepted.status,'ADOPTED',accepted.reason);
+ assert.equal(accepted.plan.secondaryId,null);
+ const midCtx=v177Context(cookingBox,'2026-12-09T13:00:00+09:00',settings);
+ const options={...deps,base:deps.baseCore,policy:deps.healerPolicy,storage,
+  weeklyOptimization:true,manualNights:nights,independentStrategySearch:true};
+ const rooted=deps.mid.reference(midCtx,accepted,identity,options);
+ assertProposal(rooted);
+ assert.deepEqual(Array.from(rooted.slots[rooted.anchorIndex].team),
+  Array.from(proposal.slots[rooted.anchorIndex].team));
+
+ const partialStorage=newStorage(),initialCtx=v177Context(cookingBox,MID,settings);
+ const partialOptions={...options,storage:partialStorage};
+ const prep=deps.mid.reference(initialCtx,null,identity,{...partialOptions,initial:true});
+ assertProposal(prep);
+ assert.equal(prep.selectedSecondary,null);
+ const midAdopted=deps.mid.adopt(partialStorage,initialCtx,prep,identity,commit,deps.recipes,initialCtx.clock,deps.store);
+ assert.equal(midAdopted.status,'ADOPTED',midAdopted.reason);
+ assert.equal(midAdopted.plan.secondaryId,null);
+ const off={...v177Context(cookingBox,'2026-12-09T14:00:00+09:00',
+  {...settings,source:v177Event({skillTrigger:1,dish:4})}),
+  conditionRevision:'new-event-rate',inventoryRevision:'new-stock'};
+ const previous=deps.mid.read(partialStorage,off,identity,commit,deps.recipes,off.clock,deps.store);
+ assert.equal(previous.status,'STALE_ADOPTED',previous.reason);
+ const next=deps.mid.reference(off,previous,identity,partialOptions);
+ assertProposal(next);
+ assert.equal(typeof next.selectedSecondary,'string');
+ for(let i=0;i<=next.anchorIndex;i++){
+  assert.deepEqual(Array.from(next.slots[i].team),Array.from(prep.slots[i].team));
+  assert.equal(next.slots[i].recipeId,prep.slots[i].recipeId);
+  if(i<next.anchorIndex)assert.equal(JSON.stringify(next.slots[i].energyForecast),JSON.stringify(prep.slots[i].energyForecast));
+ }
+ for(const w of next.slots.slice(next.anchorIndex+1).filter(w=>w.slot==='sleep')){
+  assert.deepEqual(Array.from(w.team),nights[w.day].map(i=>'p'+i));
+ }
+ const resaved=deps.mid.adopt(partialStorage,off,next,identity,commit,deps.recipes,off.clock,deps.store);
+ assert.equal(resaved.status,'ADOPTED',resaved.reason);
+ assert.equal(resaved.plan.actualObservedCount,0);
+});

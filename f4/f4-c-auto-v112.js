@@ -42,16 +42,17 @@
  const HEALER_MIN_RECOVERY_PER_DAY=30;
  const HEALER_MIN_PRIMARY=20; // 16.5h reference
  const HEALER_MIN_SECONDARY=5; // 4.5h reference
+ const DAYTIME_RECOVERY_PER_HOUR=6;
  const HEALER_MIN_PAIR=30; // each member's expected recovery over 21h combined
  const HEALER_SKILLS=new Set(['Energy for Everyone S',
   'Energy for Everyone S (Berry Juice)']);
- function assessHealer(p,skillValues){
+ function assessHealer(p,skillValues,teammateBonuses=0){
   const invalid=(reason)=>Object.freeze({qualified:false,reason,
    expectedDaily:0,expectedPrimary:0,expectedSecondary:0,
    level:p?.selectedMainSkillLevel??null,healPerCast:0});
   if(p?.healerRole!=='TEAM_WIDE_HEALER'||!HEALER_SKILLS.has(p.skillCode))
    return invalid('NOT_VERIFIED_TEAM_HEALER');
-  const rate=p.ratesByTeammateBonus?.[0];
+  const rate=p.ratesByTeammateBonus?.[teammateBonuses];
   if(!rate||!Number.isFinite(rate.helpSeconds)||rate.helpSeconds<=0||
    !Number.isFinite(rate.skillProbabilityPerEligibleHelp)||
    rate.skillProbabilityPerEligibleHelp<0||rate.skillProbabilityPerEligibleHelp>1)
@@ -83,12 +84,52 @@
   // Morning overflow is not credited to later hours in this conservative model.
   const morning=p.expectedDaily*4.5/24+s.expectedSecondary;
   const later=p.expectedDaily*12/24;
-  const recoveryPriority=Math.round((Math.min(27,morning)+Math.min(72,later))*10)/10;
+  const recoveryPriority=Math.round((Math.min(4.5*DAYTIME_RECOVERY_PER_HOUR,morning)+Math.min(12*DAYTIME_RECOVERY_PER_HOUR,later))*10)/10;
   return Object.freeze({qualified:p.qualified&&s.qualified&&
    p.expectedPrimary>=HEALER_MIN_PRIMARY&&
    s.expectedSecondary>=HEALER_MIN_SECONDARY&&
    expected>=HEALER_MIN_PAIR,
    expected,recoveryPriority,primary:p,secondary:s});
+ }
+ // The v175 coverage proxy saturates at 6 recovery points per daytime
+ // hour. A single healer must cover that rate in every newly planned
+ // daytime lineup, using the actual number of Helping Bonus teammates.
+ function soloHealerCandidates(profiles,skillValues){
+  const fillers=profiles.filter(p=>!p.sleepOnly&&!p.healerRole);
+  const reachable=Math.min(4,fillers.filter(p=>p.helpingBonus).length);
+  const options=[];
+  for(const p of profiles){
+   if(p.eventAddsSkillChance!==true||p.sleepOnly)continue;
+   const recoveryByBonus=Array.from({length:5},(_,count)=>
+    assessHealer(p,skillValues,count));
+   const eligibleBonusCounts=recoveryByBonus.flatMap((q,count)=>
+    q.qualified&&count<=reachable&&q.expectedDaily/24>=DAYTIME_RECOVERY_PER_HOUR?[count]:[]);
+   if(!eligibleBonusCounts.length)continue;
+   options.push({ids:[p.id,null],key:p.id,eligibleBonusCounts,
+    hourlyRecovery:recoveryByBonus.map(q=>q.expectedDaily/24),
+    priority:recoveryByBonus[reachable].expectedDaily,
+    rough:quickScore(p,true,0)});
+  }
+  // Keep both strong recovery and strong production within a small budget.
+  return shortlistHealerPairs(options,4);
+ }
+ function plannedDaytimeRecovery(slots,profiles,hoursFor,skillValues,solo=null){
+  let expected=0;
+  for(const w of slots){
+   if(w.slot==='sleep')continue;
+   const hours=hoursFor(w);
+   if(hours<=0)continue;
+   const healers=w.team.filter(id=>profiles.get(id)?.healerRole==='TEAM_WIDE_HEALER');
+   if(solo&&(healers.length!==1||w.team.at(-1)!==solo.ids[0]))return null;
+   for(const id of healers){
+    const bonuses=w.team.filter(other=>other!==id&&profiles.get(other)?.helpingBonus).length;
+    if(solo&&!solo.eligibleBonusCounts.includes(bonuses))return null;
+    const hourly=solo?solo.hourlyRecovery[bonuses]:
+     assessHealer(profiles.get(id),skillValues,bonuses).expectedDaily/24;
+    expected+=hours*hourly;
+   }
+  }
+  return Math.round(expected*10)/10;
  }
  function quickScore(p,primary,allyGain){
   const rate=p.ratesByTeammateBonus[0];
@@ -192,15 +233,16 @@
   return [...chosen.values()];
  }
  function extract(input,ctx,deps){
+  const solo=soloHealerCandidates(input.profiles,deps.skillValues);
   const pairSet=new Set(input.profiles.filter(p=>
    p.healerRole==='TEAM_WIDE_HEALER').map(p=>p.id));
-  if(pairSet.size<2)return {error:'TWO_VERIFIED_HEALERS_MISSING'};
+  if(pairSet.size<2&&!solo.length)return {error:'TWO_VERIFIED_HEALERS_MISSING'};
   const daytimePartners=input.profiles.filter(p=>!p.sleepOnly&&!p.healerRole);
   if(daytimePartners.length<4)
    return {error:'FOUR_NON_HEALERS_MISSING'};
   const healers=input.profiles.filter(p=>pairSet.has(p.id)&&
    assessHealer(p,deps.skillValues).qualified);
-  if(healers.length<2)return {error:'TWO_QUALIFIED_HEALERS_REQUIRED'};
+  if(healers.length<2&&!solo.length)return {error:'TWO_QUALIFIED_HEALERS_REQUIRED'};
   const map=new Map(healers.map(p=>[p.id,p]));
   // Approximate healer shortlist only: marginal hourly gain of four productive
   // daytime partners. The full paths below use the actual five rates.
@@ -222,7 +264,9 @@
     rough:quickScore(a,true,mainGain)+quickScore(b,false,morningGain)});
   }
   const shortlist=shortlistHealerPairs(choices,healers.length<=5?20:18).map(p=>p.ids);
-  return shortlist.length?{shortlist}:{error:'HEALER_PAIR_RECOVERY_INSUFFICIENT'};
+  return shortlist.length||solo.length?{shortlist,solo,
+   fallbackReason:healers.length<2?'TWO_QUALIFIED_HEALERS_REQUIRED':'HEALER_PAIR_RECOVERY_INSUFFICIENT'}:
+   {error:'HEALER_PAIR_RECOVERY_INSUFFICIENT'};
  }
  function propose(ctx,options={},deps={}){
   try{
@@ -323,10 +367,12 @@
    if(found.error)return fail(found.error);
    const profileMap=new Map(input.profiles.map(p=>[p.id,p]));
    const v125=typeof deps.diversity?.selectTeams==='function';
-   const considered=[],errors=[];
-   function evaluate(pair,nightTeams,independentStrategySearch=false){
+   const errors=[];
+   const windowHours=w=>(Date.parse(w.endsAt)-Date.parse(w.startsAt))/3600000;
+   function evaluate(pair,nightTeams,independentStrategySearch=false,solo=null){
     const result=deps.itemRank.rank({...input,nightTeams,
      primaryHealerId:pair[0],secondaryHealerId:pair[1],
+     ...(solo?{soloBonusCounts:solo.eligibleBonusCounts}:{}),
      healthScenario:'HEALER_MAINTAINS_80_PLUS_REFERENCE',
      sleepScore:100,
      collectionScenario:'ASSUMED_AT_0730_1200_1800',
@@ -343,38 +389,63 @@
      cookingSkills:deps.cookingSkills});
     if(result?.status!=='PROVISIONAL'||result.slots?.length!==29||
      result.weeklyEnergyCertified!==false){errors.push(result?.reason||'BAD_RESULT');return null;}
+    if(solo){
+     const recoveryProxyPoints=plannedDaytimeRecovery(result.slots,profileMap,windowHours,deps.skillValues,solo);
+     return recoveryProxyPoints===null||!Number.isFinite(result.energyExpected)?null:
+      {pair,result,solo,score:result.energyExpected,recoveryPriority:99,recoveryProxyPoints,coverage:1};
+    }
     const ranked=rankingScore(result,pair,profileMap,deps.skillValues);
     if(!ranked.healerQualified||!Number.isFinite(ranked.score))return null;
     return {pair,result,...ranked};
    }
-   for(const pair of found.shortlist){
-    const ranked=evaluate(pair,input.nightTeams);
-    if(ranked)considered.push(ranked);
-   }
-   if(!considered.length)return fail(errors[0]||'NO_FEASIBLE_HEALER_PAIR');
-   const compare=(a,b)=>b.recoveryPriority-a.recoveryPriority||
+   const compareEnergy=(a,b)=>
     (input.preferredRecipes?(b.result.preferredAchieved||0)-(a.result.preferredAchieved||0):0)||
-     b.score-a.score||
-    b.result.energyExpected-a.result.energyExpected||
+    b.score-a.score||b.result.energyExpected-a.result.energyExpected||
+    Number(Boolean(a.solo))-Number(Boolean(b.solo))||
     a.pair.join('|').localeCompare(b.pair.join('|'));
-   considered.sort(compare);
-   let win=considered[0];
-   if(m1&&alternative?.some((team,day)=>team!==nights[day])){
-    const other=evaluate(win.pair,alternative.map(team=>team.map(i=>'p'+i)));
-    if(other&&compare(other,win)<0){win=other;nights=alternative;}
+   const comparePair=(a,b)=>b.recoveryPriority-a.recoveryPriority||compareEnergy(a,b);
+   function choose(group,compare){
+    let winner=group.sort(compare)[0],selectedNights=nights;
+    if(!winner)return null;
+    if(m1&&alternative?.some((team,day)=>team!==nights[day])){
+     const other=evaluate(winner.pair,alternative.map(team=>team.map(i=>'p'+i)),false,winner.solo);
+     if(other&&compare(other,winner)<0){winner=other;selectedNights=alternative;}
+    }
+    let strategyComparison;
+    if(m1&&input.weeklyOptimization&&v125&&deps.independentStrategySearch===true){
+     const baseline=winner.result;
+     const enhanced=evaluate(winner.pair,selectedNights.map(team=>team.map(i=>'p'+i)),true,winner.solo);
+     const accepted=enhanced&&enhanced.result.energyExpected>=baseline.energyExpected&&compare(enhanced,winner)<0;
+     if(accepted)winner=enhanced;
+     strategyComparison={baselineEnergy:baseline.energyExpected,
+      baselineCandidates:baseline.evaluatedCandidates,
+      addedCandidates:enhanced?.result.evaluatedCandidates??0,
+      ...(enhanced?.result.strategyFinalists?{finalists:enhanced.result.strategyFinalists}:{}),
+      selected:accepted?enhanced.result.searchStrategy:'baseline'};
+    }
+    return {...winner,selectedNights,strategyComparison};
    }
-   let strategyComparison;
-   if(m1&&input.weeklyOptimization&&v125&&deps.independentStrategySearch===true){
-    const baseline=win.result;
-    const enhanced=evaluate(win.pair,nights.map(team=>team.map(i=>'p'+i)),true);
-    const accepted=enhanced&&enhanced.result.energyExpected>=baseline.energyExpected&&compare(enhanced,win)<0;
-    if(accepted)win=enhanced;
-    strategyComparison={baselineEnergy:baseline.energyExpected,
-     baselineCandidates:baseline.evaluatedCandidates,
-     addedCandidates:enhanced?.result.evaluatedCandidates??0,
-     ...(enhanced?.result.strategyFinalists?{finalists:enhanced.result.strategyFinalists}:{}),
-     selected:accepted?enhanced.result.searchStrategy:'baseline'};
+   const pairGroup=found.shortlist.map(pair=>evaluate(pair,input.nightTeams)).filter(Boolean);
+   const soloGroup=found.solo.map(option=>evaluate(option.ids,input.nightTeams,false,option)).filter(Boolean);
+   const one=choose(soloGroup,compareEnergy);
+   let two=choose(pairGroup,comparePair);
+   // Preserve the v177 recovery-led result, and give the best production-led
+   // pair the same refinement in events where a solo alternative is feasible.
+   if(one&&two&&pairGroup.length>1){
+    const leader=[...pairGroup].sort(compareEnergy)[0];
+    if(leader.pair!==two.pair&&compareEnergy(leader,two)<0&&leader.score>=two.score){
+     const other=choose([leader],compareEnergy);
+     if(compareEnergy(other,two)<0&&other.score>=two.score)two=other;
+    }
    }
+   if(!two&&!one)return fail(errors[0]||(found.shortlist.length?'NO_FEASIBLE_HEALER_PAIR':found.fallbackReason));
+   const win=two&&one?(compareEnergy(one,two)<0&&one.score>=two.score?one:two):one||two;
+   const {strategyComparison}=win;
+   nights=win.selectedNights;
+   const healerComparison=found.solo.length?{
+    one:one?{energy:one.score,recovery:one.recoveryProxyPoints}:null,
+    two:two?{energy:two.score,recovery:plannedDaytimeRecovery(
+     two.result.slots,profileMap,windowHours,deps.skillValues)}:null}:null;
    const slots=win.result.slots;
    for(let i=0;i<29;i++){
     const w=slots[i],ref=ctx.clock.windows[i];
@@ -390,7 +461,7 @@
    }
    for(let day=0;day<7;day++){
     const [morning,noon,evening,night]=slots.slice(day*4+1,day*4+5);
-    if(morning.team[4]!==win.pair[0]||morning.team[3]!==win.pair[1]||
+    if(morning.team[4]!==win.pair[0]||win.pair[1]!==null&&morning.team[3]!==win.pair[1]||
      noon.team[4]!==win.pair[0]||evening.team[4]!==win.pair[0]||
      noon.team.includes(win.pair[1])||evening.team.includes(win.pair[1])||
      night.team.join('|')!==nights[day].map(i=>'p'+i).join('|'))
@@ -404,8 +475,9 @@
       ...(ctx.prepPreferenceRevision?[ctx.prepPreferenceRevision]:[]),
   ...(ctx.preparationSkillBasis?[ctx.preparationSkillBasis]:ctx.openingPotExtra?[ctx.openingPotExtra]:[])]),
     selectedPrimary:win.pair[0],selectedSecondary:win.pair[1],
-    candidatePairsChecked:considered.length,
+    candidatePairsChecked:pairGroup.length+soloGroup.length,
     ...(strategyComparison?{strategyComparison}:{}),
+    ...(healerComparison?{healerComparison}:{}),
     candidateStrategy:v125?'V125_DIVERSE_STRATEGY_SCREEN':'LEGACY_WEIGHTED',
     favoriteTypes:favorite,previousWeekCarryUnknown:unknown,
     autoSleep:ctx.autoSleep===true,
@@ -430,5 +502,5 @@
   }catch(_){return fail('INVALID_INTEGRATED_PROPOSAL_INPUT');}
  }
  return Object.freeze({favorites,propose,rankingScore,selectNight,
-  assessHealer,healerPairQuality,shortlistHealerPairs});
+  assessHealer,healerPairQuality,shortlistHealerPairs,soloHealerCandidates,plannedDaytimeRecovery});
 });

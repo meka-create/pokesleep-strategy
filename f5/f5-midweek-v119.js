@@ -224,7 +224,8 @@
     deps.auto.assessHealer(p,deps.skillValues).qualified).map(p=>p.id);
    if(liveProfiles.filter(p=>!p.sleepOnly&&!p.healerRole).length<4)
     return fail('F5_HEALER_ROSTER_INSUFFICIENT');
-   if(healerIds.length<2)return fail('F5_TWO_QUALIFIED_HEALERS_REQUIRED');
+   const solo=deps.auto.soloHealerCandidates?.(liveProfiles,deps.skillValues)??[];
+   if(healerIds.length<2&&!solo.length)return fail('F5_TWO_QUALIFIED_HEALERS_REQUIRED');
    function rate(id,team){
     const p=people.get(id);
     if(!p)throw Error('UNKNOWN_POKEMON');
@@ -332,24 +333,26 @@
     pairs.push({ids,key:ids.join('|'),rough:recover.score,
      priority:recover.recoveryPriority??0});
    }
-   if(!pairs.length)return fail('F5_HEALER_PAIR_RECOVERY_INSUFFICIENT');
+   if(!pairs.length&&!solo.length)return fail('F5_HEALER_PAIR_RECOVERY_INSUFFICIENT');
    // F4 and F5 share the bounded recovery/production candidate screen.
    const cap=healerIds.length<=5?20:18;
    // Legacy injected test doubles may only implement rankingScore.
    const short=deps.auto.shortlistHealerPairs?
     deps.auto.shortlistHealerPairs(pairs,cap):
     [...pairs].sort((a,b)=>b.priority-a.priority||b.rough-a.rough||a.key.localeCompare(b.key)).slice(0,cap);
-   const possibilities=[];
+   const possibilities=[],soloPossibilities=[];
    const independent=optimize&&deps.independentStrategySearch===true&&
     typeof deps.diversity?.strategyFrontier==='function';
    const futureCredit=independent?deps.m1Lite.strategyMealCredit(
     recipes,effectivePot,ctx.fields.camp,clock.windows,pref):null;
     const initialTaste=m1?deps.cookingSkills.initial({potExtra:0,tastyExtra:ctx.openingTastyExtra??0}):null;
    if(m1&&initialTaste.status!=='STATE_READY')return fail('F5_M1_INITIAL_TASTY_INVALID');
-   function searchPair(ids,enhanced=false){
+   const newlyPlannedHours=w=>initial||w.windowPhase==='FUTURE_FORECAST'?w.remainingHours:0;
+   function searchPair(ids,enhanced=false,soloOption=null){
     const [primary,secondary]=ids;
     const policy=deps.policy.validate({profiles:liveProfiles,
-     primaryHealerId:primary,secondaryHealerId:secondary,sleepScore:100});
+     primaryHealerId:primary,secondaryHealerId:secondary,
+     soloBonusCounts:soloOption?.eligibleBonusCounts,sleepScore:100});
     if(policy.status!=='POLICY_READY')return null;
     const choices={};
     let afternoon;
@@ -372,7 +375,10 @@
       const sorted=[...policy.fillerIds].sort((a,b)=>
        teamValue([b],weight)-teamValue([a],weight)||a.localeCompare(b));
       const teams=deps.policy.candidateTeams(policy,slot,sorted,24);
-      if(teams.status!=='CANDIDATES_READY'){bad=true;break;}
+      if(teams.status!=='CANDIDATES_READY'){
+       if(soloOption)continue;
+       bad=true;break;
+      }
       for(const t of teams.teams)candidates.set(t.join('|'),t);
      }
      if(bad)break;
@@ -491,10 +497,13 @@
     const winner=[...beam].sort((a,b)=>preferenceOrder(a,b)||b.energy-a.energy||
      a.signature.localeCompare(b.signature))[0];
     // Same bounded recovery coverage proxy as F4-C, NOT actual skill procs.
-    const ranked=deps.auto.rankingScore({energyExpected:winner.energy},
-     ids,profileMap,deps.skillValues);
+    const soloRecovery=soloOption?deps.auto.plannedDaytimeRecovery(winner.slots,profileMap,
+     newlyPlannedHours,deps.skillValues,soloOption):null;
+    if(soloOption&&soloRecovery===null)return null;
+    const ranked=soloOption?{score:winner.energy,recoveryProxyPoints:soloRecovery,recoveryPriority:99}:
+     deps.auto.rankingScore({energyExpected:winner.energy},ids,profileMap,deps.skillValues);
     if(!finite(ranked?.score))return null;
-    return {primary,secondary,winner,score:ranked.score,finalists:beam.length,
+    return {primary,secondary,winner,soloOption,score:ranked.score,finalists:beam.length,
      ...(enhanced?{strategyFinalists:Object.fromEntries(deps.diversity.strategies.map(
       (name,i)=>[name,paths[i].length]))}:{}),
      preferredAchieved:preferredTotal(winner),
@@ -505,21 +514,46 @@
     const possibility=searchPair(pair.ids);
     if(possibility)possibilities.push(possibility);
    }
-   if(!possibilities.length)return fail('F5_NO_FEASIBLE_REMAINING_PLAN');
-   possibilities.sort((a,b)=>b.recoveryPriority-a.recoveryPriority||
-    (preferredIds.size?b.preferredAchieved-a.preferredAchieved:0)||b.score-a.score||
-    (a.primary+'|'+a.secondary).localeCompare(b.primary+'|'+b.secondary));
-   let best=possibilities[0],strategyComparison;
-   if(independent){
-    const baseline=best;
-    const candidate=searchPair([best.primary,best.secondary],true);
-    if(candidate&&preferenceOrder(candidate.winner,baseline.winner)<=0&&
-     candidate.winner.energy>baseline.winner.energy)best=candidate;
-    strategyComparison={baselineEnergy:Math.round(baseline.winner.energy*1000)/1000,
-     baselineCandidates:baseline.finalists,addedCandidates:candidate?.finalists??0,
-     ...(candidate?.strategyFinalists?{finalists:candidate.strategyFinalists}:{}),
-     selected:best.winner.strategy??'baseline'};
+   for(const option of solo){
+    const possibility=searchPair(option.ids,false,option);
+    if(possibility)soloPossibilities.push(possibility);
    }
+   const compareEnergy=(a,b)=>(preferredIds.size?b.preferredAchieved-a.preferredAchieved:0)||
+    b.score-a.score||Number(Boolean(a.soloOption))-Number(Boolean(b.soloOption))||
+    (a.primary+'|'+a.secondary).localeCompare(b.primary+'|'+b.secondary);
+   function choose(group,compare){
+    let winner=group.sort(compare)[0],strategyComparison;
+    if(!winner)return null;
+    if(independent){
+     const baseline=winner;
+     const candidate=searchPair([winner.primary,winner.secondary],true,winner.soloOption);
+     if(candidate&&preferenceOrder(candidate.winner,baseline.winner)<=0&&
+      candidate.winner.energy>baseline.winner.energy)winner=candidate;
+     strategyComparison={baselineEnergy:Math.round(baseline.winner.energy*1000)/1000,
+      baselineCandidates:baseline.finalists,addedCandidates:candidate?.finalists??0,
+      ...(candidate?.strategyFinalists?{finalists:candidate.strategyFinalists}:{}),
+      selected:winner.winner.strategy??'baseline'};
+    }
+    return {...winner,strategyComparison};
+   }
+   const one=choose(soloPossibilities,compareEnergy);
+   let two=choose(possibilities,(a,b)=>b.recoveryPriority-a.recoveryPriority||compareEnergy(a,b));
+   if(one&&two&&possibilities.length>1){
+    const leader=[...possibilities].sort(compareEnergy)[0];
+    if((leader.primary!==two.primary||leader.secondary!==two.secondary)&&
+     compareEnergy(leader,two)<0&&leader.score>=two.score){
+     const other=choose([leader],compareEnergy);
+     if(compareEnergy(other,two)<0&&other.score>=two.score)two=other;
+    }
+   }
+   if(!two&&!one)return fail(healerIds.length<2?'F5_TWO_QUALIFIED_HEALERS_REQUIRED':
+    pairs.length?'F5_NO_FEASIBLE_REMAINING_PLAN':'F5_HEALER_PAIR_RECOVERY_INSUFFICIENT');
+   const best=two&&one?(compareEnergy(one,two)<0&&one.score>=two.score?one:two):one||two;
+   const {strategyComparison}=best;
+   const modeSummary=x=>x?{energy:Math.round(x.score*1000)/1000,
+    recovery:deps.auto.plannedDaytimeRecovery(x.winner.slots,profileMap,newlyPlannedHours,
+     deps.skillValues,x.soloOption)}:null;
+   const healerComparison=solo.length?{one:modeSummary(one),two:modeSummary(two)}:null;
    const prefix=old.slice(0,anchorIndex).map(w=>({...w,
     windowPhase:'PAST_FORECAST_ONLY',remainingHours:0}));
    const slots=[...prefix,...best.winner.slots];
@@ -536,7 +570,8 @@
      Number.isInteger(unplanned)?{firstAnchorIndex:unplanned}:{}),
     selectedPrimary:best.primary,selectedSecondary:best.secondary,
     expectedRemainingEnergy:Math.round(best.winner.energy*1000)/1000,
-    candidatePairsChecked:possibilities.length,
+    candidatePairsChecked:possibilities.length+soloPossibilities.length,
+    ...(healerComparison?{healerComparison}:{}),
     ...(strategyComparison?{strategyComparison}:{}),
     candidateStrategy:typeof deps.diversity?.selectTeams==='function'?
      'V125_DIVERSE_STRATEGY_SCREEN':'LEGACY_WEIGHTED',
@@ -557,7 +592,8 @@
    !Number.isInteger(p.anchorIndex)||p.anchorIndex<0||p.anchorIndex>=29||
    !Number.isFinite(Date.parse(p.anchorAt))||
    p.pastEvidence!=='UNOBSERVED_ADOPTED_FORECAST_ONLY'||
-   p.actualObservedCount!==0||
+   p.actualObservedCount!==0||p.primaryId===p.secondaryId||
+   p.secondaryId===null&&p.sourceMode!=='VERIFIED_EVENT_LIGHTWEIGHT_REFERENCE'||
    !Array.isArray(recipes)||clock?.status!=='TIMELINE_READY')return 'F5_RECORD_SHAPE_INVALID';
   if((p.rootPlanRevision===null)!==Number.isInteger(p.firstAnchorIndex))
    return 'F5_INITIAL_OWNER_INVALID';
@@ -587,7 +623,7 @@
    if(i>p.anchorIndex&&w.remainingHours!==ref.hours)
     return 'F5_FUTURE_HOURS_INVALID';
    if(i>=firstActive&&ref.slot==='morning'&&
-    (w.teamIds[3]!==p.secondaryId||w.teamIds[4]!==p.primaryId))
+    (w.teamIds[4]!==p.primaryId||p.secondaryId!==null&&w.teamIds[3]!==p.secondaryId))
     return 'F5_FUTURE_HEALER_INVALID';
    if(i>=firstActive&&['noon','evening'].includes(ref.slot)&&
     (w.teamIds[4]!==p.primaryId||w.teamIds.includes(p.secondaryId)))
@@ -613,7 +649,7 @@
     p.sourceCommit!==sourceCommit)return fail('F5_SAVED_OWNER_SOURCE_OR_ROOT_CHANGED');
    const wrong=shape(p,clock,recipes);
    if(wrong)return fail(wrong);
-   const all=[p.primaryId,p.secondaryId,...p.slots.flatMap(w=>w.teamIds)];
+   const all=[p.primaryId,...(p.secondaryId===null?[]:[p.secondaryId]),...p.slots.flatMap(w=>w.teamIds)];
    if(!idsOK(all,identity)||all.some(id=>
      identity.digests.filter(x=>x===identity.digests[identity.byId.get(id)]).length!==1))
     return fail('F5_SAVED_BOX_CHANGED_OR_AMBIGUOUS');
@@ -674,7 +710,7 @@
     planningBasis:proposal.planningBasis,sourceCommit,
     anchorAt:proposal.anchorAt,anchorIndex:proposal.anchorIndex,
     primaryId:translate([proposal.selectedPrimary])[0],
-    secondaryId:translate([proposal.selectedSecondary])[0],
+    secondaryId:proposal.selectedSecondary===null?null:translate([proposal.selectedSecondary])[0],
     expectedRemainingEnergy:proposal.expectedRemainingEnergy,
     candidatePairsChecked:proposal.candidatePairsChecked,
     pastEvidence:'UNOBSERVED_ADOPTED_FORECAST_ONLY',
@@ -713,7 +749,7 @@
      return fail('F5_ACTIVE_ENERGY_FORECAST_CHANGED');
    }
    const dup=record.slots.flatMap(w=>w.teamIds)
-    .concat(record.primaryId,record.secondaryId);
+    .concat(record.primaryId,record.secondaryId===null?[]:[record.secondaryId]);
    if(!idsOK(dup,identity))return fail('F5_IDENTITY_INVALID');
    if(storage.getItem(key(ctx))!==currentPartial||
     storage.getItem(oldKey(store,ctx))!==currentRoot)

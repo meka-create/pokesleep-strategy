@@ -186,7 +186,9 @@
    typeof p.sourceCommit!=='string'||!/^[0-9a-f]{40}$/.test(p.sourceCommit)||
    typeof p.conditionRevision!=='string'||typeof p.inventoryRevision!=='string'||
    typeof p.planningBasis!=='string'||p.planningBasis.length>50000||
-   !idOK(p.primaryId)||!idOK(p.secondaryId)||p.primaryId===p.secondaryId||
+   !idOK(p.primaryId)||
+   (p.secondaryId===null?p.sourceMode!=='VERIFIED_EVENT_LIGHTWEIGHT_REFERENCE':!idOK(p.secondaryId))||
+   p.primaryId===p.secondaryId||
    !Array.isArray(p.slots)||p.slots.length!==29)return false;
   for(let i=0;i<29;i++){
    const w=p.slots[i];
@@ -230,7 +232,7 @@
   const others=p.slots.filter(w=>w.slot==='noon'||w.slot==='evening');
   const nights=p.slots.filter(w=>w.slot==='sleep'&&w.day>=0);
   if(mornings.length!==7||others.length!==14||nights.length!==7||
-     mornings.some(w=>w.teamIds[3]!==p.secondaryId||w.teamIds[4]!==p.primaryId)||
+     mornings.some(w=>w.teamIds[4]!==p.primaryId||p.secondaryId!==null&&w.teamIds[3]!==p.secondaryId)||
      others.some(w=>w.teamIds.includes(p.secondaryId)||w.teamIds[4]!==p.primaryId))
    return 'SAVED_HEALER_POSITIONS_CHANGED';
   return null;
@@ -254,8 +256,8 @@
   const slots=proposal.slots.map(s=>({...s,teamIds:translate(s.team)}));
   if(slots.some(s=>s.teamIds===null))return fail('INVALID_TEMPORARY_BOX_REF');
   const primaryId=translate([proposal.selectedPrimary])?.[0];
-  const secondaryId=translate([proposal.selectedSecondary])?.[0];
-  const allIds=[primaryId,secondaryId,...slots.flatMap(s=>s.teamIds)];
+  const secondaryId=proposal.selectedSecondary===null?null:translate([proposal.selectedSecondary])?.[0];
+  const allIds=[primaryId,...(secondaryId===null?[]:[secondaryId]),...slots.flatMap(s=>s.teamIds)];
   if(!uniqueUsed(allIds,identity))return fail('DUPLICATE_INDIVIDUAL_IDENTITY_AMBIGUOUS');
   const out={kind:'REAL_BOX_PLAN_V112',weekStart:ctx.weekStart,eventId:ctx.eventId,
    conditionRevision:ctx.conditionRevision,inventoryRevision:ctx.inventoryRevision,
@@ -295,7 +297,7 @@
      'ACTUAL_PREP_SKILLS_CHANGED':null;
    const invalid=planSourcesReason(p,clock,recipes);
    if(invalid)return fail(invalid);
-   const all=[p.primaryId,p.secondaryId,...p.slots.flatMap(s=>s.teamIds)];
+   const all=[p.primaryId,...(p.secondaryId===null?[]:[p.secondaryId]),...p.slots.flatMap(s=>s.teamIds)];
    if(!uniqueUsed(all,identity))return fail('SAVED_BOX_CHANGED_OR_AMBIGUOUS');
    const index=identity.byId;
    const slots=p.slots.map(w=>({...w,

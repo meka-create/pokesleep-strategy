@@ -436,7 +436,7 @@
     evaluatedCandidates:evaluated.length,chosenCandidateIndex:winner.candidateIndex,
     collectionScenario:input.collectionScenario,
     sleepScoreAssumed:100,
-    daytimeHealerPolicy:'DOUBLE_MORNING_SINGLE_LATER',
+    daytimeHealerPolicy:input.secondaryHealerId===null?'SINGLE_DAYTIME':'DOUBLE_MORNING_SINGLE_LATER',
     sourceWeekCertified:false,
     directSkillExpectationPriced:true,
     unsupportedSkillEffectsPriced:false,
