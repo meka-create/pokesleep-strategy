@@ -584,12 +584,89 @@ test('Maintenance 02: F5 replan uses only fresh confirmed pot extras and keeps a
  assert.equal(mid.energySummary(boosted.slots).remaining.meal,6900);
  assert.notEqual(boosted.planningBasis,confirmed.planningBasis);
  for(const changed of [{...c,inventoryRevision:'fresh'},{...c,conditionRevision:'changed'}]){
-  assert.equal(store.readSkills(f.storage,changed).potExtra,0);
+  assert.equal(store.readSkills(f.storage,changed).potExtra,null);
   assert.equal(mid.energySummary(run(21,changed).slots).remaining.meal,0);
  }
- assert.equal(store.readSkills(f.storage,{...c,eventId:'other'}).potExtra,0);
+ assert.equal(store.readSkills(f.storage,{...c,eventId:'other'}).potExtra,null);
  assert.equal(model.potProbability(new Map([[0,1]]),64,57,false,false),0);
  assert.equal(model.potProbability(new Map([[7,1]]),64,57,false,false),1);
  assert.equal(model.potProbability(new Map([[7,1]]),65,57,false,false),0);
  assert.equal(model.potLimit(57,true,false,7),121);
+});
+
+test('Maintenance 11: adopted casts seed each automatic field and manual values replace it once',()=>{
+ const f=make(),instant='2026-11-22T17:00:00+09:00';
+ const value=load('f1/f1-c-skill-values-v1.js');
+ const c={...f.ctx,clock:clock.build(W,instant),inventorySavedAt:instant,
+  player:{...f.ctx.player,pot:7,bonuses:{'シアンの砂浜':0}},
+  inventoryValues:{...f.ctx.inventoryValues,[dict.apple]:21}};
+ const history={...f.previous.plan,conditionRevision:c.conditionRevision,
+  planningBasis:JSON.stringify([c.fields,c.player,c.savedBerrySetup,c.autoSleep,null]),
+  prepForecastFrom:'2026-11-22T16:00:00+09:00'};
+ const profilesWithSupport=profiles.map((p,i)=>({...p,
+  skillCode:i===4?'Cooking Power-Up S':i===5?'Tasty Chance S':null,
+  skillSpecialty:i===4||i===5?'Skills':null,selectedMainSkillLevel:i===4||i===5?1:null,
+  ratesByTeammateBonus:p.ratesByTeammateBonus.map(r=>({...r,ingredientCountsPerHelp:{},
+   skillProbabilityPerEligibleHelp:i===4||i===5?.09:0}))}));
+ const catalog=recipes.map(r=>({...r,strength70:3000,requirements:{apple:21}}));
+ const d={...deps,storage:f.storage,weeklyOptimization:true,skillValues:value,recipes:catalog,
+  m1Lite:load('f4/f4-m1-lite-energy-v128.js'),
+  cookingSkills:load('f4/f4-c-cooking-skills-v102.js'),
+  roster:{adapt:()=>({status:'READY',sourceCommit:COMMIT,profiles:profilesWithSupport})}};
+ const before={...f.previous,plan:history};
+ const near=(got,want)=>assert(Math.abs(got-want)<1e-9,String(got)+' vs '+want);
+ function run(fields={},previous=before,options=d){
+  const ctx={...c,...fields},p=mid.reference(ctx,previous,identity,options);
+  assert.equal(p.status,'PROVISIONAL',p.reason);
+  return p;
+ }
+ const auto=run(),potZero=run({openingPotExtra:0}),tastyZero=run({openingTastyExtra:0});
+ const both=run({openingPotExtra:7,openingTastyExtra:35});
+ const potOnly=run({openingPotExtra:7}),tastyOnly=run({openingTastyExtra:35});
+ // The active team forecasts two stock opportunities at p=.1 each per hour.
+ // In the elapsed hour, E[pot]=2*.1*7 and E[tasty]=2*.1*4.
+ near(auto.openingSkills.pot.expected,1.4);
+ near(auto.openingSkills.tasty.expected,.8);
+ assert.equal(auto.openingSkills.pot.mode,'AUTO_PROJECTED');
+ assert.equal(auto.openingSkills.tasty.mode,'AUTO_PROJECTED');
+ assert.equal(potZero.openingSkills.pot.expected,0);
+ assert.equal(tastyZero.openingSkills.tasty.expected,0);
+ near(potZero.openingSkills.tasty.expected,.8);
+ near(tastyZero.openingSkills.pot.expected,1.4);
+ assert.equal(both.openingSkills.pot.expected,7);
+ assert.equal(both.openingSkills.tasty.expected,35);
+ near(potOnly.openingSkills.tasty.expected,.8);
+ near(tastyOnly.openingSkills.pot.expected,1.4);
+ assert.equal(auto.planningBasis,run({openingPotExtra:null,openingTastyExtra:null}).planningBasis);
+ assert.notEqual(auto.planningBasis,potZero.planningBasis);
+ const meals=p=>mid.energySummary(p.slots).remaining.meal;
+ assert(meals(both)>meals(potOnly));
+ assert(meals(tastyOnly)>meals(tastyZero));
+ // At dinner: two elapsed and two future opportunities, each at p=.1.
+ near(auto.slots[auto.anchorIndex+1].potChance,1-.9**4);
+ near(potZero.slots[potZero.anchorIndex+1].potChance,1-.9**2);
+ near(meals(auto),(1-.9**4)*(3000+6000*.316));
+ near(meals(potZero),(1-.9**2)*(3000+6000*.316));
+ near(meals(both),3000+6000*.658);
+ const adopted=mid.adopt(f.storage,c,auto,identity,COMMIT,catalog,c.clock,store);
+ assert.equal(adopted.status,'ADOPTED',adopted.reason);
+ const replay=run({},adopted);
+ near(replay.openingSkills.pot.expected,1.4);
+ near(replay.openingSkills.tasty.expected,.8);
+ const changed=run({conditionRevision:'changed'},adopted);
+ assert.equal(changed.openingSkills.pot.mode,'AUTO_BASELINE');
+ assert.equal(changed.openingSkills.tasty.expected,0);
+ assert.deepEqual([...replay.slots[replay.anchorIndex].team],[...auto.slots[auto.anchorIndex].team]);
+
+ // Fixture has the active team cook a base-pot Sunday dish right at 18:00.
+ // Two hours give p=.2 per opportunity. All pot stock is consumed.
+ // Retained tasty expectation is E[B*(.7-B/100)].
+ f.storage.removeItem(mid.key(c));
+ const next='2026-11-22T18:00:00+09:00';
+ const day=auto.anchorIndex+1;
+ const cooked={...before,slots:before.slots.map((w,i)=>i===day?{...w,recipeId:'recipe_0'}:w)};
+ const after=run({clock:clock.build(W,next),inventorySavedAt:next},cooked,
+  {...d,recipes:catalog.map((r,i)=>i===0?{...r,requirements:{apple:7}}:r)});
+ assert.equal(after.openingSkills.pot.expected,0);
+ near(after.openingSkills.tasty.expected,1.6*.7-16*.48/100);
 });

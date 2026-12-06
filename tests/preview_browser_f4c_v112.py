@@ -402,8 +402,8 @@ try:
             ex_page.locator('#week-plan-body').wait_for(state='visible')
             assert not ex_page.locator('#e3-next').is_visible()
             ex_page.locator('#m5-prep-skills-open').click()
-            assert ex_page.locator('#m5-current-pot-extra').input_value()=='0'
-            assert ex_page.locator('#m5-current-tasty-extra').input_value()=='0'
+            assert ex_page.locator('#m5-current-pot-extra').input_value()==''
+            assert ex_page.locator('#m5-current-tasty-extra').input_value()==''
             assert ex_page.evaluate('k=>JSON.parse(localStorage.getItem(k))',adopted_key)==before_ex
             if not source:
                 nights=[w['teamIds'] for w in before_ex['slots'] if w['slot']=='sleep' and w['day']>=0]
@@ -444,7 +444,7 @@ try:
                 assert 23<=num['height']<=25 and num['width']==50
                 assert popup_rect['width']<220 and popup_rect['height']<95
                 assert ex_pop.locator('button').count()==0
-                assert ex_input.input_value()==ex_tasty.input_value()=='0'
+                assert ex_input.input_value()==ex_tasty.input_value()==''
                 assert abs(num['x']-ex_tasty.bounding_box()['x'])<1
                 ex_open.click()
                 assert not ex_pop.is_visible()
@@ -460,11 +460,22 @@ try:
             assert not ex_pop.is_visible()
             ex_open.click()
             assert ex_input.input_value()=='7'
-            for invalid in ('201','-1','1.5','','1e2'):
+            for invalid in ('201','-1','1.5','1e2'):
                 ex_input.fill(invalid)
                 ex_input.press('Escape')
                 ex_open.click()
                 assert ex_input.input_value()=='7'
+            assert ex_tasty.input_value()=='' and ex_tasty.get_attribute('placeholder')=='自動'
+            ex_input.fill('0')
+            ex_input.press('Enter')
+            ex_page.reload(wait_until='domcontentloaded')
+            ex_next.wait_for()
+            ex_open.click()
+            assert ex_input.input_value()=='0' and ex_tasty.input_value()==''
+            ex_input.fill('')
+            ex_input.press('Enter')
+            ex_open.click()
+            assert ex_input.input_value()==ex_tasty.input_value()==''
             ex_tasty.fill('35')
             ex_tasty.press('Enter')
             ex_open.click()
@@ -479,6 +490,24 @@ try:
             after_ex=ex_page.evaluate('k=>JSON.parse(localStorage.getItem(k))',partial_key)
             assert after_ex['slots'][1]['energyForecast']==before_ex['slots'][1]['energyForecast']
             ex_next.wait_for(state='hidden')
+            assert json.loads(after_ex['planningBasis'])[-1]==['ACTUAL_PREP_SKILLS',7,35]
+            if not source:
+                # A skill edit alone makes the same inventory eligible for reproposal.
+                ex_open.click()
+                ex_tasty.fill('0')
+                ex_tasty.press('Enter')
+                ex_next.wait_for()
+                ex_next.click()
+                ex_page.locator('#review-dialog').wait_for(state='visible',timeout=30000)
+                ex_page.locator('#review-adopt').click()
+                ex_page.wait_for_function("arg=>JSON.parse(localStorage.getItem(arg[0])).revision!==arg[1]",
+                                          arg=[partial_key,after_ex['revision']])
+                zero_ex=ex_page.evaluate('k=>JSON.parse(localStorage.getItem(k))',partial_key)
+                assert json.loads(zero_ex['planningBasis'])[-1]==['ACTUAL_PREP_SKILLS',7,0]
+                assert zero_ex['expectedRemainingEnergy']<after_ex['expectedRemainingEnergy']
+                assert zero_ex['slots'][1]['energyForecast']==after_ex['slots'][1]['energyForecast']
+                assert zero_ex['slots'][zero_ex['anchorIndex']]['teamIds']==after_ex['slots'][after_ex['anchorIndex']]['teamIds']
+                ex_next.wait_for(state='hidden')
             # A new inventory revision must not display or reuse the old extra.
             ex_page.evaluate("""k=>{
               const record=JSON.parse(localStorage.getItem(k));
@@ -489,7 +518,7 @@ try:
             ex_next.wait_for()
             assert not ex_pop.is_visible()
             ex_open.click()
-            assert ex_input.is_visible() and ex_input.input_value()=='0'
+            assert ex_input.is_visible() and ex_input.input_value()==''
             # An edit opened on an older inventory revision must not save to the new one.
             ex_input.fill('9')
             ex_page.evaluate("""k=>{
@@ -503,7 +532,7 @@ try:
             ex_page.reload(wait_until='domcontentloaded')
             ex_next.wait_for()
             ex_open.click()
-            assert ex_input.input_value()=='0'
+            assert ex_input.input_value()==''
             ex_open.click()
             # A first midweek plan must use only the fresh stock and publish no past history.
             ex_page.evaluate("keys=>keys.forEach(k=>localStorage.removeItem(k))",[adopted_key,partial_key])
@@ -519,7 +548,7 @@ try:
             ex_page.locator('#review-adopt').click()
             ex_page.wait_for_function('k=>Boolean(localStorage.getItem(k))',arg=partial_key)
             first=ex_page.evaluate('k=>JSON.parse(localStorage.getItem(k))',partial_key)
-            assert json.loads(first['planningBasis'])[-1]==['TASTY_EXTRA',70]
+            assert json.loads(first['planningBasis'])[-1]==['ACTUAL_PREP_SKILLS',None,70]
             assert first['rootPlanRevision'] is None and first['firstAnchorIndex']==first['anchorIndex']
             assert all(not w['teamIds'] and not w['recipeId'] and 'energyForecast' not in w
                        for w in first['slots'][:first['anchorIndex']])

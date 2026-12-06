@@ -132,7 +132,7 @@
       potCapacity:input.potCapacity,camp:input.camp,expandedPot:optimize,
       preferredRecipes:preferred,fieldBonus:input.fieldBonus,
       drawModel:optimize?deps.m1Lite:null,bagCapacity:input.bagCapacity,
-      independent,openingTasty:input.openingTastyExtra??0});
+      independent,openingTasty:input.openingTastyExtra??0,openingPot:input.openingPotExtra??0});
      if(chosen.status!=='CANDIDATES_READY'||!(independent?chosen.strategies:chosen.teams?.length))
       return blocked(chosen.reason||'V125_DIVERSITY_SCREEN_EMPTY');
      if(slot==='noon')afternoon=chosen;

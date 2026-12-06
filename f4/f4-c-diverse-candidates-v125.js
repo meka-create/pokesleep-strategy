@@ -36,7 +36,7 @@
  function selectTeams({policy,slot,profiles,rawProfiles,recipes,foods,
    inventory={},count=12,skillValues,potCapacity=5000,camp=false,
    preferredRecipes={},fieldBonus=0,expandedPot=false,drawModel,bagCapacity=5000,
-   independent=false,openingTasty=0}={}){
+   independent=false,openingTasty=0,openingPot=0}={}){
   try{
    if(policy?.status!=='POLICY_READY'||!DAY.has(slot)||
     !Array.isArray(profiles)||!Array.isArray(rawProfiles)||!Array.isArray(recipes)||
@@ -225,6 +225,7 @@
     const ready=forecast?drawModel.collectDraws([],draws,bagCapacity-sum(forecast)):[];
     let drawGain=0,cookingPlan=0,tastyGain=0,potGain=0;
     const basePot=Math.round(potCapacity*(camp?1.5:1));
+    const openingCapacity=Math.ceil((potCapacity+openingPot)*(camp?1.5:1)-1e-9);
     const recipe=targets.map(r=>{
      const cover=Math.min(1,...Object.entries(r.requirements).map(([k,n])=>
       ((inventory[k]||0)+food[k]*6)/n));
@@ -245,7 +246,8 @@
       };
       const critical=readiness*(weekday*weekdayGain*marginal(false)*6+
        sunday*sundayGain*marginal(true))/7;
-      const everyday=readiness*(weekday*(r.baseStrength+.1*weekdayGain)*6+
+      const firstMeal=openingPot>0&&r.size<=openingCapacity?1:weekday;
+      const everyday=readiness*((weekday*5+firstMeal)*(r.baseStrength+.1*weekdayGain)+
        sunday*(r.baseStrength+.3*sundayGain))/7;
       tastyGain=Math.max(tastyGain,critical);
       if(r.size>basePot)potGain=Math.max(potGain,everyday+critical);

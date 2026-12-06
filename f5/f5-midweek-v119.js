@@ -17,10 +17,19 @@
  const five=x=>Array.isArray(x)&&x.length===5&&new Set(x).size===5;
  const oldKey=(store,c)=>store.key('plan',c.weekStart,c.eventId);
  const key=c=>PREFIX+c.weekStart+':'+encodeURIComponent(c.eventId);
- const basis=c=>JSON.stringify([c.fields,c.player,c.savedBerrySetup??null,c.autoSleep,c.previousCarryRevision??null,
+ const productionBasis=c=>[c.fields,c.player,c.savedBerrySetup??null,c.autoSleep,c.previousCarryRevision??null];
+ const basis=c=>JSON.stringify([...productionBasis(c),
   ...(c.prepPreferenceRevision?[c.prepPreferenceRevision]:[]),
-  ...(c.openingPotExtra?[c.openingPotExtra]:[]),
-  ...(c.openingTastyExtra?[['TASTY_EXTRA',c.openingTastyExtra]]:[])]);
+  ...(c.openingPotExtra!=null||c.openingTastyExtra!=null?
+   [['ACTUAL_PREP_SKILLS',c.openingPotExtra??null,c.openingTastyExtra??null]]:[])]);
+ function reusableHistory(plan,ctx){
+  if(plan?.conditionRevision!==ctx.conditionRevision)return false;
+  try{
+   const saved=JSON.parse(plan.planningBasis);
+   return Array.isArray(saved)&&JSON.stringify(saved.slice(0,5))===JSON.stringify(productionBasis(ctx));
+  }catch(_){return false;}
+ }
+ const boundedInput=(value,max)=>value==null||Number.isSafeInteger(value)&&value>=0&&value<=max;
  const rev=()=>typeof crypto!=='undefined'&&crypto.randomUUID?crypto.randomUUID():String(Date.now())+Math.random();
  const clockFields=(a,b)=>a.day===b.day&&a.slot===b.slot&&a.source===b.source&&
   a.startsAt===b.startsAt&&a.endsAt===b.endsAt;
@@ -76,6 +85,57 @@
   return {weekly:known&&validEnergy(weekly)?weekly:null,
    remaining:remainingKnown&&validEnergy(remaining)?remaining:null};
  }
+ // Replay only the predicted timeline under compatible production
+ // conditions. A preparation allowance or an old manual entry is not an
+ // observation at the new inventory snapshot.
+ function openingSkillState({ctx,previous,initial,old,anchor,anchorIndex,recipes,
+   level70ById,m1Lite,kernel,fieldBonus,event,effectivePot,projectCasts}){
+  const potManual=ctx.openingPotExtra!=null,tastyManual=ctx.openingTastyExtra!=null;
+  const compatible=!initial&&reusableHistory(previous?.plan,ctx);
+  let from=anchor;
+  if(compatible){
+   const first=previous.plan.firstAnchorIndex;
+   const legacyStart=Number.isInteger(first)?
+    Date.parse(old[first]?.energyForecast?.from??old[first]?.startsAt):Date.parse(old[1].startsAt);
+   const priorStart=previous.plan.prepForecastFrom?Date.parse(previous.plan.prepForecastFrom):legacyStart;
+   if(Number.isFinite(priorStart)&&priorStart<=anchor)from=priorStart;
+  }
+  let potOdds=new Map([[0,1]]);
+  let tasty=kernel.initial({potExtra:0,tastyExtra:0});
+  if(from<anchor&&(!potManual||!tastyManual)){
+   const byRecipe=new Map(recipes.map(r=>[r.id,r]));
+   for(let i=0;i<=anchorIndex;i++){
+    const w=old[i],start=Date.parse(w.startsAt),end=Date.parse(w.endsAt);
+    if(end<=from||!w.team.length||w.source==='PREVIOUS_WEEK_SLEEP')continue;
+    const forecast=w.energyForecast;
+    const predictedMeal=w.slot!=='sleep'&&start>=from&&w.recipeId&&
+     (!forecast||forecast.instant.meal>0||(forecast.before?.meal??0)>0||
+      (forecast.knownBefore?.meal??0)>0);
+    const dish=predictedMeal?byRecipe.get(w.recipeId):null;
+    if(dish){
+     const sunday=w.day===6,camp=ctx.fields.camp;
+     const chance=m1Lite.potProbability(potOdds,dish.size,effectivePot,sunday,camp);
+     if(chance>0){
+      const outcome=m1Lite.cook(tasty,level70ById.get(dish.id),fieldBonus,event.dish,w.day,kernel);
+      if(outcome.status!=='COOKED')throw Error('F5_HISTORICAL_MEAL_MODEL_INVALID');
+      tasty=m1Lite.mixTasty(tasty,outcome.state,chance);
+      potOdds=m1Lite.spendPot(potOdds,dish.size,effectivePot,sunday,camp,chance);
+     }
+    }
+    const hours=(Math.min(end,anchor)-Math.max(start,from))/HOUR;
+    if(hours>0)({tasty,potOdds}=projectCasts(w.team,hours,w.slot,{tasty,potOdds}));
+   }
+  }
+  if(potManual)potOdds=new Map([[ctx.openingPotExtra,1]]);
+  if(tastyManual)tasty=kernel.initial({potExtra:0,tastyExtra:ctx.openingTastyExtra});
+  if(tasty.status!=='STATE_READY')throw Error('F5_M1_INITIAL_TASTY_INVALID');
+  const expectedPot=[...potOdds].reduce((n,[value,mass])=>n+value*mass,0);
+  const expectedTasty=tasty.tastyDistribution.reduce((n,mass,value)=>n+value*mass,0);
+  const mode=manual=>manual?'MANUAL':from<anchor?'AUTO_PROJECTED':'AUTO_BASELINE';
+  return {tasty,potOdds,expectedPot,expectedTasty,from:new Date(from).toISOString(),
+   summary:{pot:{mode:mode(potManual),expected:expectedPot},
+    tasty:{mode:mode(tastyManual),expected:expectedTasty}}};
+ }
  function reference(ctx,previous,identity,deps={}){
   try{
    const initial=deps.initial===true;
@@ -118,6 +178,8 @@
    const m1=!!(deps.m1Lite&&deps.cookingSkills);
    if(ctx.fields?.source!=null&&!m1)return fail('F5_M1_EVENT_EVALUATOR_REQUIRED');
    const optimize=m1&&deps.weeklyOptimization===true;
+   if(!boundedInput(ctx.openingPotExtra,200)||!boundedInput(ctx.openingTastyExtra,70))
+    return fail('F5_PREP_SKILL_INPUT_INVALID');
    const event=m1?deps.m1Lite.event(ctx,deps.master):null;
    if(m1&&event.status!=='EVENT_READY')
     return fail(event.reason||'F5_M1_EVENT_UNMODELED');
@@ -272,44 +334,69 @@
       foods.reduce((s,f)=>s+r.ingredientCountsPerHelp[f]*demand[f]/totalDemand,0));
     },0);
    }
+   const prepEffects=new Map();
+   if(m1)for(const own of liveProfiles){
+    if(own.skillCode==='Tasty Chance S')prepEffects.set(own.id,{tasty:true});
+    if(optimize&&own.skillCode==='Cooking Power-Up S'){
+     const effect=deps.skillValues.skillValue(own.skillCode,own.selectedMainSkillLevel);
+     if(effect.status==='BASE_VALUE_ONLY'&&effect.unit==='POT_CAPACITY_DELTA')
+      prepEffects.set(own.id,{pot:effect.value});
+    }
+   }
+   function productionRates(id,team,hours,slot){
+    const own=rawById.get(id);
+    const bonus=team.reduce((n,other)=>n+Number(other!==id&&people.get(other)?.helpingBonus),0);
+    const r=people.get(id).rates[bonus],raw=own.ratesByTeammateBonus[bonus];
+    const help=hours*3600/(r.helpSeconds*(slot==='sleep'?1:.45));
+    let eligibleHelps=help;
+    if(event?.ex){
+     const itemsPerHelp=raw.berryItemsPerHelp+
+      foods.reduce((sum,f)=>sum+r.ingredientCountsPerHelp[f],0);
+     if(!finite(itemsPerHelp)||itemsPerHelp<0||!Number.isSafeInteger(own.carryLimit)||
+      !finite(own.berryEnergyPerItem)||!finite(raw.berryCountPerBerryHelp))
+      throw Error('F5_EX_ITEM_CAPACITY_UNVERIFIED');
+     if(itemsPerHelp>0)eligibleHelps=Math.min(help,own.carryLimit/itemsPerHelp);
+    }
+    return {own,r,raw,help,eligibleHelps};
+   }
+   function applyPrepCast(own,raw,eligibleHelps,tasty,potOdds,carry=false){
+    const effect=prepEffects.get(own.id),chance=raw.skillProbabilityPerEligibleHelp;
+    if(!effect||!finite(chance)||chance<=0)return {tasty,potOdds};
+    const cap=['Skills','All'].includes(own.skillSpecialty)?2:1;
+    const expected=Math.min(cap,eligibleHelps*chance);
+    if(effect.tasty){
+     tasty=deps.m1Lite.expectedTastyCast(tasty,own.selectedMainSkillLevel,expected,cap,
+      deps.skillValues,deps.cookingSkills);
+     if(tasty.status!=='STATE_READY')throw Error('F5_M1_TASTY_INVALID');
+    }else if(!carry)potOdds=deps.m1Lite.potCast(potOdds,effect.pot,expected,cap);
+    return {tasty,potOdds};
+   }
+   function projectCasts(team,hours,slot,state){
+    for(const id of team)if(prepEffects.has(id)){
+     const {own,raw,eligibleHelps}=productionRates(id,team,hours,slot);
+     state=applyPrepCast(own,raw,eligibleHelps,state.tasty,state.potOdds);
+    }
+    return state;
+   }
+   const opening=m1?openingSkillState({ctx,previous,initial,old,anchor,anchorIndex,recipes,
+    level70ById,m1Lite:deps.m1Lite,kernel:deps.cookingSkills,fieldBonus,event,effectivePot,projectCasts}):null;
    function produce(stock,team,hours,slot,carry,tasty,potOdds){
     const got={...stock},items=Object.fromEntries(foods.map(f=>[f,0]));
     let berry=0,skillEnergy=0,afterTaste=tasty,afterPot=potOdds;
     const draws=[];
     for(const id of team){
-     const r=rate(id,team),help=hours*3600/(r.helpSeconds*(slot==='sleep'?1:0.45));
-     const own=rawById.get(id);
-     const bonus=team.reduce((n,other)=>n+Number(other!==id&&people.get(other)?.helpingBonus),0);
-     const raw=own.ratesByTeammateBonus[bonus];
-     let eligibleHelps=help;
-     if(event?.ex){
-      // The inventory snapshot is the collection baseline. Stock up to
-      // individual capacity, then use sneaky berries for the remaining helps.
-      const itemsPerHelp=raw.berryItemsPerHelp+
-       foods.reduce((sum,f)=>sum+r.ingredientCountsPerHelp[f],0);
-      if(!finite(itemsPerHelp)||itemsPerHelp<0||!Number.isSafeInteger(own.carryLimit)||
-       !finite(own.berryEnergyPerItem)||!finite(raw.berryCountPerBerryHelp))
-       throw Error('F5_EX_ITEM_CAPACITY_UNVERIFIED');
-      if(itemsPerHelp>0)eligibleHelps=Math.min(help,own.carryLimit/itemsPerHelp);
-      berry+=(help-eligibleHelps)*raw.berryCountPerBerryHelp*own.berryEnergyPerItem;
-     }
+     const {own,r,raw,help,eligibleHelps}=productionRates(id,team,hours,slot);
+     if(event?.ex)berry+=(help-eligibleHelps)*raw.berryCountPerBerryHelp*own.berryEnergyPerItem;
      berry+=eligibleHelps*r.berryEnergyPerHelp;
      const cap=['Skills','All'].includes(own?.skillSpecialty)?2:1;
      const perHelp=directSkillPerHelp(id,team);
      const chance=raw.skillProbabilityPerEligibleHelp;
      if(perHelp>0&&Number.isFinite(chance)&&chance>0)
       skillEnergy+=Math.min(cap,eligibleHelps*chance)*perHelp/chance;
-     if(m1&&own?.skillCode==='Tasty Chance S'&&
-      Number.isFinite(chance)&&chance>0){
-      afterTaste=deps.m1Lite.expectedTastyCast(afterTaste,
-       own.selectedMainSkillLevel,Math.min(cap,eligibleHelps*chance),
-       cap,deps.skillValues,deps.cookingSkills);
-      if(afterTaste.status!=='STATE_READY')throw Error('F5_M1_TASTY_INVALID');
-     }
-     if(optimize&&!carry&&own?.skillCode==='Cooking Power-Up S'&&finite(chance)&&chance>0){
-      const effect=deps.skillValues.skillValue(own.skillCode,own.selectedMainSkillLevel);
-      if(effect.status==='BASE_VALUE_ONLY'&&effect.unit==='POT_CAPACITY_DELTA')
-       afterPot=deps.m1Lite.potCast(afterPot,effect.value,Math.min(cap,eligibleHelps*chance),cap);
+     if(prepEffects.has(id)){
+      const next=applyPrepCast(own,raw,eligibleHelps,afterTaste,afterPot,carry);
+      afterTaste=next.tasty;
+      afterPot=next.potOdds;
      }
      if(optimize&&!carry&&own.ingredientDrawPool){
       const draw=deps.m1Lite.windowDraw(own,raw,eligibleHelps,deps.skillValues);
@@ -352,8 +439,6 @@
     typeof deps.diversity?.strategyFrontier==='function';
    const futureCredit=independent?deps.m1Lite.strategyMealCredit(
     recipes,effectivePot,ctx.fields.camp,clock.windows,pref):null;
-    const initialTaste=m1?deps.cookingSkills.initial({potExtra:0,tastyExtra:ctx.openingTastyExtra??0}):null;
-   if(m1&&initialTaste.status!=='STATE_READY')return fail('F5_M1_INITIAL_TASTY_INVALID');
    const newlyPlannedHours=w=>initial||w.windowPhase==='FUTURE_FORECAST'?w.remainingHours:0;
    function searchPair(ids,enhanced=false,soloOption=null){
     const [primary,secondary]=ids;
@@ -372,7 +457,7 @@
        count:8,potCapacity:effectivePot,camp:ctx.fields.camp,expandedPot:optimize,
        skillValues:deps.skillValues,preferredRecipes:pref,fieldBonus,
        drawModel:optimize?deps.m1Lite:null,bagCapacity:player.bag,
-       independent:enhanced,openingTasty:ctx.openingTastyExtra??0});
+       independent:enhanced,openingTasty:opening?.expectedTasty??0,openingPot:opening?.expectedPot??0});
       if(chosen.status!=='CANDIDATES_READY'||!(enhanced?chosen.strategies:chosen.teams?.length))return null;
       if(slot==='noon')afternoon=chosen;
       choices[slot]=enhanced?chosen.strategies:chosen.teams;
@@ -398,7 +483,7 @@
     function search(strategy){
     const dayTeams=slot=>strategy?choices[slot][strategy]:choices[slot];
     let beam=[{stock:{...inventory},heldDraws:[],draws:[],energy:0,slots:[],signature:'',prefCount:{},
-     tasty:initialTaste,potOdds:new Map([[ctx.openingPotExtra??0,1]])}];
+     tasty:opening?.tasty??null,potOdds:opening?.potOdds??new Map([[0,1]])}];
     for(let i=anchorIndex;i<29;i++){
      const w=clock.windows[i],future=i>anchorIndex;
      const remaining=Math.max(0,(Date.parse(w.endsAt)-
@@ -594,6 +679,7 @@
     conditionRevision:ctx.conditionRevision,inventoryRevision:ctx.inventoryRevision,
     inventorySavedAt:ctx.inventorySavedAt,planningBasis:basis(ctx),
     anchorAt:clock.asOf,anchorIndex,rootPlanRaw:rootRaw,
+    ...(opening?{prepForecastFrom:opening.from,openingSkills:opening.summary}:{}),
     expectedPartialRaw:partialRaw,baseRaw:previous?.revision??null,
     ...(initial?{initial:true,firstAnchorIndex:anchorIndex}:
      Number.isInteger(unplanned)?{firstAnchorIndex:unplanned}:{}),
@@ -630,6 +716,11 @@
    p.firstAnchorIndex<0||p.firstAnchorIndex>p.anchorIndex))
    return 'F5_INITIAL_ANCHOR_INVALID';
   const at=Date.parse(p.anchorAt),firstActive=p.anchorIndex+Number(!initialAdoption);
+  if(p.prepForecastFrom!==undefined){
+   const from=Date.parse(p.prepForecastFrom);
+   if(typeof p.prepForecastFrom!=='string'||!Number.isFinite(from)||
+    from<Date.parse(clock.windows[0].startsAt)||from>at)return 'F5_PREP_FORECAST_ORIGIN_INVALID';
+  }
   const allowed=new Set(recipes.map(r=>r.id));
   for(let i=0;i<29;i++){
    const w=p.slots[i],ref=clock.windows[i];
@@ -738,6 +829,7 @@
     inventoryRevision:ctx.inventoryRevision,inventorySavedAt:ctx.inventorySavedAt,
     planningBasis:proposal.planningBasis,sourceCommit,
     anchorAt:proposal.anchorAt,anchorIndex:proposal.anchorIndex,
+    ...(proposal.prepForecastFrom?{prepForecastFrom:proposal.prepForecastFrom}:{}),
     primaryId:translate([proposal.selectedPrimary])[0],
     secondaryId:proposal.selectedSecondary===null?null:translate([proposal.selectedSecondary])[0],
     expectedRemainingEnergy:proposal.expectedRemainingEnergy,
