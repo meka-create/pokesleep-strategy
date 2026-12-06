@@ -257,6 +257,9 @@ async function applyAdoptedOpening(ctx,base,token){
   // retain any legacy carry record without reading or interpreting it.
   const c={...original,
    previousCarryRevision:null,
+   preparationSkillBasis:Store.PREPARATION_SKILLS.basis,
+   openingPotExtra:Store.PREPARATION_SKILLS.potExtra,
+   openingTastyExtra:Store.PREPARATION_SKILLS.tastyExtra,
    prepPreferenceRevision:localStorage.getItem(prefs)||null};
   const model=await sourceModels();
   const ids=await Store.verifyExistingIdentities(localStorage,c.privateBoxRows,{
