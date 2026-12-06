@@ -53,9 +53,9 @@ function profiles(items,camp=false,favs=favorite){
 }
 const q=(ids,p)=>deps.auto.healerPairQuality(ids,p,deps.skillValues);
 const rank=(ids,p,energy)=>deps.auto.rankingScore({energyExpected:energy},ids,p,deps.skillValues);
-function full(ctx,independentStrategySearch=false){
+function full(ctx,independentStrategySearch=false,extraDeps={},options={}){
  const tried=new Map();
- const result=deps.auto.propose(ctx,{weeklyOptimization:true},{...deps,independentStrategySearch,itemRank:{rank:(input,dd)=>{
+ const result=deps.auto.propose(ctx,{weeklyOptimization:true,...options},{...deps,...extraDeps,independentStrategySearch,itemRank:{rank:(input,dd)=>{
   const x=deps.itemRank.rank(input,dd);
   tried.set(input.primaryHealerId+'|'+input.secondaryHealerId,x);
   return x;
@@ -63,10 +63,10 @@ function full(ctx,independentStrategySearch=false){
  return {result,tried};
 }
 const nights=Array.from({length:7},()=>[2,3,4,5,6]);
-function remaining(ctx,previous=null,storage={getItem:()=>null},independentStrategySearch=false){
+function remaining(ctx,previous=null,storage={getItem:()=>null},independentStrategySearch=false,extraDeps={}){
  return deps.mid.reference(ctx,previous,{status:'IDENTITIES_READY'},
   {...deps,base:deps.baseCore,policy:deps.healerPolicy,storage,initial:previous===null,
-   weeklyOptimization:true,manualNights:nights,independentStrategySearch});
+   weeklyOptimization:true,manualNights:nights,independentStrategySearch,...extraDeps});
 }
 const close=(a,b)=>assert(Math.abs(a-b)<1e-7,a+' != '+b);
 test('v175 pinned equal-level rates: independent recovery and favorite-berry oracle',()=>{
@@ -536,4 +536,135 @@ test('v178 persisted solo plans replan to two when the boost ends and preserve m
  const resaved=deps.mid.adopt(partialStorage,off,next,identity,commit,deps.recipes,off.clock,deps.store);
  assert.equal(resaved.status,'ADOPTED',resaved.reason);
  assert.equal(resaved.plan.actualObservedCount,0);
+});
+
+test('v179 team help independent oracle: quantities, distinct species, recipient rates and item limits',()=>{
+ const values=deps.skillValues;
+ const profile=(id,speciesId,pokemonType,berry,food,skillCode=null,selectedMainSkillLevel=6,helpingBonus=false)=>
+  ({id,speciesId,pokemonType,skillCode,selectedMainSkillLevel,helpingBonus,skillSpecialty:'Skills',carryLimit:20,
+   ratesByTeammateBonus:Array.from({length:5},(_,bonus)=>({
+    berryEnergyPerHelp:berry+bonus,berryItemsPerHelp:1,ingredientCountsPerHelp:{apple:food},
+    skillProbabilityPerEligibleHelp:.1
+   }))});
+ const actor=profile('a',243,'electric',10,1,'Helper Boost',6);
+ const allies=[profile('b',26,'electric',20,2,null,6,true),profile('c',26,'electric',30,3),
+  profile('d',181,'electric',40,4),profile('e',149,'dragon',50,5)];
+ const team=[actor,...allies];
+ const produce=(p,count=1)=>values.teamHelpYield([p,...allies],[{actor:p,count}]);
+ // Three species at Lv6 grant 8 helps to each member. The only Helping
+ // Bonus holder does not apply its own bonus to its per-help profile.
+ assert.equal(values.teamHelpQuantity(actor,team),8);
+ close(produce(actor,1.5).berry,12*(11+20+31+41+51));
+ close(produce(actor,1.5).food.apple,12*15);
+ const low={...actor,selectedMainSkillLevel:1};
+ assert.equal(values.teamHelpQuantity(low,[low,...allies]),3);
+ const supporter={...actor,skillCode:'Extra Helpful S',selectedMainSkillLevel:7};
+ close(produce(supporter).berry,12/5*(11+20+31+41+51));
+ close(produce(supporter).food.apple,12/5*15);
+ const pulse={...actor,skillCode:'Energizing Cheer S (Heal Pulse)',selectedMainSkillLevel:6};
+ close(produce(pulse).berry,2*(20+31+41+51));
+ close(produce(pulse).food.apple,2*(2+3+4+5));
+ const first=values.teamHelpPending(team,[{actor,count:1.25}],null);
+ const kept=values.teamHelpPending(team,[{actor,count:1}],first);
+ assert.equal(kept.stocks[0].count,2);
+ assert.equal(values.teamHelpPending(allies,[],first),null);
+ close(values.teamHelpCastCount(actor,actor.ratesByTeammateBonus[0],100),1);
+ const food=values.settleTeamHelp(kept,{apple:9,ginger:1},12);
+ close(food.inventory.apple,11);
+ close(food.overflow,238);
+ close(produce(actor,1000).food.apple,999*(1/2+2/3+3/4+4/5+5/6));
+ assert.equal(values.teamHelpYield(team,[{actor:{...actor,id:'removed'},count:1}]),null);
+});
+
+const teamSupportActors=[row('ライコウ',60,6,'Careful',trigger),row('ミカルゲ',60,7,'Careful',trigger),
+ row('ラティアス',60,6,'Careful',trigger)];
+const teamSupportAllies=['ライチュウ','デンリュウ','デデンネ','レントラー'].map(n=>
+ row(n,60,n==='デデンネ'?6:7,'Hardy',['Berry Finding S','Helping Speed M','Helping Bonus','Inventory Up L','Sleep EXP Bonus']));
+const skillField='ゴールド旧発電所';
+const supportEvent=v177Event({skillTrigger:1.5,dish:1.5});
+const supportOff={skillValues:{...deps.skillValues,usesTeamHelps:()=>false}};
+test('v179 routes each supported skill through the actual F4 replay and F5 receipt ledger',()=>{
+ for(const actor of teamSupportActors){
+  const items=[...A.slice(0,2),actor,...teamSupportAllies];
+  const pre={...v177Context(items,PRE,{f:skillField,source:supportEvent}),autoSleep:false};
+  const manual={manualNights:nights};
+  const after=full(pre,true,{},manual),before=full(pre,true,supportOff,manual);
+  assertProposal(after.result);
+  assertProposal(before.result);
+  assert([...after.tried.values()].some(p=>p.teamHelpBerryExpected>0),actor.pokemon);
+  assert([...before.tried.values()].every(p=>p.teamHelpBerryExpected===undefined));
+  assert(after.result.expectedEnergy>=before.result.expectedEnergy);
+  for(const w of after.result.slots.filter(w=>w.slot==='sleep'&&w.day>=0))
+   assert.deepEqual(Array.from(w.team),nights[w.day].map(i=>'p'+i));
+  const mid=v177Context(items,MID,{f:skillField,source:supportEvent});
+  const next=remaining(mid,null,undefined,true),old=remaining(mid,null,undefined,true,supportOff);
+  assertProposal(next);
+  assertProposal(old);
+  assert(next.slots.some(w=>w.energyForecast?.instant?.berry>0),actor.pokemon);
+  assert(old.slots.every(w=>!w.energyForecast?.instant?.berry),actor.pokemon);
+  assert(next.expectedRemainingEnergy>=old.expectedRemainingEnergy);
+  assert.equal(next.slots.at(-1).energyForecast.instant.berry,0);
+ }
+});
+
+test('v179 EX and targeted boosts enter the caster and recipients once',()=>{
+ const actor=teamSupportActors[0],rows=[...A.slice(0,2),actor,...teamSupportAllies];
+ const source={...v177Event({skillTrigger:1.5,skillLevel:1,berry:1}),verifiedTarget:{type:['electric']}};
+ for(const [f,types] of [['ワカクサ本島EX',['electric','psychic','fairy']],
+  ['シアンの砂浜EX',['water','fairy','electric']]]){
+  const c=v177Context(rows,PRE,{f,source,types});
+  const base=[...profiles(rows,false,types).values()];
+  const adjusted=deps.m1Lite.withEvent(base,deps.m1Lite.event(c,deps.master),deps.skillValues);
+  assert.equal(adjusted.status,'ROSTER_READY',adjusted.reason);
+  const raw=adjusted.profiles[2],rate=raw.ratesByTeammateBonus[0];
+  close(rate.skillProbabilityPerEligibleHelp,base[2].ratesByTeammateBonus[0].skillProbabilityPerEligibleHelp*1.5);
+  assert.equal(raw.selectedMainSkillLevel,6);
+  const team=adjusted.profiles.slice(2);
+  assert.equal(deps.skillValues.teamHelpQuantity(raw,team),11);
+  const castResult=deps.skillValues.teamHelpYield(team,[{actor:raw,count:1}]);
+  const holders=team.filter(p=>p.helpingBonus).length;
+  close(castResult.berry,11*team.reduce((sum,p)=>
+   sum+p.ratesByTeammateBonus[holders-Number(p.helpingBonus)].berryEnergyPerHelp,0));
+ }
+});
+
+test('v179 new legendary support excludes a second special member without changing valid old sleep choices',()=>{
+ const items=[...A.slice(0,2),teamSupportActors[0],teamSupportActors[2],...teamSupportAllies];
+ const c=v177Context(items,PRE,{f:skillField,source:supportEvent});
+ const after=full(c,true).result;
+ assertProposal(after);
+ assert(after.slots.every(w=>!['p2','p3'].every(id=>w.team.includes(id))));
+ const manual=full({...c,autoSleep:false},true,{}, {manualNights:nights}).result;
+ assert.equal(manual.reason,'SPECIAL_TEAM_LIMIT');
+ const mid=remaining(v177Context(items,MID,{f:skillField,source:supportEvent}));
+ assert.equal(mid.reason,'F5_SPECIAL_TEAM_LIMIT');
+});
+
+test('v179 F5 support receipts survive adoption and are never forecast again in past windows',()=>{
+ const items=[...A.slice(0,2),teamSupportActors[1],...teamSupportAllies];
+ const cfg={f:skillField,source:supportEvent};
+ const c=v177Context(items,MID,cfg);
+ const ids=items.map((_,i)=>'f4c_'+String(i).padStart(8,'0')+'-0000-4000-8000-000000000000');
+ const identity={status:'IDENTITIES_READY',ids,byId:new Map(ids.map((id,i)=>[id,i])),
+  digests:ids.map((_,i)=>String(i).padStart(64,'0')),boxRaw:'synthetic-box',ledgerRevision:'synthetic-ledger'};
+ const data=new Map([['pokesleep-strategy-e7-box-v1',identity.boxRaw],[deps.store.LEDGER,identity.ledgerRevision]]);
+ const storage={getItem:key=>data.get(key)??null,setItem:(key,value)=>data.set(key,value)};
+ const commit=deps.snapshot.upstream.commit;
+ const first=remaining(c,null,storage,true);
+ assertProposal(first);
+ const receipt=first.slots.find(w=>w.energyForecast?.instant?.berry>0);
+ assert(receipt);
+ const adopted=deps.mid.adopt(storage,c,first,identity,commit,deps.recipes,c.clock,deps.store);
+ assert.equal(adopted.status,'ADOPTED',adopted.reason);
+ const at=receipt.endsAt;
+ const nextCtx={...v177Context(items,at,cfg),inventoryRevision:'later'};
+ const previous=deps.mid.read(storage,nextCtx,identity,commit,deps.recipes,nextCtx.clock,deps.store);
+ const next=remaining(nextCtx,previous,storage,true);
+ assertProposal(next);
+ const oldReceipt=next.slots.find(w=>w.startsAt===receipt.startsAt);
+ assert.equal(oldReceipt.windowPhase,'PAST_FORECAST_ONLY');
+ assert.equal(JSON.stringify(oldReceipt.energyForecast),JSON.stringify(receipt.energyForecast));
+ assert.equal(next.slots[next.anchorIndex].energyForecast.instant.berry,0);
+ const readBack=deps.mid.adopt(storage,nextCtx,next,identity,commit,deps.recipes,nextCtx.clock,deps.store);
+ assert.equal(readBack.status,'ADOPTED',readBack.reason);
 });

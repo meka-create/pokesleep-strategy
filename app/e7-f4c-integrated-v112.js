@@ -506,6 +506,10 @@ function drawReview(){
  if(note&&draft.slots.some(slot=>slot.slot==='sleep'&&
   slot.team.some(id=>itemAt(Number(id.slice(1)))?.pokemon==='ダークライ')))
   note.append(textNode('p','ダークライのげんき低下は未評価','forecast-warning'));
+ const unmodeled={'フワライド':'たくわえる','メタモン':'へんしん','トゲキッス':'ゆびをふる'};
+ const present=new Set(draft.slots.flatMap(slot=>slot.team.map(id=>
+  unmodeled[itemAt(Number(id.slice(1)))?.pokemon])).filter(Boolean));
+ if(note&&present.size)note.append(textNode('p',[...present].join('・')+'は予測に未反映','forecast-warning'));
  const adopt=q('review-adopt');
  adopt.disabled=alignment.status!=='ALIGNMENT_READY';
   adopt.textContent='この作戦を採用';
@@ -717,6 +721,7 @@ async function propose(){
    const reason={
     EX_EVENT_CONDITIONS_UNVERIFIED:'EXの好物きのみ3種と週替わり効果を確認してください。',
     EVENT_FAVORITE_BERRIES_UNKNOWN:'好みのきのみが未確定です。イベント条件を確認してください。',
+    SPECIAL_TEAM_LIMIT:'睡眠編成の特別なポケモンを1匹までにしてください。',
     SLEEP_PARTIES_NOT_CONFIGURED:'睡眠編成の自動をONにするか、既存の睡眠編成で7晩を設定してください。',
     TWO_VERIFIED_HEALERS_MISSING:'ボックスに対象の全体回復ヒーラーが2匹必要です。',
     TWO_QUALIFIED_HEALERS_REQUIRED:'スキルLvや回復期待値が足りる全体回復ヒーラーを2匹以上用意してください。弱い個体は自動採用しません。',
@@ -748,7 +753,8 @@ async function proposeDuring(){
    auto,base:deps.baseCore,policy:deps.healerPolicy,store,storage:localStorage,
    initial:!plan,weeklyOptimization:true,manualNights:sleep,prepPreference:pref.status==='READY'?pref:null});
   if(result.status!=='PROVISIONAL'){
-   error=['F5_TWO_QUALIFIED_HEALERS_REQUIRED','F5_HEALER_PAIR_RECOVERY_INSUFFICIENT'].includes(result.reason)?
+   error=result.reason==='F5_SPECIAL_TEAM_LIMIT'?'睡眠編成の特別なポケモンを1匹までにしてください。':
+     ['F5_TWO_QUALIFIED_HEALERS_REQUIRED','F5_HEALER_PAIR_RECOVERY_INSUFFICIENT'].includes(result.reason)?
     '回復性能を満たす主・副ヒーラーが不足しています。スキルLvと発動期待値を確認してください。':
     '残期間の作戦を提案できません：'+result.reason+
     '。現在庫・ボックス・睡眠編成を確認してください。';

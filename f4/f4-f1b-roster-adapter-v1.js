@@ -9,6 +9,7 @@
  else if(root)root.PokeF4F1RosterAdapter=api;
 })(typeof globalThis!=='undefined'?globalThis:null,function(){
  'use strict';
+ const SPECIAL_TEAM_SPECIES=new Set([151,243,244,245,380,491]);
  const FOOD=new Set(['leek','mushroom','egg','potato','apple','herb','sausage','milk',
   'honey','oil','ginger','tomato','cacao','tail','soy','corn','coffee','pumpkin','avocado']);
  const FAV=new Set(['normal','fire','water','electric','grass','ice','fighting','poison','ground',
@@ -124,7 +125,8 @@
     const healerRole=skill==='Energy for Everyone S'||
      skill==='Energy for Everyone S (Berry Juice)'?'TEAM_WIDE_HEALER':null;
     results.push({id:'p'+idx,source:'F1_B_PINNED_66_SPECIES',
-     pokemonType:target.type,berryEnergyPerItem,
+     pokemonType:target.type,speciesId:target.pokedexId,berryEnergyPerItem,
+     ...(SPECIAL_TEAM_SPECIES.has(target.pokedexId)?{specialTeamMember:true}:{}),
      // The daytime model assumes sustained high energy and cannot price Nightmare.
      sleepOnly:target.upstreamName==='Darkrai',
      helpingBonus:hasHelpingBonus,ratesByTeammateBonus,healerRole,

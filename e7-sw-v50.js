@@ -1,5 +1,5 @@
 /* App shell and versioned offline assets for the official project root. */
-const CACHE='pokesleep-strategy-root-v178';
+const CACHE='pokesleep-strategy-root-v179';
 const IMAGE_FILES=Array.from({length:20},(_,i)=>
  'assets/ingredients/ingredient-'+String(i+1).padStart(2,'0')+'.png');
 const APP_FILES=[

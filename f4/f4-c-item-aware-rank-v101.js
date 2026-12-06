@@ -118,10 +118,11 @@
    }
    const repairRecipes=input.independentStrategySearch?recipes.filter(r=>
     input.foodMode==='all'||r.type===input.foodMode):[];
+   const supportsTeamHelps=m1&&rows.some(p=>skillValues.usesTeamHelps?.(p));
    function simulate(path,recipeMode='KEEP_CANDIDATE'){
     if(!Array.isArray(path?.slots)||path.slots.length!==29)
      return fail('PATH_MISMATCH');
-    const bag=empty(foods);
+    let bag=empty(foods);
     for(const [k,v] of Object.entries(input.initialInventory||{})){
      if(!foods.includes(k)||!valid(v,0,10000))return fail('BAG_INITIAL_INVALID');
      bag[k]=v;
@@ -138,10 +139,10 @@
      cookingMode?deps.cookingSkills.initial(input.initialCookingBuffs):null;
     if(m1&&cooking.status!=='STATE_READY')return fail('M1_TASTY_STATE_INVALID');
     let potOdds=new Map([[input.openingPotExtra??0,1]]);
-    let casts=0,ingredientAdded=0,potUsed=0,ingredientMissed=0;
+    let casts=0,ingredientAdded=0,potUsed=0,ingredientMissed=0,extraHelpBerry=0;
     let availableDraws=[];
-    function collect(){
-     const batches=[];
+    function collect(sameWeek){
+     const batches=[],teamStocks=[];
      // A tap at 07:30/12:00/18:00 collects only the CURRENT on-field
      // party BEFORE any new team is selected.
      const berryUnits=prior.reduce((total,id)=>total+(source.get(id).profile.berryEnergyPerItem||0),0);
@@ -161,13 +162,14 @@
        if(info.skill){
         const effect=skillValues.skillValue(info.skill,info.level,
          {fieldBonusPercent:input.fieldBonus});
-        // Only skills with a PINNED direct Snorlax energy effect can
-        // enter this total. Heal, ingredient, pot, tasty chance, random
-        // targets and side effects stay visible but UNPRICED.
+        // Immediate item effects are booked separately from direct skill
+        // energy and from the actor's ordinary production.
         if((effect.status==='BASE_VALUE_ONLY'||info.skill==='Charge Strength M (Bad Dreams)'&&effect?.status==='PARTIAL_SIDE_EFFECT_UNMODELED')&&
          ['ENERGY_PER_ACTIVATION','ENERGY_PER_ACTIVATION_EXPECTED'].includes(effect.unit)&&
          ['Charge Strength S','Charge Strength M','Charge Strength S (Random)','Charge Strength M (Bad Dreams)'].includes(info.skill)){
          skills+=active*effect.value;
+        }else if(sameWeek&&supportsTeamHelps&&skillValues.usesTeamHelps(info.profile)){
+         teamStocks.push({actor:info.profile,count:active});
         }else if(m1&&info.skill==='Berry Burst'&&skillValues.berryBurstEnergy){
          const burst=skillValues.berryBurstEnergy(info.profile,
           berryUnits-(info.profile.berryEnergyPerItem||0));
@@ -189,6 +191,16 @@
       }
       h.foods=empty(foods);h.berries=0;h.berryEnergy=0;
       h.carryEnergy=0;h.count=0;h.skillStock=0;
+     }
+     if(teamStocks.length){
+      // Collect grant items at this boundary before cooking or switching.
+      // Normal held items have already used their share of the food bag.
+      const extra=skillValues.settleTeamHelp({team:prior.map(id=>source.get(id).profile),
+       stocks:teamStocks},bag,input.bagCapacity);
+      bag=extra.inventory;
+      berries+=extra.berry;
+      extraHelpBerry+=extra.berry;
+      foodOverflow+=extra.overflow;
      }
      if(optimize&&(availableDraws.length||batches.length))
       availableDraws=deps.m1Lite.collectDraws(availableDraws,batches,input.bagCapacity-sum(bag));
@@ -213,7 +225,7 @@
      const beforeBerry=berries,beforeSkill=skills;
      const tap=SLOTS.includes(w.slot);
      if(tap){
-      const error=collect();
+      const error=collect(i>1);
       if(error)return fail(error);
      }
      if(cookingMode&&tap){
@@ -386,6 +398,7 @@
      sneakyBerryEnergyExpected:R(sneaky),
      skillActivationsExpected:R(skillExpected),
      otherSkillsNotPricedExpected:R(skillUnpriced),
+     ...(supportsTeamHelps?{teamHelpBerryExpected:R(extraHelpBerry)}:{}),
      skippedRecipesDueToStock:blockedCooking,
      individualCarryOverflowWindows:fullWindows,
      forfeitedHeldItemsExpected:R(forfeited),
@@ -465,6 +478,7 @@
       '全体回復・料理チャンス・鍋拡張・食材ゲットなどの効果量はエナジーへ換算しない',
      m1?'Lv70固定の既存81レシピを使用。イベント料理倍率は該当成分に一度だけ適用':
       'レシピ表示エナジーを未指定の場合は基礎エナジー。大成功率は検証Wikiの仮説値',
+     ...(supportsTeamHelps?['追加おてつだいのきのみ・食材は発動側の編成で回収し、追加発動は計上しない']:[]),
      m1?'確認済みイベント補正のみ。未評価間接スキルと実げんき時系列は未接続':
       '公式イベントやEX補正・20/81新食材カタログは未接続。週間エナジーは未認証'
     ]});

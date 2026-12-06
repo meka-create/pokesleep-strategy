@@ -161,6 +161,10 @@
    if(adjusted.status!=='ROSTER_READY')
     return fail(adjusted.reason||'F5_M1_ROSTER_UNVERIFIED');
    const liveProfiles=adjusted.profiles;
+   const usesTeamHelps=p=>m1&&deps.skillValues.usesTeamHelps?.(p);
+   const supportsTeamHelps=liveProfiles.some(usesTeamHelps);
+   const rawById=new Map(liveProfiles.map(p=>[p.id,p]));
+   const legalSpecialTeam=ids=>deps.skillValues.legalSpecialTeam?.(ids.map(id=>rawById.get(id)))!==false;
    const profiles=deps.base.normalizeProfiles(liveProfiles);
    const people=new Map(profiles.map(p=>[p.id,p]));
    const eligible=new Set(profiles.map(p=>p.id));
@@ -184,13 +188,17 @@
    const nightTeams=new Map();
    const refreshNights=initial||(!ctx.autoSleep&&Array.isArray(deps.manualNights))||
     (ctx.autoSleep&&previous?.plan?.autoSleep===false);
-   if(refreshNights)for(const w of clock.windows.slice(anchorIndex+Number(!initial))){
+   for(const w of clock.windows.slice(anchorIndex+Number(!initial))){
     if(w.slot!=='sleep'||w.day<0)continue;
+    const i=clock.windows.indexOf(w);
+    if(!refreshNights&&legalSpecialTeam(old[i].team))continue;
     const indices=ctx.autoSleep?deps.auto.selectNight?.(liveProfiles,deps.skillValues,
      Math.min(w.hours,(Date.parse(w.endsAt)-anchor)/HOUR),fieldBonus):deps.manualNights?.[w.day];
     if(!five(indices)||indices.some(i=>!eligible.has('p'+i)))
      return fail('SLEEP_PARTIES_NOT_CONFIGURED');
-    nightTeams.set(w.day,indices.map(i=>'p'+i));
+    const ids=indices.map(i=>'p'+i);
+    if(!legalSpecialTeam(ids))return fail('F5_SPECIAL_TEAM_LIMIT');
+    nightTeams.set(w.day,ids);
    }
    const recipes=deps.base.normalizeRecipes(deps.recipes)
     .filter(r=>ctx.fields.food==='all'||r.type===ctx.fields.food);
@@ -237,7 +245,6 @@
    for(const r of (preferredIds.size?recipes.filter(x=>preferredIds.has(x.id)):[...recipes].sort((a,b)=>b.baseStrength-a.baseStrength).slice(0,7)))
     for(const f of foods)demand[f]+=r.requirements[f]||0;
    const totalDemand=Math.max(1,Object.values(demand).reduce((a,b)=>a+b,0));
-   const rawById=new Map(liveProfiles.map(p=>[p.id,p]));
    function directSkillPerHelp(id,team){
     const own=rawById.get(id);
     const burst=m1&&own?.skillCode==='Berry Burst';
@@ -352,7 +359,8 @@
     const [primary,secondary]=ids;
     const policy=deps.policy.validate({profiles:liveProfiles,
      primaryHealerId:primary,secondaryHealerId:secondary,
-     soloBonusCounts:soloOption?.eligibleBonusCounts,sleepScore:100});
+     soloBonusCounts:soloOption?.eligibleBonusCounts,
+     legalSpecialTeam:deps.skillValues.legalSpecialTeam,sleepScore:100});
     if(policy.status!=='POLICY_READY')return null;
     const choices={};
     let afternoon;
@@ -399,7 +407,24 @@
       !future?[old[i].team]:w.slot==='sleep'?[nightTeams.get(w.day)??old[i].team]:dayTeams(w.slot);
      const canCook=w.slot!=='sleep'&&(future||initial&&anchor===Date.parse(w.startsAt));
      const expanded=[];
+     const tap=w.slot!=='sleep',carry=w.source==='PREVIOUS_WEEK_SLEEP';
+     const supportByTeam=new Map();
+     if(supportsTeamHelps&&!carry)for(const team of teams){
+      if(!team.some(id=>usesTeamHelps(rawById.get(id))))continue;
+      const members=team.map(id=>rawById.get(id));
+      const helpers=members.filter(p=>p.helpingBonus).length;
+      const casts=members.filter(usesTeamHelps).map(actor=>{
+       const rate=actor.ratesByTeammateBonus[helpers-Number(Boolean(actor.helpingBonus))];
+       return {actor,count:deps.skillValues.teamHelpCastCount(actor,rate,
+        remaining*3600/(rate.helpSeconds*(tap ? .45 : 1)))};
+      });
+      supportByTeam.set(team,{members,casts,ready:deps.skillValues.teamHelpPending(members,casts,null)});
+     }
      for(const state of beam){
+      const extra=tap&&state.pendingTeamHelp?deps.skillValues.settleTeamHelp(
+       state.pendingTeamHelp,state.stock,player.bag):null;
+      const stock=extra?.inventory??state.stock;
+      const extraBerry=extra?.berry??0;
       const pot=Math.round(effectivePot*(w.day===6?2:1)*(ctx.fields.camp?1.5:1));
       const potChances=new Map();
       const chanceOf=size=>{
@@ -408,12 +433,12 @@
        if(!potChances.has(size))potChances.set(size,deps.m1Lite.potProbability(state.potOdds,size,effectivePot,w.day===6,ctx.fields.camp));
        return potChances.get(size);
       };
-      const tap=w.slot!=='sleep',availableDraws=optimize&&tap?deps.m1Lite.collectDraws(
-       state.draws,state.heldDraws,player.bag-Object.values(state.stock).reduce((a,b)=>a+b,0)):state.draws;
+      const availableDraws=optimize&&tap?deps.m1Lite.collectDraws(
+       state.draws,state.heldDraws,player.bag-Object.values(stock).reduce((a,b)=>a+b,0)):state.draws;
       const foodChances=new Map();
       const foodChance=r=>{
-       if(!availableDraws.length)return Number(foods.every(f=>state.stock[f]+1e-8>=r.requirements[f]));
-       if(!foodChances.has(r))foodChances.set(r,deps.m1Lite.mealFoodChance(state.stock,r.requirements,availableDraws));
+       if(!availableDraws.length)return Number(foods.every(f=>stock[f]+1e-8>=r.requirements[f]));
+       if(!foodChances.has(r))foodChances.set(r,deps.m1Lite.mealFoodChance(stock,r.requirements,availableDraws));
        return foodChances.get(r);
       };
       const feasible=!canCook?[]:recipes.filter(r=>chanceOf(r.size)>0&&foodChance(r)>0)
@@ -421,7 +446,7 @@
          Number(pref[a.type]===a.id&&(state.prefCount[a.type]||0)<remainingBudget[a.type])||
          b.baseStrength*chanceOf(b.size)*foodChance(b)-a.baseStrength*chanceOf(a.size)*foodChance(a)).slice(0,3);
       for(const dish of [null,...feasible]){
-       const eaten={...state.stock};
+       const eaten={...stock};
        const chanceFood=dish?foodChance(dish):1;
        if(dish)for(const f of foods)eaten[f]=Math.max(0,eaten[f]-dish.requirements[f]);
        let meal=dish?Math.floor(dish.baseStrength*(1+fieldBonus/100)+1e-9):0;
@@ -439,6 +464,9 @@
         afterMeal=optimize?deps.m1Lite.mixTasty(state.tasty,outcome.state,chanceMeal):outcome.state;
        }
        for(const team of teams){
+        const support=supportByTeam.get(team);
+        const pendingTeamHelp=support&&!tap&&state.pendingTeamHelp?deps.skillValues.teamHelpPending(
+         support.members,support.casts,state.pendingTeamHelp):support?.ready;
         const estimated=produce(eaten,team,remaining,w.slot,
          w.source==='PREVIOUS_WEEK_SLEEP',afterMeal,afterPot);
         const row=future||initial?{...old[i],team:[...team],recipeId:dish?.id||null}:
@@ -453,20 +481,21 @@
         const knownBefore=before===null?elapsedPart(old[i],anchor,true):null;
         row.energyForecast={version:1,from:future?w.startsAt:clock.asOf,before,
          ...(knownBefore?{knownBefore}:{}),
-         instant:{berry:0,meal,skill:0},
+         instant:{berry:extraBerry,meal,skill:0},
          spread:{berry:estimated.berry,meal:0,skill:estimated.skillEnergy}};
         const heldDraws=optimize?deps.m1Lite.mergeHeldDraws(
          tap?[]:state.heldDraws,estimated.draws,team):[];
         const retainedDraws=chanceFood<1?[]:availableDraws;
         expanded.push({stock:estimated.stock,heldDraws,draws:retainedDraws,
+         ...(pendingTeamHelp?{pendingTeamHelp}:{}),
          ...(strategy&&strategy!=='berry'?{...futureCredit[i](estimated.stock,estimated.tasty,estimated.potOdds,
           heldDraws.length?deps.m1Lite.collectDraws(retainedDraws,heldDraws,
            player.bag-Object.values(estimated.stock).reduce((a,b)=>a+b,0)):retainedDraws),
           }:{}),
-         berryTotal:(state.berryTotal||0)+estimated.berry,
-         skillTotal:(state.skillTotal||0)+estimated.skillEnergy,
+         berryTotal:(state.berryTotal||0)+estimated.berry+extraBerry,
+         skillTotal:(state.skillTotal||0)+estimated.skillEnergy+extraBerry,
          nextMealCredit:!strategy&&lookahead?lookahead[i](estimated.stock,estimated.tasty):0,
-         energy:state.energy+meal+estimated.berry+estimated.skillEnergy,
+         energy:state.energy+meal+estimated.berry+estimated.skillEnergy+extraBerry,
          prefCount:dish&&pref[dish.type]===dish.id?
           {...state.prefCount,[dish.type]:(state.prefCount[dish.type]||0)+chanceFood}:state.prefCount,
          slots:[...state.slots,row],tasty:estimated.tasty,potOdds:estimated.potOdds,

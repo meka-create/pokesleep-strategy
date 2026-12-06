@@ -164,33 +164,56 @@
     effect.value*Math.min(cap,rate.skillProbabilityPerEligibleHelp*helps*accepted):0;
    const burstCasts=p.skillCode==='Berry Burst'&&Number.isFinite(rate.skillProbabilityPerEligibleHelp)?
     Math.min(cap,rate.skillProbabilityPerEligibleHelp*helps*accepted):0;
-   return {id:p.id,direct,burstCasts,score:(berries+food*helps*accepted*100+direct)/hours};
+   const teamCasts=skillValues?.usesTeamHelps?.(p)?skillValues.teamHelpCastCount(p,rate,helps):0;
+   return {id:p.id,direct,burstCasts,teamCasts,score:(berries+food*helps*accepted*100+direct)/hours};
   }
   const holders=profiles.filter(p=>p.helpingBonus),others=profiles.filter(p=>!p.helpingBonus);
   const size=Math.min(5,profiles.length);
   const byId=new Map(profiles.map(p=>[p.id,p]));
+  const legal=team=>skillValues?.legalSpecialTeam?.(team.map(row=>byId.get(row.id)))!==false;
+  const hasSpecial=profiles.some(p=>p.specialTeamMember);
   function scoreTeam(team){
    const allyUnits=sum(team,row=>byId.get(row.id).berryEnergyPerItem||0);
-   return sum(team,row=>{
+   const base=sum(team,row=>{
     const profile=byId.get(row.id);
     const burst=row.burstCasts*(skillValues?.berryBurstEnergy?.(profile,
      allyUnits-(profile.berryEnergyPerItem||0))||0);
     return row.score+burst/hours;
    });
+   const stocks=team.filter(row=>row.teamCasts>0).map(row=>({actor:byId.get(row.id),count:row.teamCasts}));
+   const extra=stocks.length?skillValues.teamHelpYield(team.map(row=>byId.get(row.id)),stocks):null;
+   return base+(extra?(extra.berry+sum(Object.values(extra.food),n=>n)*100)/hours:0);
   }
   let best=null,bestScore=-Infinity;
   // At fixed holder count each member's speed is independent of the other identities.
   for(let n=Math.max(0,size-others.length);n<=Math.min(size,holders.length);n++){
    const withBonus=holders.map(p=>value(p,Math.max(0,n-1))).sort(compare);
    const without=others.map(p=>value(p,Math.min(4,n))).sort(compare);
-   const initial=[...withBonus.slice(0,n),...without.slice(0,size-n)];
-   const bench=[...withBonus.slice(n),...without.slice(size-n)];
+   const all=[...withBonus,...without];
+   let initial=[...withBonus.slice(0,n),...without.slice(0,size-n)];
+   if(hasSpecial&&!legal(initial)){
+    const plain=rows=>rows.filter(row=>!byId.get(row.id).specialTeamMember);
+    const a=plain(withBonus),b=plain(without);
+    const possible=[null,...all.filter(row=>byId.get(row.id).specialTeamMember)].flatMap(row=>{
+     const inA=Boolean(row&&byId.get(row.id).helpingBonus);
+     const x=n-Number(inA),y=size-n-Number(Boolean(row)&&!inA);
+     return x<0||y<0||x>a.length||y>b.length?[]:
+      [[...a.slice(0,x),...b.slice(0,y),...(row?[row]:[])]];
+    });
+    possible.sort((a,b)=>scoreTeam(b)-scoreTeam(a));
+    if(!possible.length)continue;
+    initial=possible[0];
+   }
+   const selected=new Set(initial.map(row=>row.id));
+   const bench=all.filter(row=>!selected.has(row.id));
    let team=initial,score=scoreTeam(team);
    // Check team-dependent gains without changing the Helping Bonus count.
-   if([...initial,...bench].some(row=>row.burstCasts>0)){
+   if([...initial,...bench].some(row=>row.burstCasts>0||row.teamCasts>0)){
     for(const replacement of bench)for(const [position,member] of initial.entries()){
      if(byId.get(replacement.id).helpingBonus!==byId.get(member.id).helpingBonus)continue;
-     const candidate=initial.with(position,replacement),candidateScore=scoreTeam(candidate);
+     const candidate=initial.with(position,replacement);
+     if(hasSpecial&&!legal(candidate))continue;
+     const candidateScore=scoreTeam(candidate);
      if(candidateScore>score){team=candidate;score=candidateScore;}
     }
    }
@@ -200,7 +223,7 @@
     best=team.sort(compare).concat([...withBonus,...without].filter(row=>!chosen.has(row.id)));
    }
   }
-  return best;
+  return best??[];
  }
  function selectNight(profiles,skillValues,hours=7.5,fieldBonus=0){
   return nightScores(profiles,skillValues,hours,fieldBonus).slice(0,5).map(p=>Number(p.id.slice(1)));
@@ -297,7 +320,9 @@
     {snapshot:deps.snapshot,traits:deps.traits,legal:deps.legal,
      rates:deps.rates,master:deps.master});
    if(basic?.status!=='READY')return fail(basic?.reason||'LEGAL_ROSTER_MISSING');
-   const elig=new Set(basic.profiles.map(p=>Number(p.id.slice(1))));
+   const basicByIndex=new Map(basic.profiles.map(p=>[Number(p.id.slice(1)),p]));
+   const legalSpecialTeam=indices=>deps.skillValues.legalSpecialTeam?.(
+    indices.map(i=>basicByIndex.get(i)))!==false;
    let nights=options.manualNights,alternative=null;
    if(ctx.autoSleep===true){
     const roster=m1?deps.m1Lite.withEvent(basic.profiles,event,deps.skillValues):basic;
@@ -317,15 +342,17 @@
      const weakest=chosen.filter(p=>p.direct>0).sort((a,b)=>a.direct-b.direct)[0];
      const bench=rows.slice(5).filter(p=>p.direct>0).sort((a,b)=>b.direct-a.direct)[0];
      if(!weakest||!bench||bench.direct<=weakest.direct)return nights[day];
-     return chosen.map(p=>Number((p===weakest?bench:p).id.slice(1)));
+     const candidate=chosen.map(p=>Number((p===weakest?bench:p).id.slice(1)));
+     return legalSpecialTeam(candidate)?candidate:nights[day];
     });
    }
    if(!Array.isArray(nights)||nights.length!==7||
-    nights.some(t=>!five(t)||t.some(i=>!elig.has(i))))
+    nights.some(t=>!five(t)||t.some(i=>!basicByIndex.has(i))))
     return fail('SLEEP_PARTIES_NOT_CONFIGURED');
+   if(nights.some(team=>!legalSpecialTeam(team)))return fail('SPECIAL_TEAM_LIMIT');
    const unknown=options.previousWeekSleepIndices==null;
    if(!unknown&&(!five(options.previousWeekSleepIndices)||
-    options.previousWeekSleepIndices.some(i=>!elig.has(i))))
+    options.previousWeekSleepIndices.some(i=>!basicByIndex.has(i))))
     return fail('PREVIOUS_SLEEP_INVALID');
    const copy={...ctx,autoSleep:false,hasSavedSleepSetting:true,
     fields:{...ctx.fields,source:null}};

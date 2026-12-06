@@ -131,6 +131,89 @@
    !Number.isFinite(own)||own<=0||!Number.isFinite(allyBerryEnergy)||allyBerryEnergy<0)return 0;
   return TABLES['Berry Burst'][level]*own+ALLY_BURST_COUNTS[level]*allyBerryEnergy;
  }
+ // Match the pinned help tables. The team's adjusted per-help yields
+ // already contain its berry, ingredient and field effects.
+ const HEAL_PULSE_HELPS=Object.freeze([1,2,2,3,4,4]);
+ const TEAM_HELPS=new Set(['Helper Boost','Extra Helpful S','Energizing Cheer S (Heal Pulse)']);
+ const usesTeamHelps=p=>TEAM_HELPS.has(p?.skillCode);
+ // Apply the special-Pokemon restriction to parties using the newly
+ // modeled legendary skills. Preserve legacy non-support sleep lineups.
+ function legalSpecialTeam(team){
+  const special=team.filter(p=>p?.specialTeamMember===true);
+  return special.length<=1||!special.some(usesTeamHelps);
+ }
+ function teamHelpQuantity(actor,team){
+  if(!usesTeamHelps(actor))return 0;
+  const level=actor.selectedMainSkillLevel;
+  if(actor.skillCode==='Energizing Cheer S (Heal Pulse)')return HEAL_PULSE_HELPS[level-1]||0;
+  if(actor.skillCode==='Extra Helpful S')return TABLES['Extra Helpful S'][level-1]||0;
+  if(!actor.pokemonType||!Number.isSafeInteger(actor.speciesId))return 0;
+  const distinct=new Set(team.filter(p=>p.pokemonType===actor.pokemonType&&
+   Number.isSafeInteger(p.speciesId)).map(p=>p.speciesId)).size;
+  return HELP_BOOST[distinct]?.[level-1]||0;
+ }
+ function teamHelpCastCount(profile,rate,helps){
+  const chance=rate.skillProbabilityPerEligibleHelp;
+  if(!Number.isFinite(chance)||chance<=0)return 0;
+  const items=(rate.berryItemsPerHelp||0)+Object.values(rate.ingredientCountsPerHelp).reduce((a,b)=>a+b,0);
+  const eligible=items>0&&Number.isFinite(profile.carryLimit)?Math.min(helps,profile.carryLimit/items):helps;
+  return Math.min(teamHelpStockCap(profile),eligible*chance);
+ }
+ const teamHelpStockCap=p=>['Skills','All'].includes(p.skillSpecialty)?2:1;
+ function teamHelpPending(team,casts,uncollected){
+  if(!casts?.length)return null;
+  const prior=uncollected?.stocks;
+  const stocks=casts.map(({actor,count})=>({actor,count:Math.min(teamHelpStockCap(actor),
+   count+(prior?.find(p=>p.actor.id===actor.id)?.count||0))})).filter(p=>p.count>0);
+  return stocks.length?{team,stocks}:null;
+ }
+ function teamHelpYield(team,stocks){
+  if(!stocks?.some(s=>s.count>0)||team.length!==5||!legalSpecialTeam(team))return null;
+  let everyone=0,totalPulse=0;
+  const excluded=new Map();
+  for(const {actor,count} of stocks){
+   const quantity=teamHelpQuantity(actor,team);
+   if(!quantity||count<=0||!team.some(member=>member.id===actor.id))continue;
+   const helps=quantity*count;
+   if(actor.skillCode==='Energizing Cheer S (Heal Pulse)'){
+    // Under the fixed-energy model, two distinct teammates are equally
+    // likely among the other four (reference optimizer).
+    totalPulse+=helps/2;
+    excluded.set(actor.id,(excluded.get(actor.id)||0)+helps/2);
+   }else everyone+=actor.skillCode==='Extra Helpful S'?helps/team.length:helps;
+  }
+  if(!everyone&&!totalPulse)return null;
+  const helpers=team.filter(p=>p.helpingBonus).length;
+  const food={};
+  let berry=0;
+  for(const member of team){
+   const rate=member.ratesByTeammateBonus[helpers-Number(Boolean(member.helpingBonus))];
+   const items=(rate.berryItemsPerHelp||0)+Object.values(rate.ingredientCountsPerHelp).reduce((a,b)=>a+b,0);
+   // Extra items have their own 999-item allowance. Normal pocket contents
+   // and next-proc probability remain independent of these bonus helps.
+   const count=Math.min(everyone+totalPulse-(excluded.get(member.id)||0),items>0?999/items:Infinity);
+   berry+=count*rate.berryEnergyPerHelp;
+   for(const [key,n] of Object.entries(rate.ingredientCountsPerHelp))
+    if(n>0)food[key]=(food[key]||0)+count*n;
+  }
+  return {berry,food};
+ }
+ function takeTeamHelpFood(inventory,food,capacity){
+  const incoming=Object.values(food).reduce((a,b)=>a+b,0);
+  if(!incoming)return {inventory,overflow:0};
+  const free=Math.max(0,capacity-Object.values(inventory).reduce((a,b)=>a+b,0));
+  const retained=Math.min(free,incoming);
+  if(!retained)return {inventory,overflow:incoming};
+  const stock={...inventory};
+  for(const [key,n] of Object.entries(food))stock[key]=(stock[key]||0)+n*retained/incoming;
+  return {inventory:stock,overflow:incoming-retained};
+ }
+ function settleTeamHelp(pending,inventory,capacity){
+  const result=pending?teamHelpYield(pending.team,pending.stocks):null;
+  return result?{...takeTeamHelpFood(inventory,result.food,capacity),berry:result.berry}:
+   {inventory,berry:0,overflow:0};
+ }
  return Object.freeze({TABLES,HELP_BOOST,RANDOM_CHARGE,CONTEXTUAL,maxLevel,
-  randomStrength,skillValue,berryBurstEnergy});
+  randomStrength,skillValue,berryBurstEnergy,usesTeamHelps,legalSpecialTeam,teamHelpQuantity,
+  teamHelpCastCount,teamHelpPending,teamHelpYield,takeTeamHelpFood,settleTeamHelp});
 });
