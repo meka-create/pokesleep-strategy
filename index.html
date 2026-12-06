@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="application-version" content="v173">
+<meta name="application-version" content="v174">
 <meta name="theme-color" content="#101a29"><meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="manifest" href="e7-manifest-v50.webmanifest?v=20261112-v77-app-label"><link rel="stylesheet" href="app/e7-settings-v56.css"><title>ポケスリ作戦室</title>
 <style>
@@ -292,7 +292,26 @@ setInterval(()=>{
 },60000);
 const explicit=new URLSearchParams(location.search).get('tab');
 activate(validTab(explicit)?explicit:initialTab());
-if('serviceWorker'in navigator&&['https:','http:'].includes(location.protocol))
- navigator.serviceWorker.register('e7-sw-v50.js',{scope:'./'}).catch(()=>{});
+if ('serviceWorker' in navigator && ['https:', 'http:'].includes(location.protocol)) {
+ const workers = navigator.serviceWorker;
+ const script = new URL('e7-sw-v50.js', location.href);
+ const legacyScope = new URL('e7-preview/', script);
+ const legacyScript = new URL('e7-sw-v50.js', legacyScope);
+ async function retireLegacy() {
+  const active = workers.controller;
+  if (active?.scriptURL !== script.href) return;
+  const registrations = await workers.getRegistrations();
+  const previous = registrations.find(registration => registration.scope === legacyScope.href);
+  if (previous) {
+   const generations = [previous.active, previous.waiting, previous.installing].filter(Boolean);
+   if (!generations.length || generations.some(worker => worker.scriptURL !== legacyScript.href)) return;
+   if (!await previous.unregister()) return;
+  }
+  active.postMessage({type:'retire-legacy-cache'});
+ }
+ workers.addEventListener('controllerchange', () => {retireLegacy().catch(()=>{});});
+ navigator.serviceWorker.register('e7-sw-v50.js',{scope:'./'})
+  .then(retireLegacy).catch(()=>{});
+}
 })();
 </script><script src="app/e7-settings-v56.js" defer></script></body></html>

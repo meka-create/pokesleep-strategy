@@ -9,7 +9,6 @@ on:
       - 'index.html'
       - 'scripts/verify-publication.mjs'
       - 'app/**'
-      - 'e7-preview/**'
       - 'e7-sw-v50.js'
       - 'e7-manifest-v50.webmanifest'
       - 'src/**'
@@ -45,4 +44,4 @@ jobs:
           set -euo pipefail
           npm run build
           node --test tests/e7-pre-f1-publish-guard.test.cjs
-          for file in app/*.js e7-sw-v50.js e7-preview/e7-sw-v50.js; do node --check "$file"; done
+          for file in app/*.js e7-sw-v50.js; do node --check "$file"; done

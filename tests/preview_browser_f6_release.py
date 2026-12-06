@@ -11,6 +11,7 @@ from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
 V172 = 'f95ff07c099aded5f75e6fb07a483ceb7b928b82'
+V173 = '5c25b119e98f08202c41fc2449c6497d88434934'
 PREFIX = '/pokesleep-strategy/'
 LEGACY = 'e7-preview/'
 WORKER = 'e7-sw-v50.js'
@@ -18,6 +19,10 @@ MANIFEST = 'e7-manifest-v50.webmanifest'
 
 
 class Handler(SimpleHTTPRequestHandler):
+    def end_headers(self):
+        self.send_header("Cache-Control", "no-store")
+        super().end_headers()
+
     def log_message(self, *_args):
         pass
 
@@ -33,7 +38,9 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_error(404)
             return
         self.path = '/' + self.path[len(PREFIX):]
-        self.directory = str(ROOT if self.server.released else self.server.prior)
+        self.directory = str(self.server.releases[self.server.stage])
+        if 'If-Modified-Since' in self.headers:
+            del self.headers['If-Modified-Since']
         if self.server.fail_asset and path == PREFIX + 'app/e7-select.css':
             self.send_error(503)
             return
@@ -53,13 +60,27 @@ def manifest_identity(page):
     return urljoin(f'{parsed.scheme}://{parsed.netloc}/', data['id']), start, urljoin(url, data['scope'])
 
 
-with tempfile.TemporaryDirectory() as prior, ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server:
-    files = ['index.html', 'e7-preview', 'src', 'f1', 'f3', 'f4', 'f5']
-    with subprocess.Popen(['git', 'archive', V172, *files], cwd=ROOT, stdout=subprocess.PIPE) as archive:
-        subprocess.run(['tar', 'xf', '-', '-C', prior], stdin=archive.stdout, check=True)
+def wait_for_state(page, expression, arg=None):
+    # Evaluate the resolved boolean on each attempt, including asynchronous state.
+    for _ in range(100):
+        if page.evaluate(expression, arg):
+            return
+        page.wait_for_timeout(150)
+    raise AssertionError(expression)
+
+
+def extract(commit, destination, files):
+    with subprocess.Popen(['git', 'archive', commit, *files], cwd=ROOT, stdout=subprocess.PIPE) as archive:
+        subprocess.run(['tar', 'xf', '-', '-C', destination], stdin=archive.stdout, check=True)
         assert archive.wait() == 0
-    server.prior = Path(prior)
-    server.released = False
+
+
+with tempfile.TemporaryDirectory() as prior, tempfile.TemporaryDirectory() as bridge, ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server:
+    extract(V172, prior, ['index.html', 'e7-preview', 'src', 'f1', 'f3', 'f4', 'f5'])
+    extract(V173, bridge, ['index.html', 'e7-sw-v50.js', 'e7-manifest-v50.webmanifest',
+                           'e7-preview', 'app', 'src', 'f1', 'f3', 'f4', 'f5'])
+    server.releases = [Path(prior), Path(bridge), ROOT]
+    server.stage = 0
     server.fail_asset = False
     Thread(target=server.serve_forever, daemon=True).start()
     origin = f'http://127.0.0.1:{server.server_port}'
@@ -90,14 +111,14 @@ with tempfile.TemporaryDirectory() as prior, ThreadingHTTPServer(('127.0.0.1', 0
           for(const [key,value] of Object.entries(entries))localStorage.setItem(key,value);
           await caches.open('pokesleep-strategy-sprites-fixture');
         }""", fixtures)
-        server.released = True
+        server.stage = 1
         server.fail_asset = True
         app = context.new_page()
         app.goto(base + '?tab=box#saved')
         app.locator('#view-box').wait_for()
-        app.wait_for_function("""async()=>{
+        wait_for_state(app, """async()=>{
          const registration=await navigator.serviceWorker.getRegistration(location.href);
-         return !!registration && !registration.installing;
+         return !registration?.installing;
         }""")
         assert app.evaluate('!navigator.serviceWorker.controller')
         # A root precache failure cannot remove the working v172 generation.
@@ -115,11 +136,11 @@ with tempfile.TemporaryDirectory() as prior, ThreadingHTTPServer(('127.0.0.1', 0
         assert app_manifest['id'] == './U5_Integrated_20261109_v50_E7.html'
         # Publish the legacy worker but keep the old client on its installed generation.
         existing.evaluate('async()=>{const reg=await navigator.serviceWorker.ready;await reg.update()}')
-        existing.wait_for_function('async()=>!!(await navigator.serviceWorker.ready).waiting')
+        wait_for_state(existing, 'async()=>!!(await navigator.serviceWorker.ready).waiting')
         existing.reload()
         assert existing.locator('meta[name=application-version]').get_attribute('content') == 'v172'
         existing.close()
-        app.wait_for_function("""async scope=>{
+        wait_for_state(app, """async scope=>{
          const reg=(await navigator.serviceWorker.getRegistrations()).find(r=>r.scope===scope);
          return reg?.active?.state==='activated' && !reg.waiting && !reg.installing;
         }""", arg=old_scope)
@@ -147,5 +168,41 @@ with tempfile.TemporaryDirectory() as prior, ThreadingHTTPServer(('127.0.0.1', 0
         fresh.wait_for_function('!!navigator.serviceWorker.controller')
         assert manifest_identity(fresh) == (old_identity,base,base)
         assert fresh.request.get(base + LEGACY + 'e7-select.js').status == 404
+        assert app.evaluate("async()=> (await caches.keys()).some(k=>k.startsWith('pokesleep-strategy-e7-v'))")
+        server.stage = 2
+        app.evaluate('async()=>{const reg=await navigator.serviceWorker.ready;await reg.update()}')
+        wait_for_state(app, 'async()=>!!(await navigator.serviceWorker.ready).waiting')
+        app.reload()
+        assert app.locator('meta[name=application-version]').get_attribute('content') == 'v173'
+        fresh.close()
+        app.close()
+        wait_for_state(sibling, """async base=>{
+         const registration=await navigator.serviceWorker.getRegistration(base);
+         return registration?.active?.state==='activated' && !registration.waiting &&
+          await caches.has('pokesleep-strategy-root-v174') && !await caches.has('pokesleep-strategy-root-v173');
+        }""", arg=base)
+        context.set_offline(True)
+        app = context.new_page()
+        app.goto(base + '?tab=box&releaseCheck=174')
+        assert app.locator('meta[name=application-version]').get_attribute('content') == 'v174'
+        wait_for_state(app, """async scope=>!(
+         (await navigator.serviceWorker.getRegistrations()).some(r=>r.scope===scope) ||
+         (await caches.keys()).some(k=>k.startsWith('pokesleep-strategy-e7-v'))
+        )""", arg=old_scope)
+        context.set_offline(False)
+        for suffix in ('', 'index.html',MANIFEST,WORKER):
+            assert app.request.get(base + LEGACY + suffix).status == 404
+        assert sibling.evaluate("""async()=>[
+          localStorage.getItem('sibling-fixture'),await caches.has('sibling-cache'),
+          await caches.has('pokesleep-strategy-sprites-fixture'),
+          (await navigator.serviceWorker.getRegistration()).scope
+        ]""") == ['preserved',True,True,origin+'/sibling-pwa/']
+        context.set_offline(True)
+        app.close()
+        app = context.new_page()
+        app.goto(base + '?tab=prep')
+        app.locator('#view-prep').wait_for()
+        assert app.locator('meta[name=application-version]').get_attribute('content') == 'v174'
+        assert app.evaluate('keys=>keys.map(key=>localStorage.getItem(key))', list(fixtures)) == list(fixtures.values())
         browser.close()
     server.shutdown()
