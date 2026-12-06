@@ -28,7 +28,7 @@ const selected=()=>val('pokesleep-strategy-u3-e3-v1:selected');
  const potValue=c=>store.readPot(localStorage,c);
  const potField=buildPotField();
  function potScope(c){
-  return c?.status==='CONTEXT_READY'?JSON.stringify([c.weekStart,c.eventId,
+  return c?.status==='CONTEXT_READY'&&c.clock?.phase==='DURING'?JSON.stringify([c.weekStart,c.eventId,
    c.inventoryRevision,c.conditionRevision,c.clock?.phase]):null;
  }
  function buildPotField(){
@@ -111,7 +111,7 @@ const selected=()=>val('pokesleep-strategy-u3-e3-v1:selected');
   if(changed||!scope)closePot(field);
   field.scope=scope;field.wrap.hidden=!scope;
   if(!scope){field.input.value='';return;}
-  field.title.textContent=c.clock.phase==='BEFORE'?'月曜朝の鍋拡張':'鍋拡張';
+  field.title.textContent='鍋拡張';
   field.button.disabled=pending;
   if(changed||field.popup.hidden||(doc.activeElement!==field.input&&field.input.validity.valid))
    field.input.value=potValue(c)||'';
@@ -179,8 +179,11 @@ const ctx=()=>{
  if(c.status!=='CONTEXT_READY')return c;
  // Keep any legacy record for backup, but do not READ it in the
  // lightweight planner: the 04:00-07:30 boundary is always unobserved.
+ const prep=store.PREPARATION_SKILLS,before=c.clock.phase==='BEFORE';
  return {...c,previousCarryRevision:null,
-  openingPotExtra:potValue(c),
+  preparationSkillBasis:prep.basis,
+  openingPotExtra:before?prep.potExtra:potValue(c),
+  openingTastyExtra:before?prep.tastyExtra:0,
   prepPreferenceRevision:localStorage.getItem(prepKey(c))||null};
 };
 const textNode=(tag,txt,cl)=>{
@@ -548,7 +551,7 @@ function renderEffective(){
 }
 function dataFingerprint(c){
  return JSON.stringify([c?.status,c?.eventId,c?.weekStart,c?.prepPreferenceRevision,c?.conditionRevision,
-  c?.inventoryRevision,c?.openingPotExtra,c?.autoSleep,c?.fields,c?.player,c?.savedBerrySetup,c?.previousCarryRevision,
+  c?.inventoryRevision,c?.openingPotExtra,c?.openingTastyExtra,c?.preparationSkillBasis,c?.autoSleep,c?.fields,c?.player,c?.savedBerrySetup,c?.previousCarryRevision,
   c?.privateBoxRows,localStorage.getItem(store.LEDGER),
   c?.autoSleep?null:localStorage.getItem(store.SLEEP_GLOBAL),
   localStorage.getItem(c?.eventId?store.key('plan',c.weekStart,c.eventId):'invalid'),
