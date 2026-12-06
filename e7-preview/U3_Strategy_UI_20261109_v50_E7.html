@@ -38,10 +38,18 @@ dialog.modal:not(.pokemon-detail-modal){inset:auto auto 0 50%;margin:0;transform
 .sleep-settings .sleep-auto-toggle{width:auto;min-height:44px;padding:5px 0;gap:7px;font-size:13px;white-space:nowrap}
 @media(max-width:350px){.sleep-settings .sleep-controls{gap:6px}.sleep-settings .sleep-auto-toggle{gap:5px;font-size:12px}.sleep-settings .section-head{gap:4px}}
 .plan-actions{display:grid;gap:8px}
-/* Maintenance 02 v169: directly editable pot increment on one row. */
-#m5-pot-control{display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:8px;margin:0 0 6px;padding:0 2px}
-#m5-pot-control .m5-pot-amount{display:flex;align-items:center;gap:5px;flex:none}
-#m5-pot-control input{font:inherit;font-variant-numeric:tabular-nums;width:76px;min-height:44px;padding:6px 8px;background:#112237;color:var(--text);border:1px solid #64778a;border-radius:9px;text-align:right}
+/* Maintenance 02 v170: same anchored overlay geometry and palette as Prep skills. */
+#m5-pot-control{position:relative;display:flex;justify-content:flex-end;margin:0 0 6px}
+#m5-additional-info-open{flex:0 0 auto;min-height:30px;border:1px solid #657f94;border-radius:9px;padding:5px 10px;background:#2a4259;color:#dfeaf6;font-size:11px;font-weight:750}
+#m5-additional-info-open[aria-expanded="true"]{border-color:#c39b5f;color:#ffdaa0}
+#m5-pot-popover{position:absolute;z-index:10;top:calc(100% + 5px);right:0;width:max-content;max-width:calc(100vw - 46px);background:#23384d;border:1px solid #768b9e;border-radius:11px;padding:8px 12px;box-shadow:0 9px 28px #000a;font-size:12px}
+#m5-pot-popover .m5-pot-row{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:3px 1px;white-space:nowrap}
+#m5-pot-popover .m5-pot-amount{display:flex;align-items:center;gap:4px;flex:none}
+#m5-pot-popover input{display:block;width:50px;height:25px;min-height:25px;padding:0 1px;border:1px solid #91a4b7;border-radius:7px;background:#17293b;color:#fff;font-size:12px;font-weight:800;line-height:1.2;text-align:center;font-variant-numeric:tabular-nums;appearance:textfield}
+#m5-pot-popover input::placeholder{font-size:12px;color:#8799aa;font-weight:400}
+#m5-pot-popover input::-webkit-inner-spin-button,#m5-pot-popover input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+#m5-pot-popover input:focus{background:#102133;border-color:#f0ca78}
+@media(max-width:370px){#m5-pot-popover input{height:23px;min-height:23px}}
 .plan-actions .btn{width:100%}
 .plan-actions .hint{margin-top:1px}
 .review-note,.forecast-panel{font-size:11px;color:var(--muted);margin:3px 0 11px;line-height:1.5}
