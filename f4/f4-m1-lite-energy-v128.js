@@ -239,7 +239,7 @@
   }
   // Delegate state validity and the critical reset transition to v102.
   const probe=kernel.initial({potExtra:0,tastyExtra:0});
-  if(probe.status!=='STATE_READY'||next.some(v=>!valid(v,0,1)))return fail('M1_TASTY_PROBABILITY_INVALID');
+  if(probe.status!=='STATE_READY'||next.some(v=>!valid(v,0,1+1e-12)))return fail('M1_TASTY_PROBABILITY_INVALID');
   return {status:'STATE_READY',potExtra:state.potExtra,
    tastyDistribution:next,weeklyEnergyCertified:false,writesSavedData:false};
  }

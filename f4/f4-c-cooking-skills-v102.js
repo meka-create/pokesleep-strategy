@@ -29,8 +29,9 @@
  const whole=(n,lo,hi)=>Number.isSafeInteger(n)&&n>=lo&&n<=hi;
  const finite=(n,lo,hi)=>typeof n==='number'&&Number.isFinite(n)&&n>=lo&&n<=hi;
  const round=n=>Math.round(n*1e6)/1e6;
+ // Adding probability branches can place a unit mass a few ULPs above one.
  const capDist=d=>Array.isArray(d)&&d.length===71&&
-  d.every(x=>finite(x,0,1))&&
+  d.every(x=>finite(x,0,1+1e-12))&&
   Math.abs(d.reduce((a,b)=>a+b,0)-1)<1e-8;
  const stateOK=s=>plain(s)&&s.status==='STATE_READY'&&
   whole(s.potExtra,0,200)&&capDist(s.tastyDistribution);

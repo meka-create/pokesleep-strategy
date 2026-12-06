@@ -476,7 +476,10 @@ try:
             ex_page.locator('#m5-current-tasty-extra').fill('70')
             ex_page.locator('#m5-current-tasty-extra').press('Enter')
             ex_page.locator('#e3-next[data-action="F4C_PROPOSE"]:not([disabled])').click()
-            ex_page.locator('#review-dialog .forecast-heading').get_by_text('残期間予測総エナジー').wait_for()
+            try:
+                ex_page.locator('#review-dialog .forecast-heading').get_by_text('残期間予測総エナジー').wait_for(timeout=4000)
+            except Exception as exc:
+                raise AssertionError((ex_page.locator('#e3-warning').text_content(), ex_page.locator('#review-dialog').get_attribute('open'), ex_page.locator('#review-dialog .forecast-heading').all_text_contents())) from exc
             ex_page.locator('#review-adopt').click()
             ex_page.wait_for_function('k=>Boolean(localStorage.getItem(k))',arg=partial_key)
             first=ex_page.evaluate('k=>JSON.parse(localStorage.getItem(k))',partial_key)

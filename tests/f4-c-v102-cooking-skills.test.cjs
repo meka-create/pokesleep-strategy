@@ -101,6 +101,19 @@ test('v102: tasty chance carries on failure, resets probabilistically on success
  assert.equal(k.cast(future,{skill:'Tasty Chance S',level:1,count:1},
   {skillValues:values}).state.tastyDistribution[70],1);
 });
+test('Maintenance 02: capped tasty stock survives floating-point rounding and resets on Sunday',()=>{
+ const lite=load('f4/f4-m1-lite-energy-v128.js');
+ const opening=k.initial({potExtra:0,tastyExtra:70});
+ const buff=lite.expectedTastyCast(opening,1,0.122,2,values,k);
+ assert.equal(buff.status,'STATE_READY',buff.reason);
+ assert(Math.abs(buff.tastyDistribution[70]-1)<1e-12);
+ const sunday=k.cook(buff,{baseEnergy:1000,successEnergy:3000,day:6,useCritical:true});
+ assert.equal(sunday.status,'COOKED',sunday.reason);
+ assert.equal(sunday.energyExpected,3000);
+ assert.equal(sunday.criticalProbability,1);
+ const monday=k.cook(sunday.state,{baseEnergy:1000,successEnergy:2000,day:0,useCritical:true});
+ assert.equal(monday.energyExpected,1100);
+});
 test('v102: ingredient magnet uses declared unlocked pool and respects bag capacity',()=>{
  const state=k.initial({potExtra:0,tastyExtra:0}),food=base.FOOD;
  const ev={skill:'Ingredient Magnet S',level:1,count:1,
