@@ -129,57 +129,16 @@ try:
         page.reload(wait_until='domcontentloaded')
         page.locator('#e3-next[data-action="F4C_PROPOSE"]:not([disabled])').wait_for(
           state='visible',timeout=20000)
-        # Maintenance 02 v170: compact anchored overlay, no layout shift.
+        # Pre-event proposals use planned prep buffs; no manual input.
         pot=page.locator('#m5-pot-control')
-        pot_open=pot.locator('#m5-additional-info-open')
-        pot_pop=pot.locator('#m5-pot-popover')
-        pot_input=pot.locator('#m5-current-pot-extra')
-        next_btn=page.locator('#e3-next')
-        assert pot_open.is_visible() and not pot_input.is_visible()
-        assert pot_open.inner_text()=='追加情報入力'
-        for width in (320,393,430):
-            page.set_viewport_size({'width':width,'height':852})
-            before_rect=next_btn.bounding_box()
-            card_rect=page.locator('#e3-primary').bounding_box()
-            button_rect=pot_open.bounding_box()
-            pot_open.click()
-            assert pot_open.get_attribute('aria-expanded')=='true'
-            assert pot_input.is_visible() and '月曜朝の鍋拡張' in pot_pop.inner_text()
-            popup_rect=pot_pop.bounding_box()
-            num=pot_input.bounding_box()
-            assert before_rect==next_btn.bounding_box()
-            assert card_rect==page.locator('#e3-primary').bounding_box()
-            assert abs(popup_rect['x']+popup_rect['width']-button_rect['x']-button_rect['width'])<1
-            assert abs(popup_rect['y']-button_rect['y']-button_rect['height']-5)<1
-            assert popup_rect['x']>=0 and popup_rect['x']+popup_rect['width']<=width
-            assert 23<=num['height']<=25 and num['width']==50
-            assert popup_rect['width']<220 and popup_rect['height']<60
-            assert pot_pop.locator('button').count()==0
-            assert pot_input.input_value()=='' and pot_input.get_attribute('placeholder')=='0'
-            pot_open.click()
-            assert not pot_pop.is_visible()
-            assert before_rect==next_btn.bounding_box()
-        page.set_viewport_size({'width':393,'height':852})
-        pot_open.click()
-        pot_input.fill('7')
-        # Pointerdown outside commits before the popup is hidden (even without blur).
-        page.locator('#e3-primary').click(position={'x':3,'y':3})
-        assert not pot_pop.is_visible()
+        assert not pot.is_visible()
+        pot_key='pokesleep-strategy-f4c-v112:pot:'+week+':'+quote(event,safe="~!*'()-._")
+        legacy_pot=json.dumps({'version':1,'weekStart':week,'eventId':event,
+          'conditionRevision':'f4b-conditions','inventoryRevision':'f4b-stock','extra':7})
+        page.evaluate('([k,v])=>localStorage.setItem(k,v)',[pot_key,legacy_pot])
         page.reload(wait_until='domcontentloaded')
         page.locator('#e3-next[data-action="F4C_PROPOSE"]:not([disabled])').wait_for()
-        assert not pot_pop.is_visible()
-        pot_open.click()
-        assert pot_input.input_value()=='7'
-        pot_input.fill('201')
-        pot_open.click()
-        assert pot_pop.is_visible() and not pot_input.evaluate('(el)=>el.validity.valid')
-        pot_input.fill('')
-        pot_input.press('Enter')
-        assert not pot_pop.is_visible()
-        pot_open.click()
-        assert pot_input.input_value()==''
-        pot_input.press('Escape')
-        assert not pot_pop.is_visible()
+        assert not pot.is_visible()
         assert page.locator('#f4c-carry-trigger').count()==0
         assert page.locator('#f4c-carry-entry').count()==0
         assert page.locator('#f4c-carry-edit').count()==0
@@ -240,6 +199,8 @@ try:
          'pokesleep-strategy-f4c-v112:plan:2026-11-16:manual%3A2026-11-16'))''')
         assert len(actual['slots'][0]['teamIds'])==0,'prior Sunday must stay unobserved'
         assert actual['previousWeekCarryUnknown'] is True
+        assert json.loads(actual['planningBasis'])[-1]=='PREP_MAX_200_70_V171'
+        assert page.evaluate('k=>localStorage.getItem(k)',pot_key)==legacy_pot
         assert page.evaluate('k=>localStorage.getItem(k)',legacy)=='{legacy-invalid-json'
         after=page.evaluate('(keys)=>Object.fromEntries(keys.map(k=>[k,localStorage.getItem(k)]))',list(seed))
         assert before==after,'Adoption must not mutate legacy mock plan or Box'
@@ -260,6 +221,7 @@ try:
         page.locator('#e3-next[data-action="F4C_REPROPOSE"]').wait_for(state='visible',timeout=15000)
         assert 'Lv.' in page.locator('#slots').inner_text()
         assert page.locator('#e3-next').inner_text()=='作戦を再提案'
+        assert not pot.is_visible()
         assert not page.locator('#e3-warning').is_visible()
         assert page.locator('#e3-warning').text_content()==''
         page.locator('#e3-next').click()
@@ -385,6 +347,8 @@ try:
             ex_page.locator('#week-content').wait_for(state='visible')
             before_ex=ex_page.evaluate('k=>JSON.parse(localStorage.getItem(k))',adopted_key)
             assert len(before_ex['slots'])==29 and before_ex['slots'][1]['energyForecast']
+            assert json.loads(before_ex['planningBasis'])[-1]=='PREP_MAX_200_70_V171'
+            assert not ex_page.locator('#m5-pot-control').is_visible()
             if not source:
                 nights=[w['teamIds'] for w in before_ex['slots'] if w['slot']=='sleep' and w['day']>=0]
                 assert len(nights)==7 and nights==[nights[0]]*7
@@ -400,6 +364,51 @@ try:
             ex_open=ex_pot.locator('#m5-additional-info-open')
             ex_pop=ex_pot.locator('#m5-pot-popover')
             ex_input=ex_pot.locator('#m5-current-pot-extra')
+            assert ex_open.is_visible() and not ex_input.is_visible()
+            assert ex_open.inner_text()=='追加情報入力'
+            for width in (320,393,430):
+                ex_page.set_viewport_size({'width':width,'height':852})
+                before_rect=ex_next.bounding_box()
+                card_rect=ex_page.locator('#e3-primary').bounding_box()
+                button_rect=ex_open.bounding_box()
+                ex_open.click()
+                assert ex_open.get_attribute('aria-expanded')=='true'
+                assert ex_input.is_visible() and '鍋拡張' in ex_pop.inner_text()
+                popup_rect=ex_pop.bounding_box()
+                num=ex_input.bounding_box()
+                assert before_rect==ex_next.bounding_box()
+                assert card_rect==ex_page.locator('#e3-primary').bounding_box()
+                assert abs(popup_rect['x']+popup_rect['width']-button_rect['x']-button_rect['width'])<1
+                assert abs(popup_rect['y']-button_rect['y']-button_rect['height']-5)<1
+                assert popup_rect['x']>=0 and popup_rect['x']+popup_rect['width']<=width
+                assert 23<=num['height']<=25 and num['width']==50
+                assert popup_rect['width']<220 and popup_rect['height']<60
+                assert ex_pop.locator('button').count()==0
+                assert ex_input.input_value()=='' and ex_input.get_attribute('placeholder')=='0'
+                ex_open.click()
+                assert not ex_pop.is_visible()
+                assert before_rect==ex_next.bounding_box()
+            ex_page.set_viewport_size({'width':393,'height':852})
+            ex_open.click()
+            ex_input.fill('7')
+            # Pointerdown outside commits before the popup is hidden (even without blur).
+            ex_page.locator('#e3-primary').click(position={'x':3,'y':3})
+            assert not ex_pop.is_visible()
+            ex_page.reload(wait_until='domcontentloaded')
+            ex_page.locator('#e3-next[data-action="F5_REPROPOSE"]:not([disabled])').wait_for()
+            assert not ex_pop.is_visible()
+            ex_open.click()
+            assert ex_input.input_value()=='7'
+            ex_input.fill('201')
+            ex_open.click()
+            assert ex_pop.is_visible() and not ex_input.evaluate('(el)=>el.validity.valid')
+            ex_input.fill('')
+            ex_input.press('Enter')
+            assert not ex_pop.is_visible()
+            ex_open.click()
+            assert ex_input.input_value()==''
+            ex_input.press('Escape')
+            assert not ex_pop.is_visible()
             assert ex_open.is_visible() and not ex_pop.is_visible()
             ex_open.click()
             assert ex_input.is_visible() and ex_input.input_value()==''
