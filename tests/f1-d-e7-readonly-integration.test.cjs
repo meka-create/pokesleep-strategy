@@ -10,7 +10,7 @@ const load=(file,root={},dependencies={})=>{
 };
 const snapshot=require('../f1/f1-b-target-source-v1.json');
 const traits=require('../f1/f1-b-help-traits-v1.json');
-const root={},scope=load('e7-preview/e7-inventory-scope-v78.js',root);
+const root={},scope=load('app/e7-inventory-scope-v78.js',root);
 const api=load('f1/f1-d-e7-input-v1.js',root);
 const legal=load('f1/f1-b-legal-build-v2.js',root);
 const rates=load('f1/f1-b-base-rates-v1.js',root,{'./f1-b-legal-build-v2.js':legal});
@@ -128,10 +128,10 @@ test('F1-D leaves E7 UI, E7 service worker, root and protected simulator unmodif
  const src=read('f1/f1-d-e7-input-v1.js');
  assert.doesNotMatch(src,/\.setItem\(|\.removeItem\(|indexedDB|document\./);
  const html=read('f1d-preview/index.html');
- assert.match(html,/src="\.\.\/e7-preview\/index\.html"/);
+ assert.match(html,/src="\.\.\/index\.html"/);
  assert.match(html,/\.\.\/f1\/f1-d-e7-input-v1\.js/);
  const ui=read('f1d-preview/f1-d-ui.js');
  assert.match(ui,/FIVE_FIXED|実個体5匹|7日間を仮計算/);
  assert.doesNotMatch(ui,/\.setItem\(|\.removeItem\(/);
- assert.match(read('e7-preview/U3_Strategy_UI_20261109_v50_E7.html'),/この画面の編成は表示用の仮提案/);
+ assert.match(read('app/U3_Strategy_UI_20261109_v50_E7.html'),/この画面の編成は表示用の仮提案/);
 });

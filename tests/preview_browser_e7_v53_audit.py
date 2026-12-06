@@ -11,7 +11,7 @@ class Quiet(SimpleHTTPRequestHandler):
         pass
 server=ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Quiet,directory=str(ROOT)))
 threading.Thread(target=server.serve_forever,daemon=True).start()
-URL=f'http://127.0.0.1:{server.server_port}/e7-preview/'
+URL=f'http://127.0.0.1:{server.server_port}/'
 try:
     with sync_playwright() as pw:
         browser=pw.chromium.launch(headless=True,args=['--no-sandbox','--disable-dev-shm-usage'])

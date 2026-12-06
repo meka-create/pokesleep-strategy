@@ -195,7 +195,7 @@ test('v102: no new public app writes or source leaks',()=>{
   'console.log','nickname','privateBoxRows'])
   assert(!code.includes(token),'unexpected: '+token);
  assert(!read('index.html').includes('f4-c-cooking-skills-v102'));
- assert(!read('e7-preview/index.html').includes('f4-c-cooking-skills-v102'));
+ assert(!read('index.html').includes('f4-c-cooking-skills-v102'));
 });
 
 test('M5 v165: F4 Monday breakfast uses confirmed carry once, only at sufficient capacity',()=>{

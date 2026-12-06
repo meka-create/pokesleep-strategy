@@ -1,7 +1,7 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
-const root=path.resolve(__dirname,'../e7-preview');
+const root=path.resolve(__dirname,'../app');
 const read=file=>fs.readFileSync(path.join(root,file),'utf8');
 const script=read('e7-event-delete-v71.js');
 function engine(){
@@ -137,7 +137,7 @@ test('F4-C v114: confirmed previous-Sunday roster is deleted only with its exact
 test('E7 v78: UI, shell, service worker and legacy paths use scoped deletion',()=>{
  const u3=read('U3_Strategy_UI_20261109_v50_E7.html');
  const u2=read('U2_Prep_Local_Ingredients_20261109_v50_E7.html');
- const parent=read('index.html'),sw=read('e7-sw-v50.js');
+ const parent=read('../index.html'),sw=read('../e7-sw-v50.js');
  assert.match(u3,/id="e7-event-delete"/);
  // Save and Delete must share exactly one row, never separate rows or simultaneous display.
  assert.equal((u3.match(/id="event-save"/g)||[]).length,1);
@@ -168,8 +168,8 @@ test('E7 v78: UI, shell, service worker and legacy paths use scoped deletion',()
  assert.match(u2,/旧形式の週一括初期化リンクは無効/);
  for(const f of [u2,u3,parent])assert.match(f,/e7-event-delete-v71\.js/);
  assert.match(sw,/'e7-event-delete-v71\.js'/);
- assert.match(sw,/pokesleep-strategy-e7-v84-shared-e1-footer-20261113/);
- assert.match(parent,/<title>ポケスリ作戦室 E7 v78<\/title>/);
+ assert.match(sw,/const CACHE='pokesleep-strategy-root-v[0-9]+'/ );
+ assert.match(parent,/<title>ポケスリ作戦室<\/title>/);
  for(const file of [u2,u3,parent]){
   for(const match of file.matchAll(/<script(?:[^>]*)>([\s\S]*?)<\/script>/g))
    assert.doesNotThrow(()=>new vm.Script(match[1]),'inline syntax error');

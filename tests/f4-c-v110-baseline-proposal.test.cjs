@@ -111,9 +111,9 @@ test('v110 forged chronology and healer teams fail closed, not shown as real pla
  }
 });
 test('v112 E7 uses ONLY existing proposal-review-adoption and sleep UI',()=>{
- const html=read('e7-preview/U3_Strategy_UI_20261109_v50_E7.html');
- const sw=read('e7-preview/e7-sw-v50.js');
- const viewer=read('e7-preview/e7-f4c-integrated-v112.js');
+ const html=read('app/U3_Strategy_UI_20261109_v50_E7.html');
+ const sw=read('e7-sw-v50.js');
+ const viewer=read('app/e7-f4c-integrated-v112.js');
  for(const id of ['e3-primary','e3-next','review-dialog','review-adopt',
   'sleep-open','auto-sleep','sleep-dialog','edit-dialog','week-content'])
   assert(html.includes('id="'+id+'"'));

@@ -187,10 +187,10 @@ test('F5: a review left open across the noon switch or freshness limit cannot re
 });
 test('F5: preview load, SW cache and event deletion include the exact-owner partial record',()=>{
  const read=p=>fs.readFileSync(path.resolve(__dirname,'..',p),'utf8');
- const html=read('e7-preview/U3_Strategy_UI_20261109_v50_E7.html');
- const ui=read('e7-preview/e7-f4c-integrated-v112.js');
- const sw=read('e7-preview/e7-sw-v50.js');
- const del=read('e7-preview/e7-event-delete-v71.js');
+ const html=read('app/U3_Strategy_UI_20261109_v50_E7.html');
+ const ui=read('app/e7-f4c-integrated-v112.js');
+ const sw=read('e7-sw-v50.js');
+ const del=read('app/e7-event-delete-v71.js');
  assert(html.includes('../f5/f5-midweek-v119.js'));
  assert(ui.includes('mid.reference(')&&ui.includes('mid.adopt(')&&ui.includes('mid.read('));
  assert(ui.includes('PAST_FORECAST_ONLY'));

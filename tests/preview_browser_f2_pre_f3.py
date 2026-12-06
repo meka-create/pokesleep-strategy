@@ -9,7 +9,7 @@ class Quiet(SimpleHTTPRequestHandler):
     def log_message(self,*args): pass
 server=ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Quiet,directory=str(ROOT)))
 threading.Thread(target=server.serve_forever,daemon=True).start()
-BASE=f'http://127.0.0.1:{server.server_port}/e7-preview/'
+BASE=f'http://127.0.0.1:{server.server_port}/'
 STATE={'sha':'a'*40,'rename':False,'offline':False}
 KEY='pokesleep-strategy-f2-upstream-catalog-v1'
 WEEK='2026-11-16'
@@ -78,7 +78,7 @@ try:
         page=context.new_page()
         errors=[]
         page.on('pageerror',lambda error: errors.append(str(error)))
-        page.goto(BASE+'U3_Strategy_UI_20261109_v50_E7.html?previewNow=2026-11-14T12:00',
+        page.goto(BASE+'app/U3_Strategy_UI_20261109_v50_E7.html?previewNow=2026-11-14T12:00',
                   wait_until='domcontentloaded')
         page.wait_for_function("""key=>{
           try{return JSON.parse(localStorage.getItem(key)||'null')?.revision==='a'.repeat(40)}

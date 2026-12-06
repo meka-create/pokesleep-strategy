@@ -1,7 +1,7 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
-const base=path.resolve(__dirname,'../e7-preview');
+const base=path.resolve(__dirname,'../app');
 const read=name=>fs.readFileSync(path.join(base,name),'utf8');
 const shared=read('e7-pokemon-detail-shared-v81.js');
 const style=read('e7-pokemon-detail-shared-v81.css');
@@ -43,10 +43,10 @@ test('E7 v81 shared status styles and scripts are loaded by both tabs, with Box-
  assert.match(style,/#pokemon-dialog \.status-portrait,#box-detail-dialog \.status-portrait/);
  assert.match(style,/#pokemon-dialog \.iv-key,#box-detail-dialog \.iv-key/);
  assert.match(style,/#pokemon-dialog \.iv-subskills,#box-detail-dialog \.iv-subskills/);
- const sw=read('e7-sw-v50.js');
+ const sw=read('../e7-sw-v50.js');
  for(const name of ['e7-pokemon-detail-shared-v81.js','e7-pokemon-detail-shared-v81.css'])
   assert.ok(sw.includes("'"+name+"'"),name);
- assert.match(sw,/pokesleep-strategy-e7-v84-shared-e1-footer-20261113/);
+ assert.match(sw,/const CACHE='pokesleep-strategy-root-v[0-9]+'/ );
 });
 test('E7 v81 no duplicate embedded ingredient artwork or metadata/skills tables in Strategy',()=>{
  assert.ok(strategy.length<190000,'U3 HTML must not re-embed the 20 image PNGs');

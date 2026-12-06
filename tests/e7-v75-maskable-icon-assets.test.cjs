@@ -4,7 +4,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
 const crypto=require('node:crypto');
-const root=path.join(__dirname,'..','e7-preview');
+const root=path.join(__dirname,'..','app');
 const hash=bytes=>crypto.createHash('sha1').update(Buffer.from('blob '+bytes.length+'\0')).update(bytes).digest('hex');
 const names={
  'apple-touch-icon.png':'1d35b50fe89c20f82f1b0b6718a1be84a2388392',
@@ -32,7 +32,7 @@ test('E7 v78 Pixel maskable PNG dimensions and signatures',()=>{
  }
 });
 test('E7 v78 manifest, shell and service worker choose new Pixel assets',()=>{
- const manifest=JSON.parse(fs.readFileSync(path.join(root,'e7-manifest-v50.webmanifest'),'utf8'));
+ const manifest=JSON.parse(fs.readFileSync(path.join(root,'../e7-manifest-v50.webmanifest'),'utf8'));
  assert.equal(manifest.name,'作戦室');
  assert.equal(manifest.short_name,'作戦室');
  assert.equal(manifest.id,'./U5_Integrated_20261109_v50_E7.html');
@@ -43,13 +43,13 @@ test('E7 v78 manifest, shell and service worker choose new Pixel assets',()=>{
  for(const size of [192,512]){
   const item=masks.find(x=>x.sizes===size+'x'+size);
   assert.ok(item);
-  assert.equal(item.src,'icons/icon-maskable-'+size+'.png?v=20261112-pixel4-safemargin');
+  assert.equal(item.src,'app/icons/icon-maskable-'+size+'.png?v=20261112-pixel4-safemargin');
   assert.equal(item.type,'image/png');
  }
- const sw=fs.readFileSync(path.join(root,'e7-sw-v50.js'),'utf8');
- const shell=fs.readFileSync(path.join(root,'index.html'),'utf8');
- assert.match(sw,/pokesleep-strategy-e7-v84-shared-e1-footer-20261113/);
+ const sw=fs.readFileSync(path.join(root,'../e7-sw-v50.js'),'utf8');
+ const shell=fs.readFileSync(path.join(root,'../index.html'),'utf8');
+ assert.match(sw,/const CACHE='pokesleep-strategy-root-v[0-9]+'/ );
  for(const size of [192,512])assert.ok(sw.includes("'icons/icon-maskable-"+size+".png'"));
- assert.match(shell,/<title>ポケスリ作戦室 E7 v78<\/title>/);
+ assert.match(shell,/<title>ポケスリ作戦室<\/title>/);
  assert.match(shell,/href="e7-manifest-v50\.webmanifest\?v=20261112-v77-app-label"/);
 });

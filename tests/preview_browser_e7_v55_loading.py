@@ -23,7 +23,7 @@ class Quiet(SimpleHTTPRequestHandler):
 
 server = ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(Quiet, directory=str(ROOT)))
 threading.Thread(target=server.serve_forever, daemon=True).start()
-base = f'http://127.0.0.1:{server.server_port}/e7-preview/'
+base = f'http://127.0.0.1:{server.server_port}/'
 trace_script = """
 (() => {
   if (window !== window.top) return;

@@ -10,8 +10,8 @@ function loadAdapter(relative){
  return sandbox.module.exports;
 }
 const Scope=loadAdapter('f1/f1-species-form-scope-v1.js');
-const BoxCsv=loadAdapter('e7-preview/e7-box-csv-v50.js');
-const root=path.resolve(__dirname,'../e7-preview');
+const BoxCsv=loadAdapter('app/e7-box-csv-v50.js');
+const root=path.resolve(__dirname,'../app');
 const window={};
 vm.runInNewContext(fs.readFileSync(path.join(root,'e7-species-v59.js'),'utf8'),{window});
 const catalog=window.PokeMaster.species;

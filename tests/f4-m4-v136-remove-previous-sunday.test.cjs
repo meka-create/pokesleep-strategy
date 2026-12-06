@@ -13,8 +13,8 @@ function load(p){
  return box.module.exports;
 }
 test('v136: both actual sleep UI and handlers have zero prior-Sunday entry controls',()=>{
- const html=read('e7-preview/U3_Strategy_UI_20261109_v50_E7.html');
- const ui=read('e7-preview/e7-f4c-integrated-v112.js');
+ const html=read('app/U3_Strategy_UI_20261109_v50_E7.html');
+ const ui=read('app/e7-f4c-integrated-v112.js');
  for(const old of ['f4c-carry-trigger','f4c-carry-entry','f4c-carry-edit',
   'f4c-carry-preview']){
   assert(!html.includes(old),'old HTML control still present: '+old);
@@ -44,7 +44,7 @@ test('v136: exactly 29 windows and 168h, with a 3.5h unobserved boundary',()=>{
 });
 test('v136: preserve legacy records as rollback-only, never erase or adopt by UI',()=>{
  const store=read('f4/f4-c-real-storage-v112.js');
- const ui=read('e7-preview/e7-f4c-integrated-v112.js');
+ const ui=read('app/e7-f4c-integrated-v112.js');
  assert.match(store,/function readCarry\(/);
  assert.match(store,/function saveCarry\(/);
  assert.match(ui,/legacy record for backup/);
@@ -52,8 +52,8 @@ test('v136: preserve legacy records as rollback-only, never erase or adopt by UI
  assert.doesNotMatch(ui,/store\.key\('carry'/);
 });
 test('v136: PWA offline cache includes simplified sleep UI revision',()=>{
- const cache=read('e7-preview/e7-sw-v50.js');
- assert.match(cache,/v136-no-prior-sunday-input/);
- const html=read('e7-preview/U3_Strategy_UI_20261109_v50_E7.html');
+ const cache=read('e7-sw-v50.js');
+ assert.match(cache,/const CACHE='pokesleep-strategy-root-v[0-9]+'/);
+ const html=read('app/U3_Strategy_UI_20261109_v50_E7.html');
  assert.match(html,/e7-f4c-integrated-v112\.js/);
 });

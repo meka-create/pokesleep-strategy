@@ -1,7 +1,7 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
-const read=n=>fs.readFileSync(path.resolve(__dirname,'../e7-preview',n),'utf8');
+const read=n=>fs.readFileSync(path.resolve(__dirname,'../app',n),'utf8');
 const js=read('e7-pokemon-detail-shared-v81.js');
 const css=read('e7-pokemon-detail-shared-v81.css');
 const plan=read('U3_Strategy_UI_20261109_v50_E7.html');

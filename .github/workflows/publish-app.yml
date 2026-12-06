@@ -8,14 +8,17 @@ on:
     paths:
       - 'index.html'
       - 'scripts/verify-publication.mjs'
+      - 'app/**'
       - 'e7-preview/**'
+      - 'e7-sw-v50.js'
+      - 'e7-manifest-v50.webmanifest'
       - 'src/**'
       - 'f1/**'
       - 'f3/**'
       - 'f4/**'
       - 'f5/**'
       - 'tests/e7-pre-f1-publish-guard.test.cjs'
-      - '.github/workflows/publish-e7-preview.yml'
+      - '.github/workflows/publish-app.yml'
   workflow_dispatch:
 
 permissions:
@@ -42,4 +45,4 @@ jobs:
           set -euo pipefail
           npm run build
           node --test tests/e7-pre-f1-publish-guard.test.cjs
-          for file in e7-preview/*.js; do node --check "$file"; done
+          for file in app/*.js e7-sw-v50.js e7-preview/e7-sw-v50.js; do node --check "$file"; done

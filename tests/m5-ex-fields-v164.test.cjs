@@ -12,7 +12,7 @@ function load(file){
 }
 const lite=load('f4/f4-m1-lite-energy-v128.js');
 const skills=load('f1/f1-c-skill-values-v1.js');
-const master=load('e7-preview/e7-master-v122.js');
+const master=load('app/e7-master-v122.js');
 const weekStart='2026-12-07';
 const greengrass='ワカクサ本島EX',cyan='シアンの砂浜EX';
 const types=['みず','エスパー','ひこう'];

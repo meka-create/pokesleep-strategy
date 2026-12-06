@@ -139,5 +139,5 @@ test('v100: no persistent writes or private identifiers; existing UI not changed
    assert(!js.includes(banned),f+': '+banned);
  }
  assert(!read('index.html').includes('f4-c-healer-search-v100.js'));
- assert(!read('e7-preview/index.html').includes('f4-c-healer-search-v100.js'));
+ assert(!read('index.html').includes('f4-c-healer-search-v100.js'));
 });

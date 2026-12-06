@@ -12,7 +12,7 @@ class Quiet(SimpleHTTPRequestHandler):
 
 server=ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Quiet,directory=str(ROOT)))
 threading.Thread(target=server.serve_forever,daemon=True).start()
-BASE=f'http://127.0.0.1:{server.server_port}/e7-preview/'
+BASE=f'http://127.0.0.1:{server.server_port}/'
 try:
     with sync_playwright() as pw:
         browser=pw.chromium.launch(headless=True,args=['--no-sandbox','--disable-dev-shm-usage'])
@@ -173,7 +173,7 @@ try:
         # A writer in another tab commits during confirmation. Reject this
         # attempt without rolling an untouched store back to its old snapshot.
         writer=context.new_page()
-        writer.goto(BASE+'e7-settings-v56.js')
+        writer.goto(BASE+'app/e7-settings-v56.js')
         writer.evaluate("localStorage.setItem('pokesleep-strategy-e7-v56-after-export','updated')")
         writer.close()
         page.locator('#e7-feedback-ok').click()

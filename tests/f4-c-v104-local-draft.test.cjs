@@ -171,7 +171,7 @@ test('v104: storage never touches accepted E7 records and source code is network
  for(const x of ['fetch(', 'indexedDB.open','console.log(',
   'document.cookie','history.replaceState'])
   assert(!text.includes(x),x);
- assert(!read('e7-preview/index.html').includes('f4-c-local-draft-v104.js'));
+ assert(!read('index.html').includes('f4-c-local-draft-v104.js'));
  assert(!read('index.html').includes('f4-c-local-draft-v104.js'));
  assert.equal(local.KEY,'pokesleep-strategy-f4c-v104:local-reference-only');
 });

@@ -5,7 +5,7 @@ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const root=path.resolve(__dirname,'..');
 const browser=vm.createContext({});
 for(const file of ['f1/f1-b-legal-build-v2.js','f1/f1-b-base-rates-v1.js',
- 'f1/f1-c-skill-values-v1.js','e7-preview/e7-master-v122.js',
+ 'f1/f1-c-skill-values-v1.js','app/e7-master-v122.js',
  'f4/f4-f1b-roster-adapter-v1.js','f4/f4-c-healer-policy-v100.js','f4/f4-c-auto-v112.js']){
  vm.runInContext(fs.readFileSync(path.join(root,file),'utf8'),browser,{filename:file});
 }

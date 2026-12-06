@@ -10,10 +10,10 @@ test('E7 v57 three-dot menu, dedicated player and backup modals (Chromium)',
 
 test('E7 v57 menu exposes only two settings dialogs and preserves backup safety',()=>{
  const assert=require('node:assert/strict'),fs=require('node:fs');
- const base=path.resolve(__dirname,'../e7-preview');
+ const base=path.resolve(__dirname,'../app');
  const read=p=>fs.readFileSync(path.join(base,p),'utf8');
- const shell=read('index.html'),bridge=read('e7-unified-bridge-v51.js');
- const settings=read('e7-settings-v56.js'),sw=read('e7-sw-v50.js');
+ const shell=read('../index.html'),bridge=read('e7-unified-bridge-v51.js');
+ const settings=read('e7-settings-v56.js'),sw=read('../e7-sw-v50.js');
  assert.equal((shell.match(/class="view"/g)||[]).length,3);
  assert.equal((shell.match(/id="tab-(?:plan|prep|box)"/g)||[]).length,3);
  assert.match(shell,/e7-settings-v56\.css/);
@@ -37,7 +37,7 @@ test('E7 v57 menu exposes only two settings dialogs and preserves backup safety'
  assert.match(settings,/__pokesleepE7ResetRevoked=true/);
  assert.match(settings,/await PokeUI\.confirm\(msg/);
  assert.match(sw,/'e7-settings-v56\.js','e7-settings-v56\.css'/);
- assert.match(sw,/pokesleep-strategy-e7-v84-shared-e1-footer/);
+ assert.match(sw,/const CACHE='pokesleep-strategy-root-v[0-9]+'/ );
  const vm=require('node:vm');
  new vm.Script(settings);new vm.Script(bridge);new vm.Script(sw);
 });

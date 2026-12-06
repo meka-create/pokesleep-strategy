@@ -10,7 +10,7 @@ class Quiet(SimpleHTTPRequestHandler):
     def log_message(self,*args): pass
 server=ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Quiet,directory=str(ROOT)))
 threading.Thread(target=server.serve_forever,daemon=True).start()
-BASE=f'http://127.0.0.1:{server.server_port}/e7-preview/'
+BASE=f'http://127.0.0.1:{server.server_port}/'
 WEEK='2026-11-16'
 OWNER='manual:'+WEEK
 PREF='pokesleep-strategy-e7-'
@@ -41,7 +41,7 @@ try:
             page=context.new_page()
             errors=[]
             page.on('pageerror',lambda e:errors.append(str(e)))
-            base=BASE+'U2_Prep_Local_Ingredients_20261109_v50_E7.html?eventStart='+WEEK+\
+            base=BASE+'app/U2_Prep_Local_Ingredients_20261109_v50_E7.html?eventStart='+WEEK+\
                 '&eventId='+quote(OWNER,safe='')+'&previewNow=2026-11-17T09:00'
             page.goto(base,wait_until='domcontentloaded')
             assert page.locator('#goal-panel .food').count()==20
@@ -150,7 +150,7 @@ try:
             assert page.locator('#inventory-panel input[data-key="apple"]').input_value()=='27'
             assert not errors,'U2 errors: '+str(errors[:3])
             # The Box tab reads its existing saved records; no import or schema change.
-            page.goto(BASE+'U4_Box_Preview_20261109_v50_E7.html',wait_until='domcontentloaded')
+            page.goto(BASE+'app/U4_Box_Preview_20261109_v50_E7.html',wait_until='domcontentloaded')
             page.evaluate('(pairs)=>{for(const [k,v] of Object.entries(pairs))localStorage.setItem(k,v)}',{
                 PREF+'box-v1':json.dumps(box),PREF+'player-v1':json.dumps(player)})
             page.reload(wait_until='domcontentloaded')
@@ -213,7 +213,7 @@ try:
                 JSON.stringify({version:1,source:'pokesleep-tool-header-mapped',items}));
               localStorage.removeItem('pokesleep-strategy-u3-e3-v1:selected');
             }""",box['items']+[extra])
-            page.goto(BASE+'U3_Strategy_UI_20261109_v50_E7.html?previewNow=2026-11-08T12:00',wait_until='domcontentloaded')
+            page.goto(BASE+'app/U3_Strategy_UI_20261109_v50_E7.html?previewNow=2026-11-08T12:00',wait_until='domcontentloaded')
             assert page.evaluate('()=>Boolean(window.PokeE7PokemonDetail)')
             # Date/phase gate may hide settings before an event is selected.
             # Trigger the existing handler without altering saved conditions.

@@ -8,7 +8,7 @@ const root=path.resolve(__dirname,'..'),read=p=>fs.readFileSync(path.join(root,p
 const load=p=>{const env={module:{exports:{}},globalThis:{}};
  vm.runInNewContext(read(p),env,{filename:p,timeout:20000});
  return env.module.exports;};
-const opt=load('f3/f3-stockpile-v120.js'),recipes=load('e7-preview/e7-recipes-v122.js');
+const opt=load('f3/f3-stockpile-v120.js'),recipes=load('app/e7-recipes-v122.js');
 const projection=load('f3/f3-m4-food-preference-v133.js');
 const cats=['curry','salad','dessert'],selectedRecipes={
  curry:'curry_25',salad:'salad_51',dessert:'dessert_78'};
@@ -98,15 +98,15 @@ test('v135: exclusive per-category 21 allowed, all-food event still max 21 combi
  assert.equal(a.reason,'NO_ROOM');
 });
 test('v135: F3 UI and F4 checks explicitly use one food mode and caveat',()=>{
- const f3=read('e7-preview/e7-f3-prep-goals-v88.js');
- const prefs=read('e7-preview/e7-prep-settings-v120.js');
- const ui=read('e7-preview/e7-f4c-integrated-v112.js');
- const sw=read('e7-preview/e7-sw-v50.js');
+ const f3=read('app/e7-f3-prep-goals-v88.js');
+ const prefs=read('app/e7-prep-settings-v120.js');
+ const ui=read('app/e7-f4c-integrated-v112.js');
+ const sw=read('e7-sw-v50.js');
  for(const s of [f3,prefs,ui])assert.match(s,/ALTERNATIVE_WEEKLY_FOOD/);
  assert.doesNotMatch(f3,/料理内訳/);
  assert.match(f3,/base\.preparationMode==='ALTERNATIVE_WEEKLY_FOOD'/);
  assert.match(prefs,/備蓄後の空き/);
  assert.match(ui,/preparationMode:c\.fields\.food==='all'/);
- assert.match(sw,/v135-exclusive-food-max/);
+ assert.match(sw,/const CACHE='pokesleep-strategy-root-v[0-9]+'/ );
  assert.doesNotMatch(read('f3/f3-stockpile-v120.js'),/localStorage|setItem\(/);
 });

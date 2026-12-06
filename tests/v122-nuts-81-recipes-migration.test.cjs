@@ -9,10 +9,10 @@ const load=p=>{
  vm.runInNewContext(read(p),ctx,{filename:p});
  return ctx.module.exports;
 };
-const recipes=load('e7-preview/e7-recipes-v122.js'),master=load('e7-preview/e7-master-v122.js');
+const recipes=load('app/e7-recipes-v122.js'),master=load('app/e7-master-v122.js');
 const calc=load('f3/f3-stockpile-v120.js');
 const e={window:{}};
-vm.runInNewContext(read('e7-preview/e7-e1-core-v84.js'),e,{filename:'e7-e1-core-v84.js'});
+vm.runInNewContext(read('app/e7-e1-core-v84.js'),e,{filename:'e7-e1-core-v84.js'});
 const E1=e.window.PokeE7E1;
 const newDishes=[
  ['curry_nut_naan_20261116','curry','タネばくだんナンカレー',7950,{corn:12,pumpkin:12,nuts:15},39],
@@ -88,7 +88,7 @@ test('v122: explicit in-event save upgrades 19-food timeline and retains its eve
  assert.equal(stocked.topups.nuts,Math.max(0,stocked.goals.nuts-5));
 });
 test('v122: both 5x4 tiles put nuts immediately to the right of avocado',()=>{
- const html=read('e7-preview/U2_Prep_Local_Ingredients_20261109_v50_E7.html');
+ const html=read('app/U2_Prep_Local_Ingredients_20261109_v50_E7.html');
  const goal=html.match(/<div class="grid goal-grid">([\s\S]*?)<\/div><div class="row total">/)[1];
  const stock=html.match(/<div class="grid actual-grid">([\s\S]*?)<\/div><div class="row total">/)[1];
  const extract=fragment=>Array.from(fragment.matchAll(/<span class="name">([^<]+)<\/span>/g),x=>x[1]);
@@ -98,13 +98,13 @@ test('v122: both 5x4 tiles put nuts immediately to the right of avocado',()=>{
   'めざましコーヒー','ずっしりカボチャ','つやつやアボカド','ひとくちナッツ']);
  assert.match(stock,/data-item="nuts"/);
  assert.match(stock,/data-key="nuts"/);
- const image=fs.readFileSync(path.join(root,'e7-preview/assets/ingredients/ingredient-20.png'));
+ const image=fs.readFileSync(path.join(root,'app/assets/ingredients/ingredient-20.png'));
  assert.equal(image.toString('hex',0,8),'89504e470d0a1a0a');
  assert.equal(image.readUInt32BE(16),256);assert.equal(image.readUInt32BE(20),256);
  const hash=require('node:crypto').createHash('sha1');
  hash.update(Buffer.from('blob '+image.length+'\0','utf8'));hash.update(image);
  assert.equal(hash.digest('hex'),'29cd95052c370da268108d319f2017c147517056','Use verified online image, never screenshot crop');
- const sw=read('e7-preview/e7-sw-v50.js');
+ const sw=read('e7-sw-v50.js');
  assert.match(sw,/Array.from\(\{length:20\}/);
 });
 test('v122: F4 and F5 are wired to 20 codes and 81 recipes without claiming event bonus',()=>{

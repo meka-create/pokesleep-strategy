@@ -1,7 +1,7 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
-const ROOT=path.resolve(__dirname,'../e7-preview');
+const ROOT=path.resolve(__dirname,'../app');
 const read=name=>fs.readFileSync(path.join(ROOT,name),'utf8');
 const CORE=read('e7-e1-core-v84.js'),FOOTER=read('e7-footer-nav-v84.js');
 const files={
@@ -70,10 +70,10 @@ test('E7 v84 only the intended pages load canonical E1 and all 3 mount the share
  assert.match(FOOTER,/chosen\.weekStart===week&&chosen\.eventId===eventId/);
  assert.match(FOOTER,/watchPacket\(\)/);
  assert.match(FOOTER,/refreshReproposalDot\(\)/);
- const sw=read('e7-sw-v50.js');
+ const sw=read('../e7-sw-v50.js');
  for(const f of ['e7-e1-core-v84.js','e7-footer-nav-v84.js'])
   assert(sw.includes("'"+f+"'"),f);
- assert.match(sw,/pokesleep-strategy-e7-v84-shared-e1-footer-20261113/);
+ assert.match(sw,/const CACHE='pokesleep-strategy-root-v[0-9]+'/ );
  for(const js of [CORE,FOOTER])new vm.Script(js);
 });
 function navigation(mode,selection,query,more={}){
@@ -91,7 +91,7 @@ function navigation(mode,selection,query,more={}){
  const store={getItem:k=>localMap.has(k)?localMap.get(k):null};
  let assigned=null;
  const location={
-  href:'https://example.com/e7-preview/'+({prep:'U2_Prep_Local_Ingredients_20261109_v50_E7.html',
+  href:'https://example.com/app/'+({prep:'U2_Prep_Local_Ingredients_20261109_v50_E7.html',
     plan:'U3_Strategy_UI_20261109_v50_E7.html',box:'U4_Box_Preview_20261109_v50_E7.html'}[mode])+query,
   search:query,assign:url=>{assigned=url}
  };

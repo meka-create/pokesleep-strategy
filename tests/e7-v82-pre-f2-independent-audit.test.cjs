@@ -3,15 +3,15 @@
  * Snapshot labels refer to the source catalog, not the user's private CSV. */
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),vm=require('node:vm');
-const ROOT=path.resolve(__dirname,'..'),E7=path.join(ROOT,'e7-preview');
+const ROOT=path.resolve(__dirname,'..'),E7=path.join(ROOT,'app');
 const text=p=>fs.readFileSync(path.join(ROOT,p),'utf8');
 const blob=p=>{const data=fs.readFileSync(path.join(ROOT,p));return crypto.createHash('sha1')
  .update(Buffer.from('blob '+data.length+'\0','utf8')).update(data).digest('hex');};
-const catalog=JSON.parse(text('e7-preview/e7-species-v59.js').match(/root\.PokeMaster=\{species:(\[[\s\S]*?\])\};/)[1]);
+const catalog=JSON.parse(text('app/e7-species-v59.js').match(/root\.PokeMaster=\{species:(\[[\s\S]*?\])\};/)[1]);
 const targets=JSON.parse(text('f1/f1-b-target-source-v1.json')).targets;
-const shared=text('e7-preview/e7-pokemon-detail-shared-v81.js');
-const css=text('e7-preview/e7-pokemon-detail-shared-v81.css');
-const cssBox=text('e7-preview/e7-box-detail-v60.css');
+const shared=text('app/e7-pokemon-detail-shared-v81.js');
+const css=text('app/e7-pokemon-detail-shared-v81.css');
+const cssBox=text('app/e7-box-detail-v60.css');
 const normalize=v=>String(v||'').normalize('NFKC').replace(/\s*\(/g,' (').trim();
 test('pre-F2 independent audit: all 249 canonical species/forms map to supported type colors; 66 F1 targets covered',()=>{
  const root={PokeMaster:{species:catalog}};
@@ -35,7 +35,7 @@ test('pre-F2 independent audit: all 249 canonical species/forms map to supported
 test('pre-F2 independent audit: 20 shared ingredient icons exactly match both U2 grids and precached assets',()=>{
  const root={};vm.runInNewContext(shared,{window:root});
  const icons=root.PokeE7PokemonDetail.ingredientIcons;
- const u2=text('e7-preview/U2_Prep_Local_Ingredients_20261109_v50_E7.html');
+ const u2=text('app/U2_Prep_Local_Ingredients_20261109_v50_E7.html');
  const rows=[...u2.matchAll(/<img class="pic" src="(assets\/ingredients\/ingredient-\d{2}\.png)"[^>]*>[\s\S]{0,400}?<span class="name">([^<]+)<\/span>/g)];
  assert.equal(Object.keys(icons).length,20);
  assert.equal(rows.length,40,'20 icons in both food views');
@@ -45,15 +45,12 @@ test('pre-F2 independent audit: 20 shared ingredient icons exactly match both U2
   assert.equal(icons[rows[i][2]],rows[i][1],rows[i][2]);
   assert(fs.existsSync(path.join(E7,rows[i][1])),rows[i][1]);
  }
- const sw=text('e7-preview/e7-sw-v50.js');
+ const sw=text('e7-sw-v50.js');
  assert.match(sw,/Array\.from\(\{length:20\}/);
  for(const file of ['e7-pokemon-detail-shared-v81.js','e7-pokemon-detail-shared-v81.css'])
   assert(sw.includes("'"+file+"'"),file);
- const fileList=sw.match(/const FILES=\[([\s\S]+?)\];/)[1];
- for(const match of fileList.matchAll(/'([^']+)'/g)){
-  const file=match[1];
-  assert(fs.existsSync(path.join(E7,file)),'missing precache file '+file);
- }
+ const files=require('node:vm').runInNewContext(sw.split('const allowed=')[0]+';FILES');
+ for(const file of files)assert(fs.existsSync(path.join(ROOT,file)),'missing precache file '+file);
 });
 test('pre-F2 independent audit: Box-only CSS has no common status implementations left',()=>{
  assert(cssBox.length<1700,'duplicated CSS still present in Box adapter');
@@ -72,14 +69,14 @@ test('pre-F2 independent audit: Box-only CSS has no common status implementation
 });
 test('pre-F2 independent audit: immutable STEP2 reference, Box ownership and E7 PWA identity',()=>{
  assert.equal(blob('src/simulator.js'),'f32a6ec04b0a89c950b04a3b2364fa95702dbd39');
- const box=text('e7-preview/U4_Box_Preview_20261109_v50_E7.html');
- const plan=text('e7-preview/U3_Strategy_UI_20261109_v50_E7.html');
+ const box=text('app/U4_Box_Preview_20261109_v50_E7.html');
+ const plan=text('app/U3_Strategy_UI_20261109_v50_E7.html');
  assert.match(box,/id="box-delete"/);
  assert.doesNotMatch(plan,/id="box-delete"/);
  assert.match(box,/E7BoxDetail\.render\(item\)/);
  assert.match(plan,/PokeE7PokemonDetail\.render\('plan'/);
- assert(text('e7-preview/e7-inventory-scope-v78.js').includes("return PREFIX+week+':'+encodeURIComponent(id)+':timeline';"));
- const m=JSON.parse(text('e7-preview/e7-manifest-v50.webmanifest'));
+ assert(text('app/e7-inventory-scope-v78.js').includes("return PREFIX+week+':'+encodeURIComponent(id)+':timeline';"));
+ const m=JSON.parse(text('e7-manifest-v50.webmanifest'));
  assert.equal(m.name,'作戦室');
  assert.equal(m.id,'./U5_Integrated_20261109_v50_E7.html');
  assert.equal(m.icons.filter(i=>i.purpose==='maskable').length,2);

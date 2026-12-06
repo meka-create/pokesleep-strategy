@@ -2,9 +2,9 @@
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const read=p=>fs.readFileSync(path.resolve(__dirname,'..',p),'utf8');
-const css=read('e7-preview/e7-pokemon-detail-shared-v81.css');
-const box=read('e7-preview/U4_Box_Preview_20261109_v50_E7.html');
-const js=read('e7-preview/e7-box-individual-stats-v105.js');
+const css=read('app/e7-pokemon-detail-shared-v81.css');
+const box=read('app/U4_Box_Preview_20261109_v50_E7.html');
+const js=read('app/e7-box-individual-stats-v105.js');
 test('v105 dialog equal inset, no close row spacer, reset scroll',()=>{
  assert.match(css,/padding:15px 15px 23px/);
  assert.match(css,/position:absolute;top:15px;right:15px;z-index:2/);
@@ -12,13 +12,13 @@ test('v105 dialog equal inset, no close row spacer, reset scroll',()=>{
  assert.match(box,/detail\.showModal\(\);detail\.scrollTop=0/);
 });
 test('v105 source order, offline assets and read-only isolation',()=>{
- const sw=read('e7-preview/e7-sw-v50.js');
+ const sw=read('e7-sw-v50.js');
  assert.match(sw,/'e7-box-individual-stats-v105.js'/);
  assert(box.indexOf('../f1/f1-b-legal-build-v2.js')<box.indexOf('e7-box-individual-stats-v105.js'));
  assert(box.indexOf('e7-box-individual-stats-v105.js')<box.indexOf('e7-box-detail-v60.js'));
  assert.doesNotMatch(js,/localStorage|sessionStorage|setItem|removeItem|sendBeacon/);
- assert.match(read('e7-preview/e7-box-detail-v60.js'),/PokeE7BoxStats\.calculate\(item\)/);
- new vm.Script(js);new vm.Script(read('e7-preview/e7-box-detail-v60.js'));
+ assert.match(read('app/e7-box-detail-v60.js'),/PokeE7BoxStats\.calculate\(item\)/);
+ new vm.Script(js);new vm.Script(read('app/e7-box-detail-v60.js'));
 });
 test('v105 real F1-B 60-level Blastoise, incomplete CSV and out-of-scope cases',async()=>{
  const snapshot=require('../f1/f1-b-target-source-v1.json');

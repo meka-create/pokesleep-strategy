@@ -130,9 +130,9 @@ test('ingredient picks use each unlocked yield, include smaller boxes and omit z
  }
 });
 test('F3-B UI only renders read-only optional scenario, keeps root and F1 calculation unmodified',()=>{
- const ui=get('e7-preview/e7-f3-prep-goals-v88.js');
- const prep=get('e7-preview/U2_Prep_Local_Ingredients_20261109_v50_E7.html');
- const sw=get('e7-preview/e7-sw-v50.js');
+ const ui=get('app/e7-f3-prep-goals-v88.js');
+ const prep=get('app/U2_Prep_Local_Ingredients_20261109_v50_E7.html');
+ const sw=get('e7-sw-v50.js');
  assert.match(ui,/PokeF3ProductionScenario/);
  assert.match(ui,/const raw=localStorage\.getItem\('pokesleep-strategy-e7-box-v1'\)/);
  assert.match(ui,/targetIngredients:base\.demand/);
@@ -144,7 +144,7 @@ test('F3-B UI only renders read-only optional scenario, keeps root and F1 calcul
  assert.match(prep,/src="\.\.\/f1\/f1-b-base-rates-v1\.js"/);
  assert.match(sw,/f3-b-production-scenario-v1\.js/);
  assert.match(sw,/f1-b-target-source-v1\.json/);
- assert.match(sw,/v89-f3-b-20261113/);
+ assert.match(sw,/const CACHE='pokesleep-strategy-root-v[0-9]+'/ );
  assert(!get('index.html').includes('f3-b-production-scenario-v1.js'));
  assert(!get('src/simulator.js').includes('PokeF3ProductionScenario'));
 });

@@ -9,7 +9,7 @@ class Quiet(SimpleHTTPRequestHandler):
  def log_message(self,*args): pass
 server=ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Quiet,directory=str(ROOT)))
 threading.Thread(target=server.serve_forever,daemon=True).start()
-BASE=f'http://127.0.0.1:{server.server_port}/e7-preview/'
+BASE=f'http://127.0.0.1:{server.server_port}/'
 FILES={
  'plan':'U3_Strategy_UI_20261109_v50_E7.html',
  'prep':'U2_Prep_Local_Ingredients_20261109_v50_E7.html',
@@ -78,7 +78,7 @@ try:
     standalone=context.new_page()
     standalone.set_viewport_size({'width':width,'height':850})
     standalone.on('pageerror',lambda error:errors.append(str(error)))
-    standalone.goto(BASE+file,wait_until='domcontentloaded')
+    standalone.goto(BASE+'app/'+file,wait_until='domcontentloaded')
     standalone.wait_for_function("""()=>{
       const f=document.getElementById('e6-footer');
       return document.readyState==='complete'&&window.PokeUI&&f&&

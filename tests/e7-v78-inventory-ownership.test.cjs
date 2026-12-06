@@ -1,6 +1,6 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
-const root=path.resolve(__dirname,'../e7-preview');
+const root=path.resolve(__dirname,'../app');
 const read=name=>fs.readFileSync(path.join(root,name),'utf8');
 const scope={window:{},Date,JSON,encodeURIComponent};
 vm.runInNewContext(read('e7-inventory-scope-v78.js'),scope);
@@ -99,5 +99,5 @@ test('E7 v78 every event-aware screen and shared footer imports the same resolve
  assert.match(u2,/PokeE7InventoryScope\.writeKey\(week,validEventId\?selectedEventId:null\)/);
  assert.match(u3,/PokeE7InventoryScope\.read\(localStorage,eventInfo\.start,e3Selected\.id\)/);
  assert.match(read('e7-unified-bridge-v51.js'),/PokeE7InventoryScope\.read\(localStorage,week,id\)/);
- assert.match(read('e7-sw-v50.js'),/'e7-inventory-scope-v78\.js'/);
+ assert.match(read('../e7-sw-v50.js'),/'e7-inventory-scope-v78\.js'/);
 });

@@ -45,6 +45,6 @@ test('F5 prestart: immutable 04:00/29-window boundaries and no premature formal 
  assert.match(release,/const PINNED_RELEASE_SHA=null/);
  const local=read('f4/f4-c-local-draft-v104.js');
  assert.match(local,/officialPlanAdopted:false,weeklyEnergyCertified:false/);
- assert.doesNotMatch(read('e7-preview/index.html'),/f4-c-local-draft-v104\.js/);
+ assert.doesNotMatch(read('index.html'),/f4-c-local-draft-v104\.js/);
  assert.doesNotMatch(read('index.html'),/f4-c-local-draft-v104\.js/);
 });

@@ -184,5 +184,5 @@ test('v103: accepted E7 plan/data and public root remain unchanged; release gate
   '.removeItem(','console.log','privateBoxRows','nickname'])
   assert(!code.includes(s),'unexpected unsafe symbol: '+s);
  assert(!read('index.html').includes('f4-c-banquet-release-v103.js'));
- assert(!read('e7-preview/index.html').includes('f4-c-banquet-release-v103.js'));
+ assert(!read('index.html').includes('f4-c-banquet-release-v103.js'));
 });

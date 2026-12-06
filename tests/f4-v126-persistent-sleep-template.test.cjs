@@ -7,7 +7,7 @@ const load=p=>{const sandbox={module:{exports:{}},globalThis:{},TextEncoder};
  return sandbox.module.exports;};
 const store=load('f4/f4-c-real-storage-v112.js');
 const root={};
-vm.runInNewContext(fs.readFileSync(path.resolve(__dirname,'../e7-preview/e7-event-delete-v71.js'),'utf8'),
+vm.runInNewContext(fs.readFileSync(path.resolve(__dirname,'../app/e7-event-delete-v71.js'),'utf8'),
  {globalThis:root},{timeout:15000});
 const deletion=root.PokeE7EventDeletion;
 const opaque=i=>'f4c_'+String(i).padStart(8,'0')+'-0000-4000-8000-000000000000';
@@ -118,17 +118,17 @@ test('v126: invalid box/ledger identity and corrupt preference fail without over
  assert.equal(s.getItem(store.SLEEP_GLOBAL),'{"version":1,"kind":"INVALID"}');
 });
 test('v126: copied nights, manual mode, deletion and preview use the same player-wide source',()=>{
- const real=fs.readFileSync(path.resolve(__dirname,'../e7-preview/e7-f4c-integrated-v112.js'),'utf8');
- const mock=fs.readFileSync(path.resolve(__dirname,'../e7-preview/U3_Strategy_UI_20261109_v50_E7.html'),'utf8');
- const sw=fs.readFileSync(path.resolve(__dirname,'../e7-preview/e7-sw-v50.js'),'utf8');
+ const real=fs.readFileSync(path.resolve(__dirname,'../app/e7-f4c-integrated-v112.js'),'utf8');
+ const mock=fs.readFileSync(path.resolve(__dirname,'../app/U3_Strategy_UI_20261109_v50_E7.html'),'utf8');
+ const sw=fs.readFileSync(path.resolve(__dirname,'../e7-sw-v50.js'),'utf8');
  assert.match(real,/store\.migrateSleep\(localStorage,c,refs\)/);
  assert.match(real,/store\.saveSleep\(localStorage,c,s\.refs,teams,\{changedDays,expectedRaw:s\.globalRaw\}\)/);
  assert.match(real,/saveNight\(teams,editFingerprint,\[sleepDay\]\)/);
  assert.match(mock,/const MANUAL_SLEEP_GLOBAL='pokesleep-strategy-u3-e3-v1:manual-sleep-template-v126'/);
  assert.match(mock,/let manualSleep=readGlobalManualSleep\(\)/);
  assert.match(mock,/if\(!storeSleepPreference\(\)\)/);
- assert.match(sw,/v126-persistent-sleep/);
- assert(!fs.readFileSync(path.resolve(__dirname,'../e7-preview/e7-event-delete-v71.js'),'utf8')
+ assert.match(sw,/const CACHE='pokesleep-strategy-root-v[0-9]+'/ );
+ assert(!fs.readFileSync(path.resolve(__dirname,'../app/e7-event-delete-v71.js'),'utf8')
   .includes('sleep-template-global-v126'),'event deletion cannot target global sleep');
 });
 

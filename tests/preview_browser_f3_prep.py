@@ -10,7 +10,7 @@ class Quiet(SimpleHTTPRequestHandler):
     def log_message(self,*args): pass
 server=ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Quiet,directory=str(ROOT)))
 threading.Thread(target=server.serve_forever,daemon=True).start()
-BASE=f'http://127.0.0.1:{server.server_port}/e7-preview/'
+BASE=f'http://127.0.0.1:{server.server_port}/'
 WEEK='2026-11-16'
 ID1='manual:'+WEEK
 ID2='manual:'+WEEK+'-2'
@@ -59,7 +59,7 @@ def records(event_id,categories,unknown_food=False):
     suf=WEEK+':'+quote(event_id,safe="~!*'()-._")
     return {PREF+suf+':conditions':chosen,PREP+suf:prep}
 def url(event_id):
-    return BASE+'U2_Prep_Local_Ingredients_20261109_v50_E7.html?eventStart='+WEEK+\
+    return BASE+'app/U2_Prep_Local_Ingredients_20261109_v50_E7.html?eventStart='+WEEK+\
        '&eventId='+quote(event_id,safe='')+'&previewNow=2026-11-15T10:00'
 def check_goals(page):
     chips=page.locator('#inventory-panel .target-chip').count()
@@ -244,7 +244,7 @@ try:
         page.locator('#save-inventory').click()
         page.evaluate("([k,id,w])=>localStorage.setItem(k,JSON.stringify({id,weekStart:w}))",
                       [PREF+'selected',ID1,WEEK])
-        page.goto(BASE+'U3_Strategy_UI_20261109_v50_E7.html?eventStart='+WEEK,
+        page.goto(BASE+'app/U3_Strategy_UI_20261109_v50_E7.html?eventStart='+WEEK,
                   wait_until='domcontentloaded')
         assert page.locator('#stock-gate').evaluate('(el)=>el.hidden')
 

@@ -147,5 +147,5 @@ test('v101: existing root, private box and accepted E7 remain untouched',()=>{
    assert(!js.includes(banned),banned);
  }
  assert(!read('index.html').includes('f4-c-item-aware-rank-v101.js'));
- assert(!read('e7-preview/index.html').includes('f4-c-item-aware-rank-v101.js'));
+ assert(!read('index.html').includes('f4-c-item-aware-rank-v101.js'));
 });

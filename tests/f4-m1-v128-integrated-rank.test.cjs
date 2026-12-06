@@ -9,7 +9,7 @@ function load(p){
 const lite=load('f4/f4-m1-lite-energy-v128.js'),
  cooking=load('f4/f4-c-cooking-skills-v102.js'),
  skillValues=load('f1/f1-c-skill-values-v1.js'),
- recipes=load('e7-preview/e7-recipes-v122.js'),
+ recipes=load('app/e7-recipes-v122.js'),
  ranker=load('f4/f4-c-item-aware-rank-v101.js'),
  search=load('f4/f4-c-healer-search-v100.js'),
  policy=load('f4/f4-c-healer-policy-v100.js'),
@@ -122,7 +122,7 @@ test('M5: Lapis Skill Week Berry Burst changes the winning 29-window team and sk
  }
  const snapshot=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../f1/f1-b-target-source-v1.json')));
  const traits=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../f1/f1-b-help-traits-v1.json')));
- const master=load('e7-preview/e7-master-v122.js');
+ const master=load('app/e7-master-v122.js');
  const pokemon='ジュカイン',level=60;
  const sceptile={pokemon,level,mainSkill:'きのみバースト',skillLevel:3,
   ing1:'とくせんエッグ',ing2:'めざましコーヒー',ing3:'ふといながねぎ',

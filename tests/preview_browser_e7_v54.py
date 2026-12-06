@@ -12,7 +12,7 @@ class Quiet(SimpleHTTPRequestHandler):
 
 server=ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Quiet,directory=str(ROOT)))
 threading.Thread(target=server.serve_forever,daemon=True).start()
-BASE=f'http://127.0.0.1:{server.server_port}/e7-preview/'
+BASE=f'http://127.0.0.1:{server.server_port}/'
 try:
     with sync_playwright() as pw:
         browser=pw.chromium.launch(headless=True,args=['--no-sandbox','--disable-dev-shm-usage'])
@@ -52,10 +52,10 @@ try:
         # Core files and all ingredient images must survive an offline PWA launch.
         assert page.evaluate("""async()=>{
           const reg=await navigator.serviceWorker.ready;
-          const names=(await caches.keys()).filter(k=>k.startsWith('pokesleep-strategy-e7-'));
+          const names=(await caches.keys()).filter(k=>k.startsWith('pokesleep-strategy-root-'));
           if(names.length!==1)return false;
           const cache=await caches.open(names[0]);
-          const base=new URL('assets/ingredients/',reg.scope);
+          const base=new URL('app/assets/ingredients/',reg.scope);
           const hits=await Promise.all(Array.from({length:20},(_,i)=>
             cache.match(new URL('ingredient-'+String(i+1).padStart(2,'0')+'.png',base))));
           return hits.every(Boolean);
