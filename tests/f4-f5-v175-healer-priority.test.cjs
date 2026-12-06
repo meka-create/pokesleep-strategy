@@ -160,3 +160,90 @@ test('v175 event and both EX effects reach the common recovery gate and priority
   assert.equal(x.status,'PROVISIONAL',x.reason);assert.equal(y.status,'PROVISIONAL',y.reason);
  }
 });
+
+test('v176 draw probabilities honor batches, exclusive outcomes, carry room and missed pot spending',()=>{
+ const model=deps.m1Lite;
+ const pool=['potato','corn','pumpkin'];
+ const actor={id:'p0',skillCode:'Ingredient Draw S',skillSpecialty:'Skills',
+  ingredientDrawPool:pool,selectedMainSkillLevel:7};
+ const batch=model.forecastDraw(actor,1,deps.skillValues);
+ const mixed=model.collectDraws([],[batch],36);
+ const potato={potato:30},twoFoods={potato:30,corn:18};
+ const chance=(stock,recipe,draws=mixed)=>model.mealFoodChance(stock,recipe,draws);
+ // Each of two stock slots gives a specific food with probability (1/2)/3.
+ close(chance({potato:28},potato),11/36);
+ close(chance({potato:11},potato),1/36);
+ close(chance({potato:28,corn:17},twoFoods),1/18);
+ close(chance({potato:28,corn:17},twoFoods,mixed.slice(0,1)),0);
+ close(chance({potato:30},potato),1);
+ close(chance({potato:30},{potato:30,mushroom:1}),0);
+ close(chance({potato:28},potato,model.collectDraws([],[batch],17)),0);
+ assert.equal(model.collectDraws(mixed,[batch],100).length,3);
+ const low=model.forecastDraw({...actor,selectedMainSkillLevel:1},1,deps.skillValues);
+ close(chance({potato:24},potato,model.collectDraws([],[low],36)),1/36);
+ assert.equal(model.forecastDraw({...actor,skillCode:'Ingredient Draw S (Super Luck)'},1,deps.skillValues),null);
+ assert.deepEqual([...model.mergeHeldDraws([batch],[],['p1'])],[]);
+ assert.equal(model.mergeHeldDraws([batch],[batch],['p0'])[0].mean,2);
+ const capacityBatch=model.windowDraw({...actor,carryLimit:6},
+  {berryItemsPerHelp:1,ingredientCountsPerHelp:{pumpkin:1},skillProbabilityPerEligibleHelp:.5},2,deps.skillValues);
+ assert.equal(model.mergeHeldDraws([capacityBatch],[capacityBatch],['p0'])[0].mean,1.5);
+ const pot=model.spendPot(new Map([[0,.5],[18,.5]]),95,80,false,false,.5,.25);
+ close(pot.get(18),.375);
+ close(pot.get(0),.625);
+});
+
+test('v176 real legal Sandslash: F4 and F5 credit a meal, preserve ordinary stock and do not guarantee a draw',()=>{
+ const common=['サーナイト','ニンフィア','ライチュウ','カメックス','キテルグマ','フシギバナ'].map(n=>row(n));
+ const sd=row('サンドパン',50,7,'Careful',trigger),alt=row('タツベイ',50,3);
+ const book=deps.recipes.find(r=>r.id==='salad_51');
+ const sunday='2026-12-13T10:00:00+09:00';
+ const setup=(actor,at,potato,mushroom=27)=>context([...common,actor],at,field,{
+  fields:{field,source:null,camp:false,food:'salad'},player:{bag:800,pot:69,bonuses:{[field]:50}},
+  inventoryValues:{...context(common).inventoryValues,...Object.fromEntries(
+   Object.entries({...book.requirements,potato,mushroom}).map(([k,v])=>[deps.master.ingredients[k],v]))}
+ });
+ const meals=result=>{
+  assert.equal(result.status,'PROVISIONAL',result.reason);
+  return result.slots.filter(w=>w.recipeId===book.id);
+ };
+ const profile=profiles([...common,sd]).get('p6');
+ assert.deepEqual([...profile.ingredientDrawPool].sort(),['corn','potato','pumpkin']);
+ assert.deepEqual(Object.keys(profile.ratesByTeammateBonus[0].ingredientCountsPerHelp),['pumpkin']);
+ const weekly=full(setup(sd,PRE,28)).result;
+ const [f4]=meals(weekly);
+ assert.equal(meals(weekly).length,1);
+ assert(f4.energyForecast.instant.meal>0&&f4.energyForecast.instant.meal<217857.3);
+ const mid=remaining(setup(sd,sunday,28));
+ const [f5]=meals(mid);
+ assert.equal(meals(mid).length,1);
+ assert.equal(f5.slot,'evening');
+ // Independently derive the three retained slot probabilities from the
+ // legal profile: 2h in the active remainder, then 6h until dinner.
+ const foodRoll=hours=>Math.min(2,Math.min(hours*3600/(2171.96*.45),22/(.9136+.1296))*.0794)/6;
+ close(f5.energyForecast.instant.meal,217857.3*(1-(1-foodRoll(2))*(1-foodRoll(6))**2));
+ const [normal]=meals(remaining(setup(alt,sunday,28)));
+ close(normal.energyForecast.instant.meal,217857.3);
+ const [stocked]=meals(remaining(setup(sd,sunday,30)));
+ assert.equal(stocked.slot,'noon');
+ close(stocked.energyForecast.instant.meal,217857.3);
+ assert.equal(meals(remaining(setup(sd,sunday,28,26))).length,0);
+});
+
+test('v176 Sandslash uses the existing event and both EX skill-level and rate rule sets',()=>{
+ const sd=row('サンドパン',50,5,'Careful',trigger),rows=[...A,sd];
+ const source={id:'pokesleep-tool:synthetic_skill:'+W,start:W,upstreamRevision:'synthetic-test',
+  verifiedEffects:{skillTrigger:1.5,skillLevel:1},verifiedTarget:{specialty:'Skills'}};
+ for(const [f,types,factor,amount] of [[field,favorite,1,16],
+  ['ワカクサ本島EX',['ground','water','flying'],.9,18],
+  ['シアンの砂浜EX',['water','psychic','flying'],1.35,16]]){
+  const c=context(rows,PRE,f,{eventId:source.id,fields:{field:f,source,camp:false,food:'salad'},
+   savedBerrySetup:{types,exEffect:'skill'}});
+  const model=deps.m1Lite,event=model.event(c,deps.master);
+  const adjusted=model.withEvent([...profiles(rows,false,types).values()],event,deps.skillValues);
+  assert.equal(adjusted.status,'ROSTER_READY',adjusted.reason);
+  const actor=adjusted.profiles.at(-1),rate=actor.ratesByTeammateBonus[0];
+  close(rate.helpSeconds,2171.96*factor);
+  close(rate.skillProbabilityPerEligibleHelp,.1191);
+  assert.equal(model.forecastDraw(actor,model.drawMean(actor,rate,10),deps.skillValues).amount,amount);
+ }
+});

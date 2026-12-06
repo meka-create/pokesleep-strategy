@@ -137,7 +137,9 @@
     if(m1&&cooking.status!=='STATE_READY')return fail('M1_TASTY_STATE_INVALID');
     let potOdds=new Map([[input.openingPotExtra??0,1]]);
     let casts=0,ingredientAdded=0,potUsed=0,ingredientMissed=0;
+    let availableDraws=[];
     function collect(){
+     const batches=[];
      // A tap at 07:30/12:00/18:00 collects only the CURRENT on-field
      // party BEFORE any new team is selected.
      const berryUnits=prior.reduce((total,id)=>total+(source.get(id).profile.berryEnergyPerItem||0),0);
@@ -175,6 +177,9 @@
           active,info.skillCap,skillValues,deps.cookingSkills);
          if(next.status!=='STATE_READY')return next.reason||'M1_TASTY_CAST_INVALID';
          cooking=next;
+        }else if(optimize&&info.profile.ingredientDrawPool){
+         const batch=deps.m1Lite.forecastDraw(info.profile,active,skillValues);
+         if(batch)batches.push(batch);
         }else if(optimize&&effect.unit==='POT_CAPACITY_DELTA'&&effect.status==='BASE_VALUE_ONLY'){
          potOdds=deps.m1Lite.potCast(potOdds,effect.value,active,info.skillCap);
         }else skillUnpriced+=active;
@@ -183,6 +188,8 @@
       h.foods=empty(foods);h.berries=0;h.berryEnergy=0;
       h.carryEnergy=0;h.count=0;h.skillStock=0;
      }
+     if(optimize&&(availableDraws.length||batches.length))
+      availableDraws=deps.m1Lite.collectDraws(availableDraws,batches,input.bagCapacity-sum(bag));
      return null;
     }
     function switchTo(ids){
@@ -248,7 +255,7 @@
        (overrides[a.id]??a.baseStrength)||a.id.localeCompare(b.id));
       dish=possible[0]||null;
      }
-     let potChance=1;
+     let potChance=1,foodChance=1;
      if(optimize&&dish){
       potChance=deps.m1Lite.potProbability(potOdds,dish.size,input.potCapacity,w.day===6,input.camp);
       if(potChance<=0){dish=null;blockedCooking++;missed=true;}
@@ -256,7 +263,12 @@
      if(dish){
       if(!recipeMap.has(dish.id))return fail('UNKNOWN_RECIPE');
       if(!optimize&&dish.size>pot)return fail('RECIPE_POT_LIMIT');
-      if(foods.every(k=>bag[k]+1e-8>=dish.requirements[k])){
+      foodChance=availableDraws.length?deps.m1Lite.mealFoodChance(bag,dish.requirements,availableDraws):
+       Number(foods.every(k=>bag[k]+1e-8>=dish.requirements[k]));
+      if(foodChance>0){
+       // Reserve ordinary ingredients and draw opportunities once on this path.
+       // A failed cook may leave more food than this conservative projection.
+       if(availableDraws.length&&foods.some(k=>bag[k]+1e-8<dish.requirements[k]))availableDraws=[];
        for(const k of foods)bag[k]=Math.max(0,bag[k]-dish.requirements[k]);
        const levelEnergy=Object.hasOwn(overrides,dish.id)?
         overrides[dish.id]:dish.baseStrength;
@@ -268,10 +280,11 @@
         const outcome=deps.m1Lite.cook(cooking,lv70ById.get(dish.id),
          input.fieldBonus,input.m1Event.dish,w.day,deps.cookingSkills);
         if(outcome.status!=='COOKED')return fail(outcome.reason||'M1_RECIPE_MODEL_INVALID');
-        cooking=optimize?deps.m1Lite.mixTasty(cooking,outcome.state,potChance):outcome.state;
-        meal=outcome.energyExpected*potChance;
-        extra=outcome.criticalIncrementExpected*potChance;
-        if(optimize)potOdds=deps.m1Lite.spendPot(potOdds,dish.size,input.potCapacity,w.day===6,input.camp,potChance);
+        const chanceMeal=potChance*foodChance;
+        cooking=optimize?deps.m1Lite.mixTasty(cooking,outcome.state,chanceMeal):outcome.state;
+        meal=outcome.energyExpected*chanceMeal;
+        extra=outcome.criticalIncrementExpected*chanceMeal;
+        if(optimize)potOdds=deps.m1Lite.spendPot(potOdds,dish.size,input.potCapacity,w.day===6,input.camp,potChance,foodChance);
        }else if(cookingMode){
         const outcome=deps.cookingSkills.cook(cooking,{
          baseEnergy,successEnergy,day:w.day,useCritical:critical
@@ -329,6 +342,7 @@
       team:[...s.team],recipeId:s.recipeId,
       ...(optimize&&cooked&&dish.size>pot?{potChance}:{}),
       cookedRecipeId:cooked,recipeSkippedForStock:missed,
+      ...(cooked&&foodChance<1?{foodChance}:{}),
       ...(cookingMode?{recommendedRecipeId:cooked,
        potCapacityAtMeal:pot,unconsumedPotBonus:cooking.potExtra}:{}),
       // Attribute collected berries/skills and cooking to the assumed tap;
@@ -373,8 +387,7 @@
    const evaluated=[],reasons=[];
     const preferred=input.preferredRecipes??{},limits=input.preferredMealCounts??{};
     const preferredCount=rows=>Object.keys(preferred).reduce((sum,cat)=>
-     sum+Math.min(limits[cat]||0,rows.filter(w=>
-      w.cookedRecipeId===preferred[cat]).length),0);
+     sum+Math.min(limits[cat]||0,rows.reduce((count,w)=>count+(w.cookedRecipeId===preferred[cat]?(w.foodChance??1):0),0)),0);
    for(let i=0;i<candidate.finalists.length;i++){
     const modes=cookingMode&&input.recipeChoicePolicy==='GREEDY_AWARE'?
      ['KEEP_CANDIDATE','GREEDY_AWARE']:['KEEP_CANDIDATE'];

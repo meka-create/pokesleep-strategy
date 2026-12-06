@@ -35,7 +35,7 @@
  const sum=x=>Object.values(x).reduce((n,v)=>n+v,0);
  function selectTeams({policy,slot,profiles,rawProfiles,recipes,foods,
    inventory={},count=12,skillValues,potCapacity=5000,camp=false,
-   preferredRecipes={},fieldBonus=0,expandedPot=false}={}){
+   preferredRecipes={},fieldBonus=0,expandedPot=false,drawModel,bagCapacity=5000}={}){
   try{
    if(policy?.status!=='POLICY_READY'||!DAY.has(slot)||
     !Array.isArray(profiles)||!Array.isArray(rawProfiles)||!Array.isArray(recipes)||
@@ -46,6 +46,7 @@
     return fail('V125_DIVERSITY_SOURCE_MISSING');
    const levelWeightCache=new Map();
    function supportWeight(skill,level){
+    if(drawModel&&skill==='Ingredient Draw S')return 0;
     if(!Object.hasOwn(SUPPORT_CAP,skill)||!Number.isSafeInteger(level))return 0;
     const key=skill+'|'+level;
     if(levelWeightCache.has(key))return levelWeightCache.get(key);
@@ -87,6 +88,10 @@
    }));
    const strongestAllyBerries=rawProfiles.filter(p=>fill.includes(p.id)||healers.includes(p.id))
     .sort((a,b)=>(b.berryEnergyPerItem||0)-(a.berryEnergyPerItem||0)).slice(0,5);
+   function drawFor(own,rate,hourly){
+    if(!drawModel||!own?.ingredientDrawPool)return null;
+    return drawModel.windowDraw(own,rate,hourly*6,skillValues);
+   }
    const single=id=>{
     const p=all.get(id),r=p.rates?.[0];
     if(!r||!finite(r.helpSeconds)||r.helpSeconds<=0)throw Error('INVALID_RATE');
@@ -100,9 +105,10 @@
     const direct=finite(chance)?hourly*chance*((directValues.get(id)||0)+burst):0;
     const support=finite(chance)?hourly*chance*supportWeight(skill,own?.selectedMainSkillLevel):0;
     return {id,berry:(r.berryEnergyPerHelp||0)*hourly,
-     food,amount:sum(food),direct,support,pot:skill==='Cooking Power-Up S'?support:0,tasty:skill==='Tasty Chance S'?support:0};
+     food,draw:drawFor(own,own?.ratesByTeammateBonus?.[0],hourly),amount:sum(food),direct,support,pot:skill==='Cooking Power-Up S'?support:0,tasty:skill==='Tasty Chance S'?support:0};
    };
    const singles=fill.map(single),byId=new Map(singles.map(x=>[x.id,x]));
+   const hasDraws=singles.some(x=>x.draw);
    const order=(key)=>singles.slice().sort((a,b)=>key(b)-key(a)||
     a.id.localeCompare(b.id)).map(x=>x.id);
    const berry=order(x=>x.berry),ingredients=order(x=>x.amount),
@@ -124,13 +130,17 @@
    for(const recipe of targets){
     const req=Object.keys(recipe.requirements).sort((a,b)=>
      recipe.requirements[b]-recipe.requirements[a]||a.localeCompare(b));
+    const drawProducers=hasDraws?req.filter(k=>(inventory[k]||0)<recipe.requirements[k]).flatMap(k=>
+     order(x=>x.food[k]*6+(x.draw?.pool.includes(k)?x.draw.amount*x.draw.mean/3:0))
+      .slice(0,2).filter(id=>byId.get(id).draw?.pool.includes(k))):[];
     const producers=req.flatMap(k=>byFood.get(k).slice(0,2));
-    addPool([...producers,...berry.slice(0,3),...direct.slice(0,2),
+    addPool([...drawProducers,...producers,...berry.slice(0,3),...direct.slice(0,2),
      ...support.slice(0,2),...ingredients.slice(0,2),...fill]);
    }
    const seen=new Map();
    function metrics(team){
     let berry=0,direct=0,support=0,tasty=0,pot=0,food=Object.fromEntries(foods.map(k=>[k,0]));
+    const draws=[];
     const berryUnits=team.reduce((total,id)=>total+(raw.get(id)?.berryEnergyPerItem||0),0);
     for(const id of team){
      const p=all.get(id),own=raw.get(id);
@@ -141,7 +151,10 @@
      const hourly=3600/rate.helpSeconds;
      berry+=hourly*rate.berryEnergyPerHelp;
      for(const k of foods)food[k]+=hourly*(rate.ingredientCountsPerHelp[k]||0);
-     const chance=own?.ratesByTeammateBonus?.[bonus]?.skillProbabilityPerEligibleHelp;
+     const baseRate=own?.ratesByTeammateBonus?.[bonus];
+     const draw=drawFor(own,baseRate,hourly);
+     if(draw)draws.push(draw);
+     const chance=baseRate?.skillProbabilityPerEligibleHelp;
      if(finite(chance)){
       const skill=own.skillCode;
       const burst=skillValues?.berryBurstEnergy?.(own,berryUnits-(own.berryEnergyPerItem||0))||0;
@@ -155,15 +168,20 @@
     // Six hours is a screening horizon, NOT a predicted cooking time. The
     // minimum bottleneck ratio avoids treating unrelated surplus as useful
     // for a high-energy recipe that lacks one mandatory ingredient.
+    const forecast=draws.length?Object.fromEntries(foods.map(k=>[k,(inventory[k]||0)+food[k]*6])):null;
+    const ready=forecast?drawModel.collectDraws([],draws,bagCapacity-sum(forecast)):[];
+    let drawGain=0;
     const recipe=targets.map(r=>{
      const cover=Math.min(1,...Object.entries(r.requirements).map(([k,n])=>
       ((inventory[k]||0)+food[k]*6)/n));
-     return cover*r.baseStrength;
+     const benefit=ready.length&&cover<1?drawModel.mealFoodChance(forecast,r.requirements,ready)*r.baseStrength:0;
+     drawGain=Math.max(drawGain,benefit);
+     return Math.max(cover*r.baseStrength,benefit);
     });
     const cooking=recipe.length?Math.max(...recipe):0;
     const throughput=sum(food);
     return {berry,direct,support,tasty,pot,throughput,cooking,recipe,
-     hybrid:berry*6+direct*6+cooking};
+     drawGain,hybrid:berry*6+direct*6+cooking};
    }
    function makeTeams(ids){
     const rec=(index,chosen)=>{
@@ -205,6 +223,7 @@
    take('direct',m=>m.direct,1,true);
    take('tasty',m=>m.tasty,1,true);
    if(potUsers.length)take('pot',m=>m.pot,1,true);
+   if(hasDraws)take('ingredient_draw',m=>m.drawGain,1,true);
    take('support_skill',m=>m.support,1,true);
    take('mixed',m=>m.hybrid,1);
    for(let i=0;i<targets.length;i++)

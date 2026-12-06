@@ -266,12 +266,91 @@
    if(potLimit(base,sunday,camp,extra)>=size)chance+=mass;
   return Math.min(1,chance);
  }
- function spendPot(distribution,size,base,sunday,camp,chance){
-  if(chance===1)return new Map([[0,1]]);
-  const next=new Map([[0,chance]]);
-  for(const [extra,mass] of distribution)
-   if(potLimit(base,sunday,camp,extra)<size)next.set(extra,(next.get(extra)||0)+mass);
+ function spendPot(distribution,size,base,sunday,camp,chance,foodChance=1){
+  if(chance===1&&foodChance===1)return new Map([[0,1]]);
+  const next=new Map([[0,chance*foodChance]]);
+  for(const [extra,mass] of distribution){
+   const fits=potLimit(base,sunday,camp,extra)>=size;
+   const retained=mass*(fits?1-foodChance:1);
+   if(retained>0)next.set(extra,(next.get(extra)||0)+retained);
+  }
   return next;
+ }
+ // A tap stocks one or two Bernoulli opportunities, using the same capped
+ // mean as Tasty Chance. All outcomes of one opportunity are exclusive.
+ function forecastDraw(profile,mean,skillValues){
+  const pool=profile?.ingredientDrawPool;
+  if(profile?.skillCode!=='Ingredient Draw S'||!Array.isArray(pool)||
+   pool.length!==3||!valid(mean,0,Infinity)||mean===0)return null;
+  const value=skillValues.skillValue(profile.skillCode,profile.selectedMainSkillLevel);
+  if(value.unit!=='INGREDIENT_ITEMS'||!Number.isSafeInteger(value.value)||value.value<=0)return null;
+  const cap=['Skills','All'].includes(profile.skillSpecialty)?2:1;
+  return {id:profile.id,pool,amount:value.value,cap,mean:Math.min(cap,mean)};
+ }
+ function drawMean(profile,rate,helps){
+  if(!profile?.ingredientDrawPool||!valid(rate.skillProbabilityPerEligibleHelp,0,1))return 0;
+  const items=rate.berryItemsPerHelp+
+   Object.values(rate.ingredientCountsPerHelp).reduce((total,value)=>total+value,0);
+  return Math.min(helps,items>0?profile.carryLimit/items:helps)*rate.skillProbabilityPerEligibleHelp;
+ }
+ function windowDraw(profile,rate,helps,skillValues){
+  const draw=forecastDraw(profile,drawMean(profile,rate,helps),skillValues);
+  return draw?{...draw,capacityMean:drawMean(profile,rate,Infinity)}:null;
+ }
+ // At the midnight team switch, discard held slots for members that left.
+ // Retained slots combine expected counts before the next meal-time tap.
+ function mergeHeldDraws(held,produced,team){
+  if(!held.length)return produced;
+  const retained=new Map(held.filter(draw=>team.includes(draw.id)).map(draw=>[draw.id,draw]));
+  for(const draw of produced){
+   const before=retained.get(draw.id);
+   retained.set(draw.id,before?{...draw,mean:Math.min(draw.cap,draw.capacityMean??Infinity,before.mean+draw.mean)}:draw);
+  }
+  return [...retained.values()];
+ }
+ // Keep at most three whole draw opportunities and reserve room for all of
+ // them, giving ordinary food priority. Omitting overflow and extra draws
+ // lowers the estimated assistance and keeps the weekly beam bounded.
+ function collectDraws(previous,batches,room){
+  if(!previous.length&&!batches.length)return previous;
+  const latest=[...previous];
+  for(const {pool,amount,cap,mean} of batches)
+   for(let i=0;i<cap;i++)latest.push({pool,amount,chance:mean/cap});
+  const kept=[];
+  for(const draw of latest.slice(-3)){
+   if(draw.amount>room+1e-8)continue;
+   kept.push(draw);
+   room-=draw.amount;
+  }
+  return kept;
+ }
+ function mealFoodChance(stock,requirements,draws){
+  const missing={};
+  let kinds=0;
+  for(const key in requirements){
+   const deficit=requirements[key]-(stock[key]||0);
+   if(deficit<=1e-8)continue;
+   if(!draws.length)return 0;
+   missing[key]=deficit;
+   kinds++;
+  }
+  function success(index,left){
+   if(left===0)return 1;
+   if(draws.length-index<left)return 0;
+   const {pool,amount,chance}=draws[index];
+   const odds=chance/pool.length;
+   let result=0,unchanged=1;
+   for(const key of pool){
+    const deficit=missing[key];
+    if(!(deficit>1e-8))continue;
+    unchanged-=odds;
+    missing[key]=deficit-amount;
+    result+=odds*success(index+1,left-Number(missing[key]<=1e-8));
+    missing[key]=deficit;
+   }
+   return result+(unchanged>1e-12?unchanged*success(index+1,left):0);
+  }
+  return Math.min(1,success(0,kinds));
  }
  function mixTasty(before,after,chance){
   if(chance===1)return after;
@@ -324,5 +403,5 @@
    successEnergy:day===6?level.sundaySuccess:level.weekdaySuccess,
    day,useCritical:true});
  }
- return Object.freeze({event,exField,applies,skillLevelBonus,withEvent,recipeEnergy,expectedTastyCast,nextMealCredit,potLimit,potCast,potProbability,spendPot,mixTasty,cook});
+ return Object.freeze({event,exField,applies,skillLevelBonus,withEvent,recipeEnergy,expectedTastyCast,nextMealCredit,potLimit,potCast,potProbability,spendPot,mixTasty,cook,forecastDraw,drawMean,windowDraw,mergeHeldDraws,collectDraws,mealFoodChance});
 });
