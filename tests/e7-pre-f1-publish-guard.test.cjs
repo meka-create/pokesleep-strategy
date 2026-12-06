@@ -21,8 +21,10 @@ test('E7 publishing has a single deployment owner; preflight is read-only',()=>{
  assert.doesNotMatch(wf,/^\s+(?:cp\s+-R\s+app|mkdir\s+-p\s+_site)/m);
  assert.match(wf,/node --test tests\/e7-pre-f1-publish-guard\.test\.cjs/);
  assert.match(read('.github/workflows/ci.yml'),/npm run check/);
- assert.match(read('.github/workflows/check.yml'),/npm run check/);
- for(const workflow of ['.github/workflows/ci.yml','.github/workflows/check.yml']){
+ assert(!exists('.github/workflows/check.yml'),'duplicate full-regression workflow must not return');
+ assert.match(read('.github/workflows/ci.yml'),/node scripts\/ci-scope\.mjs/);
+ assert.match(read('.github/workflows/ci.yml'),/if: steps\.scope\.outputs\.mode == 'full'\s+run: npm run check/);
+ for(const workflow of ['.github/workflows/ci.yml']){
   const source=read(workflow);
   assert.match(source,/python -m playwright install chromium/);
   assert.doesNotMatch(source,/playwright install --with-deps/);
