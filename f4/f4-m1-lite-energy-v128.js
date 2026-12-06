@@ -111,7 +111,9 @@
    // The fixed main +1 stacks. Same-kind weekly/event chance and ingredient
    // effects use the stronger applicable bonus, as in the upstream model.
    const eventTrigger=affected?event.skillTrigger:1;
-   const skillTrigger=favorite&&ex.effect==='skill'?Math.max(eventTrigger,1.25):eventTrigger;
+   const exTrigger=favorite&&ex.effect==='skill'?1.25:1;
+   const skillTrigger=exTrigger>1?Math.max(exTrigger,eventTrigger):eventTrigger;
+   let eventAddsSkillChance=false;
    const ingredientBonus=Math.max(affected?event.ingredient:0,favorite&&ex.effect==='ingredient'?
     (['Ingredients','All'].includes(p.skillSpecialty)?1.5:1):0);
    const berryMultiplier=favorite&&ex.effect==='berry'?2.4:2;
@@ -156,6 +158,8 @@
      if(base!==null&&base!==undefined){
       if(!valid(base,0,1))return fail('M1_SKILL_PROBABILITY_UNVERIFIED');
       next.skillProbabilityPerEligibleHelp=Math.min(1,base*skillTrigger);
+      if(next.skillProbabilityPerEligibleHelp>Math.min(1,base*exTrigger))
+       eventAddsSkillChance=true;
      }
     }
     if(ingredientBonus>0){
@@ -197,7 +201,8 @@
     carry=Math.min(2000,Math.ceil((carry+add)*(affected?event.carryLimitMul:1)));
    }
    list.push({...p,selectedMainSkillLevel:nextLevel,
-    berryEnergyPerItem:unit,carryLimit:carry,ratesByTeammateBonus:rates});
+    berryEnergyPerItem:unit,carryLimit:carry,ratesByTeammateBonus:rates,
+    ...(p.healerRole==='TEAM_WIDE_HEALER'?{eventAddsSkillChance}:{})});
   }
   return {status:'ROSTER_READY',profiles:list};
  }

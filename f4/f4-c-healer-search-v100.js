@@ -1,5 +1,6 @@
 /* F4-C v100: bounded, read-only 29-window healer-constrained optimizer.
- * Daytime: main healer always, morning secondary healer as user specified.
+ * The primary healer works all day. A two-healer plan also uses its
+ * secondary healer in the morning.
  * Seven sleep parties and previous-Sunday rollover remain independent.
  * High-energy helping speed (80+ tier) is a scenario proxy, NOT a
  * claim that skills proc, sleep restores exactly 100 energy or taps occur.
@@ -64,7 +65,7 @@
     return blocked('REAL_MANUAL_SLEEP_TEAMS_REQUIRED');
    const policy=deps.policy.validate({profiles:input.profiles,
     primaryHealerId:input.primaryHealerId,
-    secondaryHealerId:input.secondaryHealerId,sleepScore:100});
+    secondaryHealerId:input.secondaryHealerId,soloBonusCounts:input.soloBonusCounts,sleepScore:100});
    if(policy.status!=='POLICY_READY')return blocked(policy.reason);
    const allowed=recipes.filter(r=>input.foodMode==='all'||r.type===input.foodMode);
    if(!allowed.length)return blocked('NO_RECIPES');
@@ -360,7 +361,7 @@
     model:'BOUNDED_HEALER_CONSTRAINED_29_WINDOW_PROXY',
     startsAt:clock.startsAt,endsAt:clock.endsAt,weekStart:input.weekStart,
     slotCount:29,totalHours:168,mealOpportunities:21,sleepSlots:7,
-    sleepScoreAssumed:100,daytimeHealerPolicy:'DOUBLE_MORNING_SINGLE_LATER',
+    sleepScoreAssumed:100,daytimeHealerPolicy:policy.secondaryHealerId===null?'SINGLE_DAYTIME':'DOUBLE_MORNING_SINGLE_LATER',
     primaryHealerId:policy.primaryHealerId,secondaryHealerId:policy.secondaryHealerId,
     healthScenario:'HEALER_MAINTAINS_80_PLUS_REFERENCE',
     overnights:'EXPLICIT_MANUAL_ONLY',autoSleep:false,

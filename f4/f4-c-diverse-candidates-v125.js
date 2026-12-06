@@ -60,11 +60,12 @@
    }
    const all=new Map(profiles.map(p=>[p.id,p]));
    const raw=new Map(rawProfiles.map(p=>[p.id,p]));
-   const fill=policy.fillerIds,need=slot==='morning'?3:4;
+   const fill=policy.fillerIds,dual=policy.secondaryHealerId!==null;
+   const morningPair=slot==='morning'&&dual,need=morningPair?3:4;
    if(fill.some(id=>!all.has(id)||!raw.has(id))||
-    !all.has(policy.primaryHealerId)||!all.has(policy.secondaryHealerId))
+    !all.has(policy.primaryHealerId)||dual&&!all.has(policy.secondaryHealerId))
     return fail('V125_DIVERSITY_INDIVIDUAL_MISMATCH');
-   const healers=slot==='morning'?
+   const healers=morningPair?
     [policy.secondaryHealerId,policy.primaryHealerId]:[policy.primaryHealerId];
    const rawRecipes=recipes.filter(r=>r&&
     typeof r.id==='string'&&finite(r.baseStrength)&&
@@ -115,11 +116,13 @@
    const berry=order(x=>x.berry),ingredients=order(x=>x.amount),
     direct=order(x=>x.direct),support=order(x=>x.support);
    const byFood=new Map(foods.map(k=>[k,order(x=>x.food[k]||0)]));
+   const holders=order(x=>x.berry+x.direct+100*x.amount).filter(id=>all.get(id).helpingBonus);
+   const mandatory=policy.soloBonusCounts?holders.slice(0,Math.min(...policy.soloBonusCounts)):[];
    const pools=[];
    const tastyUsers=order(x=>x.tasty).filter(id=>byId.get(id).tasty>0);
    const supportPool=order(x=>x.support).slice(0,3);
    const addPool=(ids)=>{
-    const p=unique(ids).filter(id=>byId.has(id)).slice(0,12);
+    const p=unique([...mandatory,...ids]).filter(id=>byId.has(id)).slice(0,12);
     if(p.length>=need&& !pools.some(x=>x.join('|')===p.join('|')))pools.push(p);
    };
    const foundation=unique([...berry.slice(0,4),...ingredients.slice(0,4),
@@ -127,12 +130,11 @@
    addPool([...foundation,...fill]);
    const potUsers=expandedPot?order(x=>x.pot).filter(id=>byId.get(id).pot>0):[];
    if(potUsers.length)addPool([...potUsers.slice(0,2),...foundation,...fill]);
-   // A holder below the individual cutoffs can still improve all four allies.
-   const holders=order(x=>x.berry+x.direct+100*x.amount).filter(id=>all.get(id).helpingBonus);
    if(independent){
     addPool([...berry.slice(0,8),...fill]);
     addPool([...direct.slice(0,6),...supportPool,...berry,...fill]);
    }
+   // A holder below the individual cutoffs can still improve all four allies.
    if(holders.length)addPool([...holders.slice(0,need),...foundation,...fill]);
    for(const recipe of targets){
     const req=Object.keys(recipe.requirements).sort((a,b)=>
@@ -228,6 +230,7 @@
    function makeTeams(ids){
     const rec=(index,chosen)=>{
      if(chosen.length===need){
+      if(policy.acceptsFillers&&!policy.acceptsFillers(chosen))return;
       const key=chosen.slice().sort().join('|');
       if(seen.has(key))return;
       const team=[...chosen,...healers];
