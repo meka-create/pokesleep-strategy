@@ -28,10 +28,12 @@
  const sleepOwnerOK=ctx=>ownerOK(ctx)||ctx?.status==='SLEEP_CONTEXT_READY'&&
   (ctx.weekStart===null&&ctx.eventId===null||weekOK(ctx.weekStart)&&
    typeof ctx.eventId==='string'&&ctx.eventId.length>0&&ctx.eventId.length<=160);
+ // Fixed pre-event planning assumptions; never saved as actual midweek casts.
+ const PREPARATION_SKILLS=Object.freeze({potExtra:200,tastyExtra:70,basis:'PREP_MAX_200_70_V171'});
  const planningBasis=ctx=>JSON.stringify([ctx.fields,ctx.player,
   ctx.savedBerrySetup??null,ctx.autoSleep,ctx.previousCarryRevision??null,
   ...(ctx.prepPreferenceRevision?[ctx.prepPreferenceRevision]:[]),
-  ...(ctx.openingPotExtra?[ctx.openingPotExtra]:[])]);
+  ...(ctx.preparationSkillBasis?[ctx.preparationSkillBasis]:ctx.openingPotExtra?[ctx.openingPotExtra]:[])]);
  const potKey=ctx=>key('pot',ctx.weekStart,ctx.eventId);
  function readPot(storage,ctx){
   if(!ownerOK(ctx))return 0;
@@ -470,6 +472,6 @@
     fail('PREVIOUS_SUNDAY_WRITE_FAILED');
   }catch(_){return fail('PREVIOUS_SUNDAY_SAVE_FAILED');}
  }
- return Object.freeze({PREFIX,LEDGER,SLEEP_GLOBAL,key,identities,verifyExistingIdentities,createRecord,
+ return Object.freeze({PREFIX,LEDGER,SLEEP_GLOBAL,PREPARATION_SKILLS,key,identities,verifyExistingIdentities,createRecord,
   readPlan,adopt,readPot,savePot,readSleep,saveSleep,migrateSleep,readCarry,saveCarry,planShape});
 });
