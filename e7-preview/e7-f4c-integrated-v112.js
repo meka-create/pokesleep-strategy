@@ -32,42 +32,81 @@ const selected=()=>val('pokesleep-strategy-u3-e3-v1:selected');
    c.inventoryRevision,c.conditionRevision,c.clock?.phase]):null;
  }
  function buildPotField(){
-  const label=doc.createElement('label'),title=doc.createElement('span');
-  const amount=doc.createElement('span'),input=doc.createElement('input'),unit=doc.createElement('span');
-  label.id='m5-pot-control';label.className='field';label.hidden=true;
-  title.textContent='鍋拡張';
+  const wrap=doc.createElement('div'),button=doc.createElement('button');
+  const popup=doc.createElement('div'),label=doc.createElement('label');
+  const title=doc.createElement('span'),amount=doc.createElement('span');
+  const input=doc.createElement('input'),unit=doc.createElement('span');
+  wrap.id='m5-pot-control';wrap.hidden=true;
+  button.id='m5-additional-info-open';button.type='button';
+  button.textContent='追加情報入力';button.setAttribute('aria-expanded','false');
+  button.setAttribute('aria-controls','m5-pot-popover');
+  button.setAttribute('aria-haspopup','dialog');
+  popup.id='m5-pot-popover';popup.hidden=true;popup.setAttribute('role','dialog');
+  popup.setAttribute('aria-label','追加情報入力');
+  label.className='m5-pot-row';title.textContent='鍋拡張';
   amount.className='m5-pot-amount';unit.textContent='個';
   input.type='number';input.min='0';input.max='200';input.step='1';
   input.id='m5-current-pot-extra';input.placeholder='0';input.inputMode='numeric';
   input.setAttribute('aria-label','確認済みの鍋拡張追加個数');
-  amount.append(input,unit);label.append(title,amount);
-  q('e3-next')?.before(label);
-  const field={label,title,input,scope:null};
-  input.addEventListener('change',()=>{
+  amount.append(input,unit);label.append(title,amount);popup.append(label);
+  wrap.append(button,popup);q('e3-next')?.before(wrap);
+  const field={wrap,button,popup,title,input,scope:null};
+  button.addEventListener('click',()=>{
+   if(!popup.hidden){finishPot(field);return;}
    const c=ctx();
-   // Never bind an edit to a different event or a newer inventory/conditions.
-   if(label.hidden||!field.scope||field.scope!==potScope(c)){
+   if(pending||wrap.hidden||!field.scope||field.scope!==potScope(c)){
     showPot(c,false);void synchronize(true);return;
    }
-   if(!input.reportValidity())return;
-   const saved=store.savePot(localStorage,c,input.value===''?0:input.valueAsNumber);
-   if(saved.status==='SAVED')void synchronize(true);
-   else{
-    input.value=potValue(c)||'';flash('鍋拡張を保存できませんでした。',true);
+   input.value=potValue(c)||'';
+   popup.hidden=false;button.setAttribute('aria-expanded','true');
+  });
+  input.addEventListener('change',()=>{if(!popup.hidden)commitPot(field);});
+  doc.addEventListener('pointerdown',e=>{
+   if(!popup.hidden&&!wrap.contains(e.target))finishPot(field);
+  });
+  doc.addEventListener('keydown',e=>{
+   if(popup.hidden)return;
+   if(e.key==='Escape'||(e.key==='Enter'&&e.target===input)){
+    e.preventDefault();
+    if(finishPot(field))button.focus();
    }
   });
   return field;
  }
+ function closePot(field){
+  field.popup.hidden=true;field.button.setAttribute('aria-expanded','false');
+ }
+ function commitPot(field){
+  const c=ctx(),input=field.input;
+  // Check freshness again at the point of saving, not only on opening.
+  if(field.wrap.hidden||!field.scope||field.scope!==potScope(c)){
+   showPot(c,false);void synchronize(true);return false;
+  }
+  if(!input.reportValidity())return false;
+  const extra=input.value===''?0:input.valueAsNumber;
+  if(extra===potValue(c))return true;
+  const saved=store.savePot(localStorage,c,extra);
+  if(saved.status!=='SAVED'){
+   input.value=potValue(c)||'';flash('鍋拡張を保存できませんでした。',true);
+   return false;
+  }
+  void synchronize(true);return true;
+ }
+ function finishPot(field){
+  if(field.popup.hidden)return true;
+  if(!commitPot(field))return false;
+  closePot(field);return true;
+ }
  function showPot(c,visible){
   const field=potField;
-  if(!field.label.isConnected)return;
-  const scope=visible?potScope(c):null;
-  const changed=field.scope!==scope;
-  field.scope=scope;
-  field.label.hidden=!scope;
+  if(!field.wrap.isConnected)return;
+  const scope=visible?potScope(c):null,changed=field.scope!==scope;
+  if(changed||!scope)closePot(field);
+  field.scope=scope;field.wrap.hidden=!scope;
   if(!scope){field.input.value='';return;}
   field.title.textContent=c.clock.phase==='BEFORE'?'月曜朝の鍋拡張':'鍋拡張';
-  if(changed||(doc.activeElement!==field.input&&field.input.validity.valid))
+  field.button.disabled=pending;
+  if(changed||field.popup.hidden||(doc.activeElement!==field.input&&field.input.validity.valid))
    field.input.value=potValue(c)||'';
  }
  const prepKey=c=>'pokesleep-strategy-f3-v120:prep:'+c.weekStart+':'+encodeURIComponent(c.eventId);
@@ -590,7 +629,7 @@ async function synchronize(force=false){
 }
 function refresh(){void synchronize();}
 async function preflight(allowDuring=false){
- if(!potField.label.hidden&&!potField.input.reportValidity())return null;
+ if(!finishPot(potField))return null;
  const c=ctx();
  if(c.status!=='CONTEXT_READY'){error=c.message||c.reason;renderEffective();return null;}
  if(c.clock.phase!=='BEFORE'&&!(allowDuring&&c.clock.phase==='DURING')){
