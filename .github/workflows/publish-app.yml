@@ -17,7 +17,9 @@ on:
       - 'f4/**'
       - 'f5/**'
       - 'tests/e7-pre-f1-publish-guard.test.cjs'
-      - '.github/workflows/publish-app.yml'
+      - '.github/workflows/**'
+      - 'scripts/ci-scope.mjs'
+      - 'tests/ci-scope.test.cjs'
   workflow_dispatch:
 
 permissions:
