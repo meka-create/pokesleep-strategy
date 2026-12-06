@@ -123,7 +123,9 @@ test('v112 E7 uses ONLY existing proposal-review-adoption and sleep UI',()=>{
  assert(html.includes('e7-f4c-integrated-v112.js'));
  assert(html.includes('f4-c-auto-v112.js'));
  assert(html.includes('f4-c-real-storage-v112.js'));
- assert(html.includes("const nodes=[primary,week,sleep,conditions,calendar,actions,intro]"));
+ assert(html.includes("const nodes=[warning,week,sleep,conditions,calendar,actions,intro]"));
+ assert.match(html,/id="week-content"[^>]*>[\s\S]*?<div id="e3-primary" hidden>/);
+ assert.doesNotMatch(html,/<section id="e3-primary"/);
  for(const p of ['../f4/f4-c-auto-v112.js','../f4/f4-c-real-storage-v112.js',
   'e7-f4c-integrated-v112.js'])assert(sw.includes("'"+p+"'"));
  assert.match(viewer,/hijack\('e3-next',async/);
