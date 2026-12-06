@@ -90,7 +90,7 @@
     .sort((a,b)=>(b.berryEnergyPerItem||0)-(a.berryEnergyPerItem||0)).slice(0,5);
    function drawFor(own,rate,hourly){
     if(!drawModel||!own?.ingredientDrawPool)return null;
-    return drawModel.forecastDraw(own,drawModel.drawMean(own,rate,hourly*6),skillValues);
+    return drawModel.windowDraw(own,rate,hourly*6,skillValues);
    }
    const single=id=>{
     const p=all.get(id),r=p.rates?.[0];

@@ -199,7 +199,7 @@
      const cap=['Skills','All'].includes(p.skillSpecialty)?2:1;
      const casts=Math.min(cap,helps*chance);
      if(effect.draw){
-      const draw=deps.m1Lite.forecastDraw(p,deps.m1Lite.drawMean(p,rate,helps),deps.skillValues);
+      const draw=deps.m1Lite.windowDraw(p,rate,helps,deps.skillValues);
       if(draw)draws.push(draw);
      }else if(effect.tasty)tasty+=casts*effect.value;
      else if(effect.pot)pot.push([effect.value,casts,cap]);

@@ -293,6 +293,10 @@
    Object.values(rate.ingredientCountsPerHelp).reduce((total,value)=>total+value,0);
   return Math.min(helps,items>0?profile.carryLimit/items:helps)*rate.skillProbabilityPerEligibleHelp;
  }
+ function windowDraw(profile,rate,helps,skillValues){
+  const draw=forecastDraw(profile,drawMean(profile,rate,helps),skillValues);
+  return draw?{...draw,capacityMean:drawMean(profile,rate,Infinity)}:null;
+ }
  // At the midnight team switch, discard held slots for members that left.
  // Retained slots combine expected counts before the next meal-time tap.
  function mergeHeldDraws(held,produced,team){
@@ -300,7 +304,7 @@
   const retained=new Map(held.filter(draw=>team.includes(draw.id)).map(draw=>[draw.id,draw]));
   for(const draw of produced){
    const before=retained.get(draw.id);
-   retained.set(draw.id,before?{...draw,mean:Math.min(draw.cap,before.mean+draw.mean)}:draw);
+   retained.set(draw.id,before?{...draw,mean:Math.min(draw.cap,draw.capacityMean??Infinity,before.mean+draw.mean)}:draw);
   }
   return [...retained.values()];
  }
@@ -399,5 +403,5 @@
    successEnergy:day===6?level.sundaySuccess:level.weekdaySuccess,
    day,useCritical:true});
  }
- return Object.freeze({event,exField,applies,skillLevelBonus,withEvent,recipeEnergy,expectedTastyCast,nextMealCredit,potLimit,potCast,potProbability,spendPot,mixTasty,cook,forecastDraw,drawMean,mergeHeldDraws,collectDraws,mealFoodChance});
+ return Object.freeze({event,exField,applies,skillLevelBonus,withEvent,recipeEnergy,expectedTastyCast,nextMealCredit,potLimit,potCast,potProbability,spendPot,mixTasty,cook,forecastDraw,drawMean,windowDraw,mergeHeldDraws,collectDraws,mealFoodChance});
 });

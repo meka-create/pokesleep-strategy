@@ -184,6 +184,9 @@ test('v176 draw probabilities honor batches, exclusive outcomes, carry room and 
  assert.equal(model.forecastDraw({...actor,skillCode:'Ingredient Draw S (Super Luck)'},1,deps.skillValues),null);
  assert.deepEqual([...model.mergeHeldDraws([batch],[],['p1'])],[]);
  assert.equal(model.mergeHeldDraws([batch],[batch],['p0'])[0].mean,2);
+ const capacityBatch=model.windowDraw({...actor,carryLimit:6},
+  {berryItemsPerHelp:1,ingredientCountsPerHelp:{pumpkin:1},skillProbabilityPerEligibleHelp:.5},2,deps.skillValues);
+ assert.equal(model.mergeHeldDraws([capacityBatch],[capacityBatch],['p0'])[0].mean,1.5);
  const pot=model.spendPot(new Map([[0,.5],[18,.5]]),95,80,false,false,.5,.25);
  close(pot.get(18),.375);
  close(pot.get(0),.625);

@@ -304,7 +304,7 @@
        afterPot=deps.m1Lite.potCast(afterPot,effect.value,Math.min(cap,eligibleHelps*chance),cap);
      }
      if(optimize&&!carry&&own.ingredientDrawPool){
-      const draw=deps.m1Lite.forecastDraw(own,deps.m1Lite.drawMean(own,raw,eligibleHelps),deps.skillValues);
+      const draw=deps.m1Lite.windowDraw(own,raw,eligibleHelps,deps.skillValues);
       if(draw)draws.push(draw);
      }
      for(const f of foods)items[f]+=eligibleHelps*r.ingredientCountsPerHelp[f];
