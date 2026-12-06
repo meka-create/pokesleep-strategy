@@ -118,6 +118,7 @@
     return berries+weight*ingredients;
    }
    const optimize=lightweight&&input.weeklyOptimization===true;
+   if(lightweight&&!integer(input.openingTastyExtra??0,0,70))return blocked('INITIAL_TASTY_INVALID');
    const candidateProof=[];
    for(const slot of ['morning','noon','evening']){
     if(v125){
@@ -204,7 +205,7 @@
     return {direct,tasty,pot};
    }
    let beam=[{inventory,energy:0,meals:0,berry:0,meal:0,carry:0,discarded:0,
-    lastTeam:[],slots:[],signature:'',prefCount:{},tasty:0,potOdds:new Map([[input.openingPotExtra??0,1]])}];
+    lastTeam:[],slots:[],signature:'',prefCount:{},tasty:lightweight?(input.openingTastyExtra??0):0,potOdds:new Map([[input.openingPotExtra??0,1]])}];
    const lookahead=lightweight?deps.m1Lite.nextMealCredit(allowed,input.potCapacity,input.camp,clock.windows,optimize):null;
    function rank(s){
     const stock=foods.reduce((n,k)=>n+s.inventory[k]*8,0);
