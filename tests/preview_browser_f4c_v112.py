@@ -153,6 +153,13 @@ try:
         prep_tasty=pot.locator('#m5-current-tasty-extra')
         assert prep_open.get_attribute('aria-label')=='準備スキル'
         assert prep_open.locator('svg').count()==1 and prep_open.inner_text()==''
+        # Shared styling, including the open state; disabled graph differs only in opacity.
+        def icon_style(button):
+            return button.evaluate("""el=>{const s=getComputedStyle(el),svg=el.querySelector('svg');
+              return [s.width,s.height,s.border,s.borderRadius,s.backgroundColor,s.color,
+                getComputedStyle(svg).width,getComputedStyle(svg).height,svg.getAttribute('stroke-width')];}""")
+        assert icon_style(prep_open)==icon_style(graph)
+        assert icon_style(prep_open)[:2]==['36px','36px']
         prep_open.click()
         assert [prep_pot.input_value(),prep_tasty.input_value()]==['200','70']
         prep_pot.fill('0')
@@ -202,9 +209,11 @@ try:
         assert prep_open.is_visible()
         prep_open.click()
         assert page.locator('#m5-pot-popover').is_visible()
+        expanded_skill_style=icon_style(prep_open)
         graph.click()
         assert not page.locator('#m5-pot-popover').is_visible()
         assert page.locator('#e159-adopted-energy').is_visible()
+        assert expanded_skill_style==icon_style(graph)
         graph.click()
         assert not page.locator('#e159-adopted-energy').is_visible()
         assert not page.locator('#e3-primary').is_visible()
