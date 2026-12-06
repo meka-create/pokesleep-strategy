@@ -319,33 +319,21 @@
    for(const primary of healerIds)for(const secondary of healerIds){
     if(primary===secondary||!deps.auto.healerPairQuality(
      [primary,secondary],profileMap,deps.skillValues).qualified)continue;
-    const ids=[primary,secondary],energy=teamValue(ids,100);
+    const ids=[primary,secondary],energy=4.5*teamValue(ids,100)+12*teamValue([primary],100);
     const recover=deps.auto.rankingScore({energyExpected:energy},ids,
      profileMap,deps.skillValues);
     if(!finite(recover?.score)||!finite(recover?.recoveryProxyPoints))
      return fail('F5_HEALER_RECOVERY_MODEL_INVALID');
-    pairs.push({ids,energy,recovery:recover.recoveryProxyPoints,
-     joint:recover.score});
+    pairs.push({ids,key:ids.join('|'),rough:recover.score,
+     priority:recover.recoveryPriority??0});
    }
    if(!pairs.length)return fail('F5_HEALER_PAIR_RECOVERY_INSUFFICIENT');
-   // Do not preselect only strongest berry producers. Include independent
-   // recovery-leading and total-energy-leading ordered pairs in bounded pool.
-   const by=(key)=>[...pairs].sort((a,b)=>b[key]-a[key]||
-    a.ids.join().localeCompare(b.ids.join()));
-   const short=[],used=new Set(),cap=healerIds.length<=5?20:18;
-   for(const keyName of ['joint','recovery','energy']){
-    for(const pair of by(keyName).slice(0,Math.min(6,cap))){
-     const id=pair.ids.join('|');
-     if(!used.has(id)){short.push(pair);used.add(id);}
-     if(short.length>=cap)break;
-    }
-    if(short.length>=cap)break;
-   }
-   for(const pair of by('joint')){
-    if(short.length>=cap)break;
-    const id=pair.ids.join('|');
-    if(!used.has(id)){short.push(pair);used.add(id);}
-   }
+   // F4 and F5 share the bounded recovery/production candidate screen.
+   const cap=healerIds.length<=5?20:18;
+   // Legacy injected test doubles may only implement rankingScore.
+   const short=deps.auto.shortlistHealerPairs?
+    deps.auto.shortlistHealerPairs(pairs,cap):
+    [...pairs].sort((a,b)=>b.priority-a.priority||b.rough-a.rough||a.key.localeCompare(b.key)).slice(0,cap);
    const possibilities=[];
    for(const pair of short){
     const [primary,secondary]=pair.ids;
@@ -467,10 +455,12 @@
     if(!finite(ranked?.score))continue;
     possibilities.push({primary,secondary,winner,score:ranked.score,
      preferredAchieved:preferredTotal(winner),
-     recoveryProxyPoints:ranked.recoveryProxyPoints});
+     recoveryProxyPoints:ranked.recoveryProxyPoints,
+     recoveryPriority:ranked.recoveryPriority??0});
    }
    if(!possibilities.length)return fail('F5_NO_FEASIBLE_REMAINING_PLAN');
-   possibilities.sort((a,b)=>(preferredIds.size?b.preferredAchieved-a.preferredAchieved:0)||b.score-a.score||
+   possibilities.sort((a,b)=>b.recoveryPriority-a.recoveryPriority||
+    (preferredIds.size?b.preferredAchieved-a.preferredAchieved:0)||b.score-a.score||
     (a.primary+'|'+a.secondary).localeCompare(b.primary+'|'+b.secondary));
    const best=possibilities[0];
    const prefix=old.slice(0,anchorIndex).map(w=>({...w,
