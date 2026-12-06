@@ -34,8 +34,9 @@ const selected=()=>val('pokesleep-strategy-u3-e3-v1:selected');
   const wrap=doc.createElement('div'),button=doc.createElement('button');
   const popup=doc.createElement('div');
   wrap.id='m5-pot-control';wrap.hidden=true;
-  button.id='m5-prep-skills-open';button.type='button';
-  button.textContent='準備スキル';button.setAttribute('aria-expanded','false');
+  button.id='m5-prep-skills-open';button.type='button';button.className='forecast-toggle';
+  button.setAttribute('aria-label','準備スキル');button.setAttribute('aria-expanded','false');
+  button.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 10-12h-7l1-8Z"/></svg>';
   button.setAttribute('aria-controls','m5-pot-popover');
   button.setAttribute('aria-haspopup','dialog');
   popup.id='m5-pot-popover';popup.hidden=true;popup.setAttribute('role','dialog');
@@ -55,7 +56,7 @@ const selected=()=>val('pokesleep-strategy-u3-e3-v1:selected');
    amount.append(input,unit);label.append(title,amount);popup.append(label);
    inputs[key]=input;
   }
-  wrap.append(button,popup);q('e3-next')?.before(wrap);
+  wrap.append(button,popup);q('e161-energy-toggle')?.before(wrap);
   const field={wrap,button,popup,inputs,scope:null};
   // Preserve the pointer gesture's close intent across input blur/change.
   // A stale edit can close the popup before the button's click is dispatched.
@@ -486,7 +487,7 @@ function drawAdoptedEnergy(){
  if(!panel||!toggle)return;
  const ready=['ADOPTED','STALE_ADOPTED'].includes(plan?.status);
  if(!ready||forecastOwner!==owner){forecastOwner=ready?owner:'';forecastExpanded=false;}
- toggle.hidden=!ready;
+ toggle.hidden=q('week-content').hidden;
  toggle.disabled=!ready;
  toggle.setAttribute('aria-expanded',String(ready&&forecastExpanded));
  toggle.setAttribute('aria-label',ready&&forecastExpanded?'予測エナジーを非表示':'予測エナジーを表示');
@@ -511,6 +512,19 @@ function drawReview(){
  nav('review-day-nav',reviewDay,day=>{reviewDay=day;drawReview();});
  drawSlots(q('review-slots'),viewForDraft(),reviewDay);
 }
+// Move the same primary control, not a duplicate. Keep necessary warnings
+// available even outside a hidden weekly card without an extra card.
+function placeWeekControls(visible,adopted){
+ const week=q('week-content'),primary=q('e3-primary'),warning=q('e3-warning');
+ const body=q('week-plan-body'),heading=week.querySelector('.section-head');
+ week.hidden=!visible;body.hidden=!adopted;
+ if(adopted){
+  if(week.lastElementChild!==primary)week.append(primary);
+ }else if(heading.nextElementSibling!==primary)heading.after(primary);
+ if(visible){
+  if(body.previousElementSibling!==warning)body.before(warning);
+ }else if(warning.parentElement===week)week.before(warning);
+}
 function drawAdopted(){
  if(!['ADOPTED','STALE_ADOPTED'].includes(plan?.status))return;
  const stale=plan.status==='STALE_ADOPTED';
@@ -519,12 +533,12 @@ function drawAdopted(){
  const main=doc.querySelector('main'),details=q('event-details');
  if(main)main.dataset.hasProposed='true';
  if(details&&collapsedRealEvent!==owner){details.open=false;collapsedRealEvent=owner;}
- q('week-content').hidden=false;
+ placeWeekControls(true,true);
  const stockLink=q('e3-update-stock');
  if(stockLink)stockLink.hidden=data?.clock?.phase!=='DURING';
  const button=q('e3-next'),card=q('e3-primary');
  const showSkillControl=Boolean(bound&&skillScope(data));
- card.hidden=!stale&&!showSkillControl;button.hidden=!stale;
+ card.hidden=!stale;button.hidden=!stale;
  showSkills(data,showSkillControl);
  if(stale){
   button.textContent='作戦を再提案';
@@ -546,29 +560,36 @@ function drawAdopted(){
  drawAdoptedEnergy();
 }
 function renderEffective(){
- const sel=selected();
- if(!sel||!data||sel.weekStart!==data.weekStart||sel.id!==data.eventId){showSkills(data,false);return;}
+ const sel=selected(),button=q('e3-next'),card=q('e3-primary');
+ if(!sel||!data||sel.weekStart!==data.weekStart||sel.id!==data.eventId){
+  placeWeekControls(false,false);card.hidden=true;button.hidden=true;
+  showSkills(data,false);drawAdoptedEnergy();
+  flash(sel&&data?.status==='BLOCKED'?(data.message||error):'',true);
+  return;
+ }
  if(['ADOPTED','STALE_ADOPTED'].includes(plan?.status)){
   drawAdopted();return;
  }
- q('week-content').hidden=true;
- drawAdoptedEnergy();
- const button=q('e3-next'),card=q('e3-primary');
- if(data.clock?.phase==='ENDED'){showSkills(data,false);card.hidden=true;return;}
- if(!card||!button)return;
- card.hidden=false;button.hidden=false;
  const can=data.status==='CONTEXT_READY'&&
   ['BEFORE','DURING'].includes(data.clock.phase)&&!!bound;
  // Never bypass E7 condition validation when the player has unsaved edits.
- if(['SELECT_EVENT','SET_EVENT','SET_INVENTORY'].includes(button.dataset.action)){
-  showSkills(data,false);return;
+ const setup=['SELECT_EVENT','SET_EVENT','SET_INVENTORY'].includes(button.dataset.action);
+ const visible=can&&!setup;
+ placeWeekControls(visible,false);
+ card.hidden=!visible;button.hidden=!visible;
+ showSkills(data,visible);drawAdoptedEnergy();
+ if(!visible){
+  if(data.clock?.phase==='ENDED')flash('');
+  else if(error)flash(error,true);
+  else if(!setup)flash('イベント条件・在庫・ボックス・プレイヤー設定を確認してください。',true);
+  else flash('');
+  return;
  }
- showSkills(data,can);
+ q('current-state-title').textContent='週間編成';
  button.textContent=data.clock.phase==='DURING'?'残期間の作戦を提案':'作戦を提案';
  button.dataset.action='F4C_PROPOSE';
- button.disabled=!can||pending;
+ button.disabled=pending;
  if(error)flash(error,true);
- else if(!can)flash('イベント条件・在庫・ボックス・プレイヤー設定を確認してください。',true);
  else flash('');
 }
 function dataFingerprint(c){

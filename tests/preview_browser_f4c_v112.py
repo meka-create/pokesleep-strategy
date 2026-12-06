@@ -129,6 +129,15 @@ try:
         page.reload(wait_until='domcontentloaded')
         page.locator('#e3-next[data-action="F4C_PROPOSE"]:not([disabled])').wait_for(
           state='visible',timeout=20000)
+        # v172: weekly card opens only when the real proposal is ready.
+        week_card=page.locator('#week-content')
+        graph=page.locator('#e161-energy-toggle')
+        assert week_card.is_visible() and graph.is_visible() and graph.is_disabled()
+        assert not page.locator('#week-plan-body').is_visible()
+        assert page.locator('main > #e3-primary, #e3-primary.card').count()==0
+        assert page.locator('#week-content .section-head #m5-pot-control + #e161-energy-toggle').count()==1
+        assert page.locator('#week-content .section-head + #e3-primary #e3-next').is_visible()
+        assert week_card.evaluate("el=>el.nextElementSibling.matches('.sleep-settings')")
         # Pre-event defaults can be edited and survive a reload.
         pot=page.locator('#m5-pot-control')
         assert pot.is_visible()
@@ -142,6 +151,15 @@ try:
         prep_open=pot.locator('#m5-prep-skills-open')
         prep_pot=pot.locator('#m5-current-pot-extra')
         prep_tasty=pot.locator('#m5-current-tasty-extra')
+        assert prep_open.get_attribute('aria-label')=='準備スキル'
+        assert prep_open.locator('svg').count()==1 and prep_open.inner_text()==''
+        # Shared styling, including the open state; disabled graph differs only in opacity.
+        def icon_style(button):
+            return button.evaluate("""el=>{const s=getComputedStyle(el),svg=el.querySelector('svg');
+              return [s.width,s.height,s.border,s.borderRadius,s.backgroundColor,s.color,
+                getComputedStyle(svg).width,getComputedStyle(svg).height,svg.getAttribute('stroke-width')];}""")
+        assert icon_style(prep_open)==icon_style(graph)
+        assert icon_style(prep_open)[:2]==['36px','36px']
         prep_open.click()
         assert [prep_pot.input_value(),prep_tasty.input_value()]==['200','70']
         prep_pot.fill('0')
@@ -186,7 +204,19 @@ try:
         mid=page.evaluate('(keys)=>Object.fromEntries(keys.map(k=>[k,localStorage.getItem(k)]))',list(seed))
         assert mid==before,'Proposal should never write legacy E7 event/box/inventory'
         page.locator('#review-adopt').click()
-        page.locator('#week-content').wait_for(state='visible',timeout=30000)
+        page.locator('#week-plan-body').wait_for(state='visible',timeout=30000)
+        assert graph.is_enabled() and not page.locator('#e3-next').is_visible()
+        assert prep_open.is_visible()
+        prep_open.click()
+        assert page.locator('#m5-pot-popover').is_visible()
+        expanded_skill_style=icon_style(prep_open)
+        graph.click()
+        assert not page.locator('#m5-pot-popover').is_visible()
+        assert page.locator('#e159-adopted-energy').is_visible()
+        assert expanded_skill_style==icon_style(graph)
+        graph.click()
+        assert not page.locator('#e159-adopted-energy').is_visible()
+        assert not page.locator('#e3-primary').is_visible()
         assert_mobile_geometry(page,'#slots .avatar')
         assert page.locator('#week-content #m3-week-alignment').count()==0
         details=page.locator('#slots details.meal-details').filter(has=page.locator('.m2-reserve')).first
@@ -233,6 +263,9 @@ try:
         page.locator('#e3-next[data-action="F4C_REPROPOSE"]').wait_for(state='visible',timeout=15000)
         assert 'Lv.' in page.locator('#slots').inner_text()
         assert page.locator('#e3-next').inner_text()=='作戦を再提案'
+        assert page.locator('#week-content > #e3-primary:last-child #e3-next').is_visible()
+        assert page.locator('#week-content > #week-plan-body + #e3-primary').count()==1
+        assert page.locator('#week-plan-body #slots').is_visible()
         assert pot.is_visible()
         assert not page.locator('#e3-warning').is_visible()
         assert page.locator('#e3-warning').text_content()==''
@@ -360,13 +393,13 @@ try:
             ex_page.locator('#e3-next[data-action="F4C_PROPOSE"]:not([disabled])').click()
             ex_page.locator('#review-dialog').wait_for(state='visible',timeout=30000)
             ex_page.locator('#review-adopt').click()
-            ex_page.locator('#week-content').wait_for(state='visible')
+            ex_page.locator('#week-plan-body').wait_for(state='visible')
             before_ex=ex_page.evaluate('k=>JSON.parse(localStorage.getItem(k))',adopted_key)
             assert len(before_ex['slots'])==29 and before_ex['slots'][1]['energyForecast']
             assert json.loads(before_ex['planningBasis'])[-1]==['PREP_SKILLS',200,70]
             assert ex_page.locator('#m5-pot-control').is_visible()
             ex_page.goto(BASE.replace('2026-11-16T00:10','2026-11-16T04:00'),wait_until='domcontentloaded')
-            ex_page.locator('#week-content').wait_for(state='visible')
+            ex_page.locator('#week-plan-body').wait_for(state='visible')
             assert not ex_page.locator('#e3-next').is_visible()
             ex_page.locator('#m5-prep-skills-open').click()
             assert ex_page.locator('#m5-current-pot-extra').input_value()=='0'
@@ -389,11 +422,14 @@ try:
             ex_input=ex_pot.locator('#m5-current-pot-extra')
             ex_tasty=ex_pot.locator('#m5-current-tasty-extra')
             assert ex_open.is_visible() and not ex_input.is_visible()
-            assert ex_open.inner_text()=='準備スキル'
+            assert ex_open.get_attribute('aria-label')=='準備スキル'
+            assert ex_open.locator('svg').count()==1
+            assert ex_page.locator('#week-content > #e3-primary:last-child #e3-next').is_visible()
             for width in (320,393,430):
                 ex_page.set_viewport_size({'width':width,'height':852})
+                ex_open.scroll_into_view_if_needed()
                 before_rect=ex_next.bounding_box()
-                card_rect=ex_page.locator('#e3-primary').bounding_box()
+                card_rect=ex_page.locator('#week-content').bounding_box()
                 button_rect=ex_open.bounding_box()
                 ex_open.click()
                 assert ex_open.get_attribute('aria-expanded')=='true'
@@ -401,7 +437,7 @@ try:
                 popup_rect=ex_pop.bounding_box()
                 num=ex_input.bounding_box()
                 assert before_rect==ex_next.bounding_box()
-                assert card_rect==ex_page.locator('#e3-primary').bounding_box()
+                assert card_rect==ex_page.locator('#week-content').bounding_box()
                 assert abs(popup_rect['x']+popup_rect['width']-button_rect['x']-button_rect['width'])<1
                 assert abs(popup_rect['y']-button_rect['y']-button_rect['height']-5)<1
                 assert popup_rect['x']>=0 and popup_rect['x']+popup_rect['width']<=width
@@ -417,7 +453,7 @@ try:
             ex_open.click()
             ex_input.fill('7')
             # Pointerdown outside commits before the popup is hidden (even without blur).
-            ex_page.locator('#e3-primary').click(position={'x':3,'y':3})
+            ex_page.locator('#current-state-title').click()
             assert not ex_pop.is_visible()
             ex_page.reload(wait_until='domcontentloaded')
             ex_page.locator('#e3-next[data-action="F5_REPROPOSE"]:not([disabled])').wait_for()

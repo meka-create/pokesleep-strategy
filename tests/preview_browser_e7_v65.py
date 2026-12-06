@@ -80,7 +80,11 @@ try:
         assert not f.locator('.e7-cal-event[data-event-id="orphan-conditions"]').count()
         assert f.locator('.e7-cal-event[data-week-start="2026-11-09"]').count()==2
         assert f.locator('.e7-cal-event[data-event-id="saved-nov-event"]').get_attribute('aria-pressed')=='true'
-        assert f.locator('#week-content').is_visible()
+        # Saved mock plan is retained, not represented as an adopted real plan.
+        assert page.evaluate("""()=>JSON.parse(localStorage.getItem(
+          'pokesleep-strategy-u3-e3-v1:2026-11-09:saved-nov-event:plan')).hasApplied""")
+        assert f.locator('#week-content').is_hidden()
+        assert f.locator('#e3-next').is_hidden()
 
         for width in (320,393,430):
             page.set_viewport_size({'width':width,'height':852})
@@ -116,12 +120,15 @@ try:
         page.wait_for_function("""()=>document.getElementById('view-plan').contentDocument
           ?.querySelector('#event-start')?.value==='2026-10-26'""",timeout=20000)
         assert f.locator('#event-field').input_value()=='シアンの砂浜'
-        assert f.locator('#week-content').is_visible()
+        assert f.locator('#week-content').is_hidden()
+        assert f.locator('#e3-next').is_hidden()
         assert f.locator('.e7-cal-event[data-week-start="2026-10-26"]').get_attribute('aria-pressed')=='true'
         assert page.evaluate("""()=>JSON.parse(localStorage.getItem(
           'pokesleep-strategy-u3-e3-v1:2026-11-09:saved-nov-event:plan'))
           .eventInfo.food""")=='curry'
-        # Another week returns the complete plan, not the current week's team.
+        # The historic fixture contains only illustrative E7 plans, not real Box
+        # adoptions. Their records survive calendar navigation, but they must
+        # not reveal a weekly card or allow a mock proposal in the real UI.
         # The month follows the newly selected event week after navigation.
         f.locator('#e7-cal-next').click()
         assert f.locator('#e7-cal-month').inner_text()=='2026年11月'
@@ -129,7 +136,8 @@ try:
         page.wait_for_function("""()=>document.getElementById('view-plan').contentDocument
           ?.querySelector('#event-start')?.value==='2026-11-09'""",timeout=20000)
         f=plan()
-        assert f.locator('#week-content').is_visible()
+        assert f.locator('#week-content').is_hidden()
+        assert f.locator('#e3-next').is_hidden()
         assert f.locator('#event-field').input_value()=='シアンの砂浜'
         # Same-week different event ID is a separate record, not an alias.
         f.locator('.e7-cal-event[data-event-id="manual:2026-11-09"]').click()

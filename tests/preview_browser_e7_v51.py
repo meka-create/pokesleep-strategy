@@ -91,7 +91,9 @@ try:
         assert page.locator('#tab-plan').get_attribute('aria-current')=='page'
         # F4-C integrated: an event without a real Box/player must never
         # offer or silently adopt the former illustrative 5-Pokemon mock.
-        plan.locator('#e3-next').click()
+        assert plan.locator('#week-content').is_hidden()
+        assert plan.locator('#e3-next').is_hidden()
+        assert plan.locator('#m5-prep-skills-open').is_hidden()
         assert not plan.locator('#review-dialog').evaluate('(e)=>e.open')
         old=page.evaluate("""()=>{
           return JSON.parse(localStorage.getItem(
