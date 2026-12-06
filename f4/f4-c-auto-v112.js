@@ -77,23 +77,25 @@
   const p=assessHealer(profiles.get(pair[0]),skillValues);
   const s=assessHealer(profiles.get(pair[1]),skillValues);
   const expected=p.expectedPrimary+s.expectedSecondary;
+  // v175: nominal daytime depletion is 6 points/hour. Protect the
+  // main-only 12h as well as the double-healer morning (4.5h).
+  // Saturation is a selection proxy, NOT actual energy or a guarantee.
+  // Morning overflow is not credited to later hours in this conservative model.
+  const morning=p.expectedDaily*4.5/24+s.expectedSecondary;
+  const later=p.expectedDaily*12/24;
+  const recoveryPriority=Math.round((Math.min(27,morning)+Math.min(72,later))*10)/10;
   return Object.freeze({qualified:p.qualified&&s.qualified&&
    p.expectedPrimary>=HEALER_MIN_PRIMARY&&
    s.expectedSecondary>=HEALER_MIN_SECONDARY&&
    expected>=HEALER_MIN_PAIR,
-   expected,primary:p,secondary:s});
+   expected,recoveryPriority,primary:p,secondary:s});
  }
- function healerScore(p,skillValues,hours){
-  const metric=assessHealer(p,skillValues);
-  return metric.qualified?metric.expectedDaily*hours/24*5:0;
- }
- function quickScore(p,skillValues,primary,allyGain){
+ function quickScore(p,primary,allyGain){
   const rate=p.ratesByTeammateBonus[0];
   const hours=primary?16.5:4.5;
   return (rate.berryEnergyPerHelp+
    sum(Object.values(rate.ingredientCountsPerHelp),v=>v)*8)*
    3600/Math.max(rate.helpSeconds,1)*hours+
-   healerScore(p,skillValues,hours)*2+
    (p.helpingBonus?allyGain*hours:0);
  }
  function nightScores(profiles,skillValues,hours,fieldBonus){
@@ -168,10 +170,26 @@
  function rankingScore(result,pair,profiles,skillValues){
   const quality=healerPairQuality(pair,profiles,skillValues);
   // The user-approved fixed-energy scenario does not convert healing into
-  // additional Snorlax energy. Healing is a strict eligibility gate.
+  // additional Snorlax energy. Keep eligibility and capped recovery priority
+  // separate from the reported/forecast energy.
   return {score:quality.qualified?result.energyExpected:-Infinity,
    recoveryProxyPoints:Math.round(quality.expected*7*10)/10,
+   recoveryPriority:quality.recoveryPriority,
    coverage:quality.qualified?1:0,healerQualified:quality.qualified};
+ }
+ // Shared bounded screen: preserve recovery-leading and production-leading
+ // candidates independently. No recovery-to-Snorlax-energy coefficient.
+ function shortlistHealerPairs(choices,cap){
+  const rough=(a,b)=>b.rough-a.rough||a.key.localeCompare(b.key);
+  const priority=(a,b)=>b.priority-a.priority||rough(a,b);
+  const byRecovery=[...choices].sort(priority),byEnergy=[...choices].sort(rough);
+  if(choices.length<=cap)return byRecovery;
+  const chosen=new Map();
+  const add=p=>{if(chosen.size<cap)chosen.set(p.key,p);};
+  for(const p of byRecovery.slice(0,Math.ceil(cap/2)))add(p);
+  for(const p of byEnergy.slice(0,Math.floor(cap/2)))add(p);
+  for(const p of byRecovery)add(p);
+  return [...chosen.values()];
  }
  function extract(input,ctx,deps){
   const pairSet=new Set(input.profiles.filter(p=>
@@ -194,23 +212,16 @@
   }).sort((a,b)=>b.hourly-a.hourly).slice(0,4);
   const mainGain=sum(partners,p=>p.gain);
   const morningGain=sum(partners.slice(0,3),p=>p.gain);
-  const mains=[...healers].sort((a,b)=>quickScore(b,deps.skillValues,true,mainGain)-
-   quickScore(a,deps.skillValues,true,mainGain)||a.id.localeCompare(b.id));
-  const seconds=[...healers].sort((a,b)=>quickScore(b,deps.skillValues,false,morningGain)-
-   quickScore(a,deps.skillValues,false,morningGain)||a.id.localeCompare(b.id));
+  if(input.profiles.length>100)return {error:'INVALID_INTEGRATED_PROPOSAL_INPUT'};
   const choices=[];
-  const append=(a,b)=>{if(a.id===b.id||
-   !healerPairQuality([a.id,b.id],map,deps.skillValues).qualified)return;
-   const key=a.id+'|'+b.id;
-   if(!choices.some(x=>x.key===key))choices.push({key,ids:[a.id,b.id],
-    rough:quickScore(a,deps.skillValues,true,mainGain)+quickScore(b,deps.skillValues,false,morningGain)});
-  };
-  // Score all pairs when <=5 healers (20 pairs max). At larger roster
-  // sizes keep recovery-first AND favorite-berry-first profiles in pool.
-  const lim=healers.length<=5?healers.length:Math.min(6,healers.length);
-  for(const a of mains.slice(0,lim))for(const b of seconds.slice(0,lim))append(a,b);
-  const shortlist=choices.sort((a,b)=>b.rough-a.rough||a.key.localeCompare(b.key))
-   .slice(0,healers.length<=5?20:18).map(p=>p.ids);
+  for(const a of healers)for(const b of healers){
+   if(a.id===b.id)continue;
+   const q=healerPairQuality([a.id,b.id],map,deps.skillValues);
+   if(!q.qualified)continue;
+   choices.push({key:a.id+'|'+b.id,ids:[a.id,b.id],priority:q.recoveryPriority,
+    rough:quickScore(a,true,mainGain)+quickScore(b,false,morningGain)});
+  }
+  const shortlist=shortlistHealerPairs(choices,healers.length<=5?20:18).map(p=>p.ids);
   return shortlist.length?{shortlist}:{error:'HEALER_PAIR_RECOVERY_INSUFFICIENT'};
  }
  function propose(ctx,options={},deps={}){
@@ -340,7 +351,8 @@
     if(ranked)considered.push(ranked);
    }
    if(!considered.length)return fail(errors[0]||'NO_FEASIBLE_HEALER_PAIR');
-   const compare=(a,b)=>(input.preferredRecipes?(b.result.preferredAchieved||0)-(a.result.preferredAchieved||0):0)||
+   const compare=(a,b)=>b.recoveryPriority-a.recoveryPriority||
+    (input.preferredRecipes?(b.result.preferredAchieved||0)-(a.result.preferredAchieved||0):0)||
      b.score-a.score||
     b.result.energyExpected-a.result.energyExpected||
     a.pair.join('|').localeCompare(b.pair.join('|'));
@@ -404,5 +416,5 @@
   }catch(_){return fail('INVALID_INTEGRATED_PROPOSAL_INPUT');}
  }
  return Object.freeze({favorites,propose,rankingScore,selectNight,
-  assessHealer,healerPairQuality});
+  assessHealer,healerPairQuality,shortlistHealerPairs});
 });
