@@ -668,3 +668,34 @@ test('v179 F5 support receipts survive adoption and are never forecast again in 
  const readBack=deps.mid.adopt(storage,nextCtx,next,identity,commit,deps.recipes,nextCtx.clock,deps.store);
  assert.equal(readBack.status,'ADOPTED',readBack.reason);
 });
+
+test('Maintenance 08: final F4/F5 candidates use the same extra food score as the original finalist',()=>{
+ const box=[...A.slice(0,2),...v177Berries,...v177Skills.slice(0,2),...v177Tasty,
+  ...v177Ingredients.slice(0,3),row('マスカーニャ',60,5,'Quiet',
+   ['Berry Finding S','Helping Speed M','Helping Bonus','Inventory Up L','Sleep EXP Bonus'])];
+ const stock={...flatStock,'おいしいシッポ':65,'ずっしりカボチャ':65};
+ const toggled={extraFoodRerank:true};
+ const f4=v177Context(box,PRE,{stock,source:v177Event({dish:2.5,skillTrigger:1.5})});
+ f4.player.bag=1000;
+ f4.openingPotExtra=200;
+ const fullA=full(f4,true).result,fullB=full(f4,true,toggled).result;
+ assert.equal(fullA.status,'PROVISIONAL',fullA.reason);
+ assert.equal(fullB.status,'PROVISIONAL',fullB.reason);
+ const f4Original=fullB.strategyComparison.strategyOriginalFinalist;
+ assert.equal(f4Original.energyExpected,fullA.expectedEnergy);
+ assert.equal(f4Original.repricedEnergy,fullB.expectedEnergy);
+ assert.equal(mealCount(fullA),mealCount(fullB));
+ assert(fullB.expectedEnergy>fullA.expectedEnergy);
+ const f5=v177Context(box,MID,{f:'シアンの砂浜EX',types:['フェアリー','エスパー','みず'],stock});
+ f5.player.bag=1000;
+ const midA=remaining(f5,null,undefined,true),midB=remaining(f5,null,undefined,true,toggled);
+ assert.equal(midA.status,'PROVISIONAL',midA.reason);
+ assert.equal(midB.status,'PROVISIONAL',midB.reason);
+ const {originalFinalist,strategyOriginalFinalist}=midB.strategyComparison;
+ assert.equal(Math.round(originalFinalist.score*1000)/1000,midA.expectedRemainingEnergy);
+ assert(strategyOriginalFinalist.score<originalFinalist.score);
+ assert(midB.expectedRemainingEnergy>originalFinalist.repricedEnergy);
+ assert.equal(mealCount(midA),3);
+ assert.equal(mealCount(midB),14);
+ assert.deepEqual([...midA.slots.slice(0,midA.anchorIndex)],[...midB.slots.slice(0,midB.anchorIndex)]);
+});

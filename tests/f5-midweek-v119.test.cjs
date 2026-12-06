@@ -556,10 +556,10 @@ test('Maintenance 02: F5 replan uses only fresh confirmed pot extras and keeps a
  const model=load('f4/f4-m1-lite-energy-v128.js'),kernel=load('f4/f4-c-cooking-skills-v102.js');
  const noPot=profiles.map(p=>({...p,ratesByTeammateBonus:p.ratesByTeammateBonus.map(r=>({...r,
   ingredientCountsPerHelp:{},skillProbabilityPerEligibleHelp:0}))}));
- function run(size,ctx){
+ function run(size,ctx,extraFoodRerank=false){
   const catalog=recipes.map(r=>({...r,strength70:3000,requirements:{apple:size}}));
-  const d={...deps,storage:f.storage,weeklyOptimization:true,m1Lite:model,cookingSkills:kernel,
-   recipes:catalog,roster:{adapt:()=>({status:'READY',sourceCommit:COMMIT,profiles:noPot})}};
+  const d={...deps,storage:f.storage,weeklyOptimization:true,m1Lite:model,cookingSkills:kernel,extraFoodRerank,
+   master:{...deps.master,strength:Object.fromEntries(core.FOOD.map(k=>[k,90]))},recipes:catalog,roster:{adapt:()=>({status:'READY',sourceCommit:COMMIT,profiles:noPot})}};
   const p=mid.reference({...ctx,openingPotExtra:store.readSkills(f.storage,ctx).potExtra,
    openingTastyExtra:store.readSkills(f.storage,ctx).tastyExtra},f.previous,identity,d);
   assert.equal(p.status,'PROVISIONAL',p.reason);
@@ -582,6 +582,9 @@ test('Maintenance 02: F5 replan uses only fresh confirmed pot extras and keeps a
  const boosted=run(21,c);
  // Sunday: floor strength = 3000, success = 9000, chance = 0.30 + 0.35.
  assert.equal(mid.energySummary(boosted.slots).remaining.meal,6900);
+ const noSpace=run(21,c,true);
+ assert.equal(noSpace.expectedRemainingEnergy,boosted.expectedRemainingEnergy);
+ assert.deepEqual(noSpace.slots,boosted.slots);
  assert.notEqual(boosted.planningBasis,confirmed.planningBasis);
  for(const changed of [{...c,inventoryRevision:'fresh'},{...c,conditionRevision:'changed'}]){
   assert.equal(store.readSkills(f.storage,changed).potExtra,null);

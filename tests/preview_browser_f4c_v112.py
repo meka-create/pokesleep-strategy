@@ -189,6 +189,7 @@ try:
                 'action':page.locator('#e3-next').get_attribute('data-action')
             }
             raise AssertionError('F4-C v112 real propose unavailable: '+repr(detail)) from exc
+        assert page.locator('#review-dialog').get_by_text('料理予測には余剰食材の追加投入分を含む場合があります。').is_visible()
         assert_mobile_geometry(page,'#review-slots .avatar','#review-dialog')
         shown=page.locator('#review-slots').inner_text()
         assert 'サーナイト' in shown or 'ニンフィア' in shown,shown[:500]

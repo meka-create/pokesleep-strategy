@@ -176,3 +176,38 @@ test('M5: Lv70 cooking applies field and event once, then rounds each outcome',(
  for(const recipe of recipes)
   assert.equal(recipe.strength70,recipe.baseStrength+Math.round(recipe.baseStrength*2.58),recipe.id);
 });
+
+test('Maintenance 08: whole extras spend only collected surplus after all scheduled recipe needs',()=>{
+ const policy=lite.extraFoodPolicy(['apple','tail','milk'],{apple:90,tail:342,milk:98});
+ const dish={size:7,requirements:{apple:7,tail:0,milk:0}};
+ const later={size:11,requirements:{apple:3,tail:2,milk:6}};
+ const reserve=policy.reserves([{recipeId:'now'},{recipeId:null},{recipeId:'later'}],
+  new Map([['now',dish],['later',later]]));
+ const stock={apple:11.9,tail:4.8,milk:6.4};
+ const uncertainPot=new Map([[0,.01],[32,.99]]);
+ assert.equal(policy.consume(stock,reserve[0],dish,uncertainPot,7,false,false),0);
+ assert.equal(policy.consume(stock,reserve[0],dish,uncertainPot,9,false,false),2*342);
+ assert.equal(stock.tail,2.8);
+ assert.equal(stock.apple,11.9);
+ assert.equal(stock.milk,6.4);
+ for(const f of ['apple','tail','milk'])stock[f]-=dish.requirements[f];
+ assert.equal(policy.consume(stock,reserve[2],later,new Map([[0,1]]),7,true,true),90);
+ assert.equal(Math.floor(stock.apple),3);
+ assert.equal(Math.floor(stock.tail),2);
+ assert.equal(Math.floor(stock.milk),6);
+ assert.equal(policy.consume({...stock,milk:5},reserve[2],later,new Map([[30,1]]),7,true,true),0);
+ assert.equal(lite.keepsMeal({recipeId:'later',potChance:.5,foodChance:.8},
+  {recipeId:'later',potChance:.4,foodChance:1}),false);
+ assert.equal(lite.keepsMeal({recipeId:'later',potChance:.5,foodChance:.8},
+  {recipeId:'later',potChance:1,foodChance:.7}),false);
+});
+test('Maintenance 08: fillers get field, event and Sunday success factors on raw ingredients only',()=>{
+ const state=cooking.initial({potExtra:0,tastyExtra:40});
+ const outcome=lite.cook(state,{strength70:1001},50,1.25,6,cooking,342);
+ // Floor((1001+342)*1.5*1.25) and double the separately floored Sunday value.
+ const base=Math.floor(1343*1.5*1.25);
+ const success=2*Math.floor(1343*1.5*1.25*1.5);
+ assert(Math.abs(outcome.energyExpected-(base*.30+success*.70))<1e-9);
+ assert(Math.abs(outcome.state.tastyDistribution[0]-.7)<1e-9);
+ assert(Math.abs(outcome.state.tastyDistribution[40]-.3)<1e-9);
+});

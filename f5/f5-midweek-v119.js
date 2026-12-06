@@ -265,6 +265,9 @@
    const recipes=deps.base.normalizeRecipes(deps.recipes)
     .filter(r=>ctx.fields.food==='all'||r.type===ctx.fields.food);
    const level70ById=new Map(deps.recipes.map(r=>[r.id,r]));
+   const fillers=optimize&&deps.extraFoodRerank===true?
+    deps.m1Lite.extraFoodPolicy(foods,deps.master.strength):null;
+   const dishes=fillers?new Map(recipes.map(r=>[r.id,r])):null;
    if(m1&&(deps.recipes.length!==81||deps.recipes.some(r=>
     !Number.isSafeInteger(r.strength70)||r.strength70<=0)))
     return fail('F5_M1_LV70_RECIPES_UNVERIFIED');
@@ -480,7 +483,8 @@
      if(!choices[slot].length){bad=true;break;}
     }
     if(bad)return null;
-    function search(strategy){
+    function search(strategy,path=null){
+    const reserves=path?fillers.reserves(path.slots,dishes):null;
     const dayTeams=slot=>strategy?choices[slot][strategy]:choices[slot];
     let beam=[{stock:{...inventory},heldDraws:[],draws:[],energy:0,slots:[],signature:'',prefCount:{},
      tasty:opening?.tasty??null,potOdds:opening?.potOdds??new Map([[0,1]])}];
@@ -488,7 +492,8 @@
      const w=clock.windows[i],future=i>anchorIndex;
      const remaining=Math.max(0,(Date.parse(w.endsAt)-
       Math.max(Date.parse(w.startsAt),anchor))/HOUR);
-     const teams=initial?(w.slot==='sleep'?[nightTeams.get(w.day)??[]]:dayTeams(w.slot)):
+     const fixed=path?.slots[i-anchorIndex];
+     const teams=fixed?[fixed.team]:initial?(w.slot==='sleep'?[nightTeams.get(w.day)??[]]:dayTeams(w.slot)):
       !future?[old[i].team]:w.slot==='sleep'?[nightTeams.get(w.day)??old[i].team]:dayTeams(w.slot);
      const canCook=w.slot!=='sleep'&&(future||initial&&anchor===Date.parse(w.startsAt));
      const expanded=[];
@@ -526,19 +531,23 @@
        if(!foodChances.has(r))foodChances.set(r,deps.m1Lite.mealFoodChance(stock,r.requirements,availableDraws));
        return foodChances.get(r);
       };
-      const feasible=!canCook?[]:recipes.filter(r=>chanceOf(r.size)>0&&foodChance(r)>0)
+      const wanted=fixed&&canCook?dishes.get(fixed.recipeId):null;
+      if(wanted&&(!chanceOf(wanted.size)||!foodChance(wanted)))return [];
+      const feasible=fixed?(wanted?[wanted]:[]):!canCook?[]:recipes.filter(r=>chanceOf(r.size)>0&&foodChance(r)>0)
        .sort((a,b)=>Number(pref[b.type]===b.id&&(state.prefCount[b.type]||0)<remainingBudget[b.type])-
          Number(pref[a.type]===a.id&&(state.prefCount[a.type]||0)<remainingBudget[a.type])||
          b.baseStrength*chanceOf(b.size)*foodChance(b)-a.baseStrength*chanceOf(a.size)*foodChance(a)).slice(0,3);
-      for(const dish of [null,...feasible]){
+      for(const dish of wanted?feasible:[null,...feasible]){
        const eaten={...stock};
        const chanceFood=dish?foodChance(dish):1;
+       const extraEnergy=path&&dish&&chanceFood===1&&chanceOf(dish.size)===1?
+        fillers.consume(eaten,reserves[i-anchorIndex],dish,state.potOdds,effectivePot,w.day===6,ctx.fields.camp):0;
        if(dish)for(const f of foods)eaten[f]=Math.max(0,eaten[f]-dish.requirements[f]);
        let meal=dish?Math.floor(dish.baseStrength*(1+fieldBonus/100)+1e-9):0;
        let afterMeal=state.tasty,afterPot=state.potOdds,potChance=1;
        if(m1&&dish){
         const outcome=deps.m1Lite.cook(state.tasty,level70ById.get(dish.id),
-         fieldBonus,event.dish,w.day,deps.cookingSkills);
+         fieldBonus,event.dish,w.day,deps.cookingSkills,extraEnergy);
         if(outcome.status!=='COOKED')throw Error('F5_M1_MEAL_INVALID');
         if(optimize){
          potChance=chanceOf(dish.size);
@@ -560,6 +569,7 @@
          delete row.potChance;
          if(optimize&&dish?.size>pot)row.potChance=potChance;
         }
+        if(fillers&&canCook&&dish&&chanceFood<1)row.foodChance=chanceFood;
         row.windowPhase=future?'FUTURE_FORECAST':'ACTIVE_REMAINDER';
         row.remainingHours=remaining;
         const before=future?zero():elapsedForecast(old[i],anchor);
@@ -579,7 +589,7 @@
           }:{}),
          berryTotal:(state.berryTotal||0)+estimated.berry+extraBerry,
          skillTotal:(state.skillTotal||0)+estimated.skillEnergy+extraBerry,
-         nextMealCredit:!strategy&&lookahead?lookahead[i](estimated.stock,estimated.tasty):0,
+         nextMealCredit:!path&&!strategy&&lookahead?lookahead[i](estimated.stock,estimated.tasty):0,
          energy:state.energy+meal+estimated.berry+estimated.skillEnergy+extraBerry,
          prefCount:dish&&pref[dish.type]===dish.id?
           {...state.prefCount,[dish.type]:(state.prefCount[dish.type]||0)+chanceFood}:state.prefCount,
@@ -588,7 +598,8 @@
        }
       }
      }
-     if(strategy){
+     if(path)beam=expanded;
+     else if(strategy){
       beam=deps.diversity.strategyFrontier(expanded,strategy,preferredTotal);
      }else if(typeof deps.diversity?.selectStates==='function'){
       const frontier=deps.diversity.selectStates({states:expanded,count:8,
@@ -606,10 +617,21 @@
     }
     const paths=enhanced?deps.diversity.strategies.map(name=>search(name)
      .map(path=>({...path,strategy:name}))):[search(null)];
-    const beam=[...new Map(paths.flat().map(path=>[path.signature,path])).values()];
-    if(!beam.length)return null;
-    const winner=[...beam].sort((a,b)=>preferenceOrder(a,b)||b.energy-a.energy||
-     a.signature.localeCompare(b.signature))[0];
+    const finalists=[...new Map(paths.flat().map(path=>[path.signature,path])).values()];
+    if(!finalists.length)return null;
+    const comparePath=(a,b)=>preferenceOrder(a,b)||b.energy-a.energy||
+     a.signature.localeCompare(b.signature);
+    const original=fillers?[...finalists].sort(comparePath)[0]:null;
+    let withoutExtras=null;
+    const beam=fillers?finalists.map(path=>{
+     const [replay]=search(null,path);
+     const priced=replay&&replay.energy>path.energy&&path.slots.every((w,j)=>
+      deps.m1Lite.keepsMeal(w,replay.slots[j]))?{...replay,strategy:path.strategy}:path;
+     if(path===original)withoutExtras={score:path.energy,
+      preferredAchieved:preferredTotal(path),repricedEnergy:priced.energy};
+     return priced;
+    }):finalists;
+    const winner=[...beam].sort(comparePath)[0];
     // Same bounded recovery coverage proxy as F4-C, NOT actual skill procs.
     const soloRecovery=soloOption?deps.auto.plannedDaytimeRecovery(winner.slots,profileMap,
      newlyPlannedHours,deps.skillValues,soloOption):null;
@@ -618,6 +640,7 @@
      deps.auto.rankingScore({energyExpected:winner.energy},ids,profileMap,deps.skillValues);
     if(!finite(ranked?.score))return null;
     return {primary,secondary,winner,soloOption,score:ranked.score,finalists:beam.length,
+     ...(withoutExtras?{withoutExtras}:{}),
      ...(enhanced?{strategyFinalists:Object.fromEntries(deps.diversity.strategies.map(
       (name,i)=>[name,paths[i].length]))}:{}),
      preferredAchieved:preferredTotal(winner),
@@ -635,8 +658,9 @@
    const compareEnergy=(a,b)=>(preferredIds.size?b.preferredAchieved-a.preferredAchieved:0)||
     b.score-a.score||Number(Boolean(a.soloOption))-Number(Boolean(b.soloOption))||
     (a.primary+'|'+a.secondary).localeCompare(b.primary+'|'+b.secondary);
+   const original=x=>x.withoutExtras?{...x,...x.withoutExtras}:x;
    function choose(group,compare){
-    let winner=group.sort(compare)[0],strategyComparison;
+    let winner=group.sort((a,b)=>compare(original(a),original(b)))[0],strategyComparison;
     if(!winner)return null;
     if(independent){
      const baseline=winner;
@@ -646,16 +670,18 @@
      strategyComparison={baselineEnergy:Math.round(baseline.winner.energy*1000)/1000,
       baselineCandidates:baseline.finalists,addedCandidates:candidate?.finalists??0,
       ...(candidate?.strategyFinalists?{finalists:candidate.strategyFinalists}:{}),
-      selected:winner.winner.strategy??'baseline'};
+      selected:winner.winner.strategy??'baseline',
+      ...(baseline.withoutExtras?{originalFinalist:baseline.withoutExtras,
+       strategyOriginalFinalist:candidate?.withoutExtras}:{})};
     }
     return {...winner,strategyComparison};
    }
    const one=choose(soloPossibilities,compareEnergy);
    let two=choose(possibilities,(a,b)=>b.recoveryPriority-a.recoveryPriority||compareEnergy(a,b));
    if(one&&two&&possibilities.length>1){
-    const leader=[...possibilities].sort(compareEnergy)[0];
+    const leader=[...possibilities].sort((a,b)=>compareEnergy(original(a),original(b)))[0];
     if((leader.primary!==two.primary||leader.secondary!==two.secondary)&&
-     compareEnergy(leader,two)<0&&leader.score>=two.score){
+     compareEnergy(original(leader),original(two))<0&&leader.score>=two.score){
      const other=choose([leader],compareEnergy);
      if(compareEnergy(other,two)<0&&other.score>=two.score)two=other;
     }

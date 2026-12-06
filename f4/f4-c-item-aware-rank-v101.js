@@ -119,7 +119,9 @@
    const repairRecipes=input.independentStrategySearch?recipes.filter(r=>
     input.foodMode==='all'||r.type===input.foodMode):[];
    const supportsTeamHelps=m1&&rows.some(p=>skillValues.usesTeamHelps?.(p));
-   function simulate(path,recipeMode='KEEP_CANDIDATE'){
+   const fillers=optimize&&input.extraFoodStrength?
+    deps.m1Lite.extraFoodPolicy(foods,input.extraFoodStrength):null;
+   function simulate(path,recipeMode='KEEP_CANDIDATE',reserves=null){
     if(!Array.isArray(path?.slots)||path.slots.length!==29)
      return fail('PATH_MISMATCH');
     let bag=empty(foods);
@@ -260,7 +262,8 @@
       return fail(potState.reason);
      const pot=cookingMode?potState.capacity:
       Math.round(input.potCapacity*(w.day===6?2:1)*(input.camp?1.5:1));
-     let dish=s.recipeId!==null?recipeMap.get(s.recipeId):null;
+     const dishId=reserves?s.cookedRecipeId:s.recipeId;
+     let dish=dishId!==null?recipeMap.get(dishId):null;
      if(cookingMode&&recipeMode==='GREEDY_AWARE'&&tap){
       const possible=recipes.filter(r=>
        (input.foodMode==='all'||r.type===input.foodMode)&&r.size<=pot&&
@@ -301,6 +304,8 @@
        // Reserve ordinary ingredients and draw opportunities once on this path.
        // A failed cook may leave more food than this conservative projection.
        if(availableDraws.length&&foods.some(k=>bag[k]+1e-8<dish.requirements[k]))availableDraws=[];
+       const extraEnergy=reserves&&potChance===1&&foodChance===1?fillers.consume(bag,
+        reserves[i],dish,potOdds,input.potCapacity,w.day===6,input.camp):0;
        for(const k of foods)bag[k]=Math.max(0,bag[k]-dish.requirements[k]);
        const levelEnergy=Object.hasOwn(overrides,dish.id)?
         overrides[dish.id]:dish.baseStrength;
@@ -310,7 +315,7 @@
        let extra;
        if(m1){
         const outcome=deps.m1Lite.cook(cooking,lv70ById.get(dish.id),
-         input.fieldBonus,input.m1Event.dish,w.day,deps.cookingSkills);
+         input.fieldBonus,input.m1Event.dish,w.day,deps.cookingSkills,extraEnergy);
         if(outcome.status!=='COOKED')return fail(outcome.reason||'M1_RECIPE_MODEL_INVALID');
         const chanceMeal=potChance*foodChance;
         cooking=optimize?deps.m1Lite.mixTasty(cooking,outcome.state,chanceMeal):outcome.state;
@@ -373,7 +378,7 @@
       startsAt:w.startsAt,endsAt:w.endsAt,
       team:[...s.team],recipeId:recipeMode==='REPAIR_MEAL'?cooked:s.recipeId,
       ...(optimize&&cooked&&dish.size>pot?{potChance}:{}),
-      cookedRecipeId:cooked,recipeSkippedForStock:missed,
+      cookedRecipeId:cooked,recipeSkippedForStock:reserves?s.recipeSkippedForStock:missed,
       ...(cooked&&foodChance<1?{foodChance}:{}),
       ...(cookingMode?{recommendedRecipeId:cooked,
        potCapacityAtMeal:pot,unconsumedPotBonus:cooking.potExtra}:{}),
@@ -399,7 +404,7 @@
      skillActivationsExpected:R(skillExpected),
      otherSkillsNotPricedExpected:R(skillUnpriced),
      ...(supportsTeamHelps?{teamHelpBerryExpected:R(extraHelpBerry)}:{}),
-     skippedRecipesDueToStock:blockedCooking,
+     skippedRecipesDueToStock:reserves?path.skippedRecipesDueToStock:blockedCooking,
      individualCarryOverflowWindows:fullWindows,
      forfeitedHeldItemsExpected:R(forfeited),
      ingredientBagOverflowExpected:R(foodOverflow),
@@ -418,7 +423,11 @@
      privateIndividualDataInResult:false};
    }
    const evaluated=[],reasons=[];
+   let withoutExtras=null;
     const preferred=input.preferredRecipes??{},limits=input.preferredMealCounts??{};
+    const compare=(a,b)=>(Object.keys(preferred).length?b.preferredAchieved-a.preferredAchieved:0)||
+     b.energyExpected-a.energyExpected||a.skippedRecipesDueToStock-b.skippedRecipesDueToStock||
+     a.candidateIndex-b.candidateIndex;
     const preferredCount=rows=>Object.keys(preferred).reduce((sum,cat)=>
      sum+Math.min(limits[cat]||0,rows.reduce((count,w)=>count+(w.cookedRecipeId===preferred[cat]?(w.foodChance??1):0),0)),0);
    for(let i=0;i<candidate.finalists.length;i++){
@@ -427,18 +436,27 @@
       ['cooking','balanced'].includes(candidate.finalists[i].strategy)?
       ['KEEP_CANDIDATE','REPAIR_MEAL']:['KEEP_CANDIDATE'];
     for(const mode of modes){
-     const result=simulate(candidate.finalists[i],mode);
-     if(result.status==='PROVISIONAL')
-      evaluated.push({candidateIndex:i,searchStrategy:candidate.finalists[i].strategy,...result,preferredAchieved:preferredCount(result.slots)});
-     else reasons.push(result.reason);
+     const original=simulate(candidate.finalists[i],mode);
+     if(original.status!=='PROVISIONAL'){reasons.push(original.reason);continue;}
+     const baseline={energyExpected:original.energyExpected,preferredAchieved:preferredCount(original.slots),
+      skippedRecipesDueToStock:original.skippedRecipesDueToStock,candidateIndex:i};
+     let result=original;
+     if(fillers){
+      const replay=simulate(original,'KEEP_CANDIDATE',fillers.reserves(original.slots,recipeMap));
+      if(replay.status==='PROVISIONAL'&&replay.energyExpected>original.energyExpected&&
+       original.slots.every((w,j)=>deps.m1Lite.keepsMeal(w,replay.slots[j],'cookedRecipeId')))result=replay;
+      if(!withoutExtras||compare(baseline,withoutExtras)<0)
+       withoutExtras={...baseline,repricedEnergy:result.energyExpected};
+     }
+     evaluated.push({candidateIndex:i,searchStrategy:candidate.finalists[i].strategy,...result,
+      preferredAchieved:result===original?baseline.preferredAchieved:preferredCount(result.slots)});
     }
    }
    if(!evaluated.length)return fail(reasons[0]||'NO_FEASIBLE_CANDIDATE');
-   evaluated.sort((a,b)=>(Object.keys(preferred).length?b.preferredAchieved-a.preferredAchieved:0)||b.energyExpected-a.energyExpected||
-    a.skippedRecipesDueToStock-b.skippedRecipesDueToStock||
-    a.candidateIndex-b.candidateIndex);
+   evaluated.sort(compare);
    const winner=evaluated[0];
    return Object.freeze({...winner,
+    ...(withoutExtras?{withoutExtras}:{}),
     status:'PROVISIONAL',
     stage:m1?'F4_C_M1_LIGHTWEIGHT_V128':cookingMode?'F4_C_V102_COOKING_STATE_REFERENCE':
      'F4_C_V101_ITEM_AWARE_RERANK',
