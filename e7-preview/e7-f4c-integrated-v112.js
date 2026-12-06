@@ -51,8 +51,15 @@ const selected=()=>val('pokesleep-strategy-u3-e3-v1:selected');
   amount.append(input,unit);label.append(title,amount);popup.append(label);
   wrap.append(button,popup);q('e3-next')?.before(wrap);
   const field={wrap,button,popup,title,input,scope:null};
-  button.addEventListener('click',()=>{
-   if(!popup.hidden){finishPot(field);return;}
+  // Preserve the pointer gesture's close intent across input blur/change.
+  // A stale edit can close the popup before the button's click is dispatched.
+  let pointerWasOpen=false;
+  button.addEventListener('pointerdown',()=>{pointerWasOpen=!popup.hidden;});
+  button.addEventListener('pointercancel',()=>{pointerWasOpen=false;});
+  button.addEventListener('click',e=>{
+   const closing=!popup.hidden||(e.detail>0&&pointerWasOpen);
+   pointerWasOpen=false;
+   if(closing){finishPot(field);return;}
    const c=ctx();
    if(pending||wrap.hidden||!field.scope||field.scope!==potScope(c)){
     showPot(c,false);void synchronize(true);return;
