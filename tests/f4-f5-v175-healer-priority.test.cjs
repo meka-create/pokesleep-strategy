@@ -53,9 +53,9 @@ function profiles(items,camp=false,favs=favorite){
 }
 const q=(ids,p)=>deps.auto.healerPairQuality(ids,p,deps.skillValues);
 const rank=(ids,p,energy)=>deps.auto.rankingScore({energyExpected:energy},ids,p,deps.skillValues);
-function full(ctx){
+function full(ctx,independentStrategySearch=false){
  const tried=new Map();
- const result=deps.auto.propose(ctx,{weeklyOptimization:true},{...deps,itemRank:{rank:(input,dd)=>{
+ const result=deps.auto.propose(ctx,{weeklyOptimization:true},{...deps,independentStrategySearch,itemRank:{rank:(input,dd)=>{
   const x=deps.itemRank.rank(input,dd);
   tried.set(input.primaryHealerId+'|'+input.secondaryHealerId,x);
   return x;
@@ -63,10 +63,10 @@ function full(ctx){
  return {result,tried};
 }
 const nights=Array.from({length:7},()=>[2,3,4,5,6]);
-function remaining(ctx,previous=null,storage={getItem:()=>null}){
+function remaining(ctx,previous=null,storage={getItem:()=>null},independentStrategySearch=false){
  return deps.mid.reference(ctx,previous,{status:'IDENTITIES_READY'},
   {...deps,base:deps.baseCore,policy:deps.healerPolicy,storage,initial:previous===null,
-   weeklyOptimization:true,manualNights:nights});
+   weeklyOptimization:true,manualNights:nights,independentStrategySearch});
 }
 const close=(a,b)=>assert(Math.abs(a-b)<1e-7,a+' != '+b);
 test('v175 pinned equal-level rates: independent recovery and favorite-berry oracle',()=>{
@@ -246,4 +246,128 @@ test('v176 Sandslash uses the existing event and both EX skill-level and rate ru
   close(rate.skillProbabilityPerEligibleHelp,.1191);
   assert.equal(model.forecastDraw(actor,model.drawMean(actor,rate,10),deps.skillValues).amount,amount);
  }
+});
+
+const v177Berries=['ライチュウ','メガニウム','オーダイル','バクフーン','ジュカイン']
+ .map(name=>row(name,60,5,'Adamant',['Berry Finding S','Helping Speed M','Helping Bonus','Inventory Up L','Sleep EXP Bonus']));
+const v177Skills=['エーフィ','デンリュウ','オンバーン','ヘルガー'].map(name=>row(name,60,7,'Careful',trigger));
+const v177Tasty=['デデンネ','ラグラージ'].map(name=>row(name,60,6,'Careful',trigger));
+const v177Ingredients=['フシギバナ','キテルグマ','カメックス','クワガノン','ジバコイル','ボーマンダ','サンドパン']
+ .map(name=>row(name,60,7,'Quiet',['Ingredient Finder M','Ingredient Finder S','Helping Speed M','Inventory Up L','Sleep EXP Bonus']));
+const v177Box=[...A.slice(0,2),...v177Berries,...v177Skills,...v177Tasty,...v177Ingredients];
+const flatStock=Object.fromEntries(Object.values(deps.master.ingredients).map(k=>[k,39]));
+const v177Event=(effects)=>({id:'pokesleep-tool:synthetic_dish:'+W,start:W,
+ upstreamRevision:'synthetic-test',verifiedEffects:effects,verifiedTarget:{}});
+const v177Context=(items,at=PRE,{f=field,food='curry',source=null,stock=flatStock,tasty=0,types}={})=>
+ context(items,at,f,{eventId:source?.id||'manual:'+W,
+  fields:{field:f,source,camp:false,food},player:{bag:800,pot:69,bonuses:{[f]:50}},
+  openingTastyExtra:tasty,inventoryValues:stock,
+  ...(types?{savedBerrySetup:{types,exEffect:'skill'}}:{})});
+const mealCount=p=>p.slots.filter(w=>w.energyForecast?.instant?.meal>0).length;
+const dayTeams=p=>p.slots.filter(w=>w.slot!=='sleep'&&w.windowPhase!=='PAST_FORECAST_ONLY').map(w=>w.team);
+const countTasty=(team,rows)=>team.filter(id=>rows[Number(id.slice(1))].mainSkill==='料理チャンスS').length;
+function compareV177(before,after,energyKey){
+ for(const result of [before,after]){
+  assert.equal(result.status,'PROVISIONAL',result.reason);
+  assert.equal(result.slots.length,29);
+ }
+ assert.equal(after.strategyComparison.baselineEnergy,before[energyKey]);
+ assert(after[energyKey]>=before[energyKey]);
+ assert.equal(after.selectedPrimary,before.selectedPrimary);
+ assert.equal(after.selectedSecondary,before.selectedSecondary);
+ assert.deepEqual({...after.strategyComparison.finalists},{berry:2,cooking:2,skill:2,balanced:2});
+ assert(after.strategyComparison.addedCandidates>0);
+}
+
+test('v177 F4 preserves the v176 floor and finds additional feasible meals with a berry-heavy lineup',()=>{
+ const c=v177Context(v177Box);
+ const before=full(c).result,after=full(c,true).result;
+ compareV177(before,after,'expectedEnergy');
+ assert(after.expectedEnergy>before.expectedEnergy);
+ assert(mealCount(after)>mealCount(before));
+ const primaryBerries=new Set(v177Berries.map(x=>x.pokemon));
+ assert(dayTeams(after).every(team=>team.filter(id=>primaryBerries.has(v177Box[Number(id.slice(1))].pokemon)).length>=3));
+ assert(dayTeams(after).every(team=>countTasty(team,v177Box)===0));
+ assert.deepEqual(after.slots.filter(w=>w.slot==='sleep').map(w=>w.team),
+  before.slots.filter(w=>w.slot==='sleep').map(w=>w.team));
+});
+
+test('v177 F5 compares single and multiple Tasty Chance users and window switches on a stocked Sunday',()=>{
+ const sunday='2026-12-13T06:00:00+09:00';
+ const settings={food:'salad',tasty:70,source:v177Event({dish:3,skillTrigger:1})};
+ const c=v177Context(v177Box,sunday,settings);
+ const before=remaining(c),after=remaining(c,null,undefined,true);
+ compareV177(before,after,'expectedRemainingEnergy');
+ assert.equal(after.strategyComparison.selected,'cooking');
+ assert(after.expectedRemainingEnergy>before.expectedRemainingEnergy);
+ assert.equal(mealCount(after),3);
+ assert.equal(mealCount(before),3);
+ assert.deepEqual([...dayTeams(after).map(team=>countTasty(team,v177Box))],[2,2,0]);
+ const potActor=v177Box.findIndex(p=>p.pokemon==='ジバコイル');
+ assert(dayTeams(after).some(team=>team.includes('p'+potActor)));
+ const onlyOne=v177Box.filter(p=>p.pokemon!=='ラグラージ');
+ const single=remaining(v177Context(onlyOne,sunday,settings),null,undefined,true);
+ assert.equal(single.status,'PROVISIONAL',single.reason);
+ assert.equal(Math.max(...dayTeams(single).map(team=>countTasty(team,onlyOne))),1);
+});
+
+test('v177 both EX fields and an event skill boost keep the shared F4/F5 constraints',()=>{
+ for(const [f,types] of [['ワカクサ本島EX',['psychic','grass','fighting']],
+  ['シアンの砂浜EX',['fairy','water','flying']]]){
+  const items=[...A.slice(0,2),...v177Skills,...v177Tasty];
+  const source=v177Event({skillTrigger:1.5});
+  const before=full(v177Context(items,PRE,{f,source,types})).result;
+  const after=full(v177Context(items,PRE,{f,source,types}),true).result;
+  compareV177(before,after,'expectedEnergy');
+  const mid=remaining(v177Context(items,MID,{f,source,types}),null,undefined,true);
+  assert.equal(mid.status,'PROVISIONAL',mid.reason);
+  assert(mid.expectedRemainingEnergy>=mid.strategyComparison.baselineEnergy);
+  for(const [planned,teams] of [[after,dayTeams(after)],[mid,dayTeams(mid)]]){
+   assert(teams.every(team=>team.at(-1)===planned.selectedPrimary));
+   assert(teams.some(team=>team.filter(id=>Number(id.slice(1))>=2&&Number(id.slice(1))<=5).length>=2));
+  }
+ }
+});
+
+test('v177 meal pruning credit uses Sunday multiplier, actual stock and pot probability',()=>{
+ const recipe={id:'test',size:22,baseStrength:1000,weekdaySuccess:2000,sundaySuccess:3000,
+  requirements:{apple:12,ginger:10}};
+ const credit=day=>deps.m1Lite.strategyMealCredit([recipe],10,false,
+  [{day,slot:'morning'},{day,slot:'noon'}])[0];
+ const odds=new Map([[0,.75],[12,.25]]);
+ const stock={apple:12,ginger:10};
+ close(credit(0)(stock,25,odds).futureTasty,62.5);
+ close(credit(6)(stock,25,odds).futureTasty,125);
+ close(credit(6)({apple:12,ginger:0},25,odds).futureTasty,0);
+ close(credit(6)(stock,70,odds).futureCooking,.25*3000);
+});
+
+test('v177 F5 adoption and reload protect elapsed meals and the active team',()=>{
+ const settings={food:'salad',tasty:70,source:v177Event({dish:3,skillTrigger:1})};
+ const ctx=v177Context(v177Box,'2026-12-13T06:00:00+09:00',settings);
+ const ids=v177Box.map((_,i)=>'f4c_'+String(i).padStart(8,'0')+'-0000-4000-8000-000000000000');
+ const identity={status:'IDENTITIES_READY',ids,byId:new Map(ids.map((id,i)=>[id,i])),
+  digests:ids.map((_,i)=>String(i).padStart(64,'0')),
+  boxRaw:'synthetic-box',ledgerRevision:'synthetic-ledger'};
+ const data=new Map([['pokesleep-strategy-e7-box-v1',identity.boxRaw],
+  [deps.store.LEDGER,identity.ledgerRevision]]);
+ const storage={getItem:key=>data.get(key)??null,setItem:(key,value)=>data.set(key,value)};
+ const plan=remaining(ctx,null,storage,true);
+ const commit=deps.snapshot.upstream.commit;
+ const saved=deps.mid.adopt(storage,ctx,plan,identity,commit,deps.recipes,ctx.clock,deps.store);
+ assert.equal(saved.status,'ADOPTED',saved.reason);
+ const later={...v177Context(v177Box,'2026-12-13T13:00:00+09:00',settings),inventoryRevision:'updated'};
+ const previous=deps.mid.read(storage,later,identity,commit,deps.recipes,later.clock,deps.store);
+ assert.equal(previous.status,'STALE_ADOPTED',previous.reason);
+ const next=remaining(later,previous,storage,true);
+ assert.equal(next.status,'PROVISIONAL',next.reason);
+ assert(next.expectedRemainingEnergy>=next.strategyComparison.baselineEnergy);
+ for(let i=0;i<=next.anchorIndex;i++){
+  assert.deepEqual(Array.from(next.slots[i].team),Array.from(plan.slots[i].team));
+  assert.equal(next.slots[i].recipeId,plan.slots[i].recipeId);
+  if(i<next.anchorIndex)assert.equal(JSON.stringify(next.slots[i].energyForecast),JSON.stringify(plan.slots[i].energyForecast));
+ }
+ const adopted=deps.mid.adopt(storage,later,next,identity,commit,deps.recipes,later.clock,deps.store);
+ assert.equal(adopted.status,'ADOPTED',adopted.reason);
+ assert.equal(adopted.plan.actualObservedCount,0);
 });

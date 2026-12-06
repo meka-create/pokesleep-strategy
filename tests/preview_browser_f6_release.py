@@ -179,12 +179,12 @@ with tempfile.TemporaryDirectory() as prior, tempfile.TemporaryDirectory() as br
         wait_for_state(sibling, """async base=>{
          const registration=await navigator.serviceWorker.getRegistration(base);
          return registration?.active?.state==='activated' && !registration.waiting &&
-          await caches.has('pokesleep-strategy-root-v176') && !await caches.has('pokesleep-strategy-root-v173');
+          await caches.has('pokesleep-strategy-root-v177') && !await caches.has('pokesleep-strategy-root-v173');
         }""", arg=base)
         context.set_offline(True)
         app = context.new_page()
         app.goto(base + '?tab=box&releaseCheck=175')
-        assert app.locator('meta[name=application-version]').get_attribute('content') == 'v176'
+        assert app.locator('meta[name=application-version]').get_attribute('content') == 'v177'
         wait_for_state(app, """async scope=>!(
          (await navigator.serviceWorker.getRegistrations()).some(r=>r.scope===scope) ||
          (await caches.keys()).some(k=>k.startsWith('pokesleep-strategy-e7-v'))
@@ -202,7 +202,7 @@ with tempfile.TemporaryDirectory() as prior, tempfile.TemporaryDirectory() as br
         app = context.new_page()
         app.goto(base + '?tab=prep')
         app.locator('#view-prep').wait_for()
-        assert app.locator('meta[name=application-version]').get_attribute('content') == 'v176'
+        assert app.locator('meta[name=application-version]').get_attribute('content') == 'v177'
         assert app.evaluate('keys=>keys.map(key=>localStorage.getItem(key))', list(fixtures)) == list(fixtures.values())
         browser.close()
     server.shutdown()

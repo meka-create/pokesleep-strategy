@@ -324,7 +324,7 @@
    const profileMap=new Map(input.profiles.map(p=>[p.id,p]));
    const v125=typeof deps.diversity?.selectTeams==='function';
    const considered=[],errors=[];
-   function evaluate(pair,nightTeams){
+   function evaluate(pair,nightTeams,independentStrategySearch=false){
     const result=deps.itemRank.rank({...input,nightTeams,
      primaryHealerId:pair[0],secondaryHealerId:pair[1],
      healthScenario:'HEALER_MAINTAINS_80_PLUS_REFERENCE',
@@ -333,6 +333,7 @@
      initialHeldScenario:'EMPTY_AT_0400_ASSUMED',
      skillScenario:'CAPPED_EXPECTED_DIRECT_ONLY',
      criticalScenario:m1?'BASE_10_30_EXPECTATION':'NO_CRITICAL',
+     independentStrategySearch,
      beamWidth:12,
      dayCandidateCount:v125?12:8,
      candidateStrategy:v125?'V125_DIVERSE':'LEGACY_WEIGHTED'
@@ -361,6 +362,18 @@
    if(m1&&alternative?.some((team,day)=>team!==nights[day])){
     const other=evaluate(win.pair,alternative.map(team=>team.map(i=>'p'+i)));
     if(other&&compare(other,win)<0){win=other;nights=alternative;}
+   }
+   let strategyComparison;
+   if(m1&&input.weeklyOptimization&&v125&&deps.independentStrategySearch===true){
+    const baseline=win.result;
+    const enhanced=evaluate(win.pair,nights.map(team=>team.map(i=>'p'+i)),true);
+    const accepted=enhanced&&enhanced.result.energyExpected>=baseline.energyExpected&&compare(enhanced,win)<0;
+    if(accepted)win=enhanced;
+    strategyComparison={baselineEnergy:baseline.energyExpected,
+     baselineCandidates:baseline.evaluatedCandidates,
+     addedCandidates:enhanced?.result.evaluatedCandidates??0,
+     ...(enhanced?.result.strategyFinalists?{finalists:enhanced.result.strategyFinalists}:{}),
+     selected:accepted?enhanced.result.searchStrategy:'baseline'};
    }
    const slots=win.result.slots;
    for(let i=0;i<29;i++){
@@ -392,6 +405,7 @@
   ...(ctx.preparationSkillBasis?[ctx.preparationSkillBasis]:ctx.openingPotExtra?[ctx.openingPotExtra]:[])]),
     selectedPrimary:win.pair[0],selectedSecondary:win.pair[1],
     candidatePairsChecked:considered.length,
+    ...(strategyComparison?{strategyComparison}:{}),
     candidateStrategy:v125?'V125_DIVERSE_STRATEGY_SCREEN':'LEGACY_WEIGHTED',
     favoriteTypes:favorite,previousWeekCarryUnknown:unknown,
     autoSleep:ctx.autoSleep===true,

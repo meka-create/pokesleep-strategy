@@ -13,7 +13,7 @@ const deps={scope:root.PokeE7InventoryScope,e1:root.PokeE7E1,
  healerSearch:root.PokeF4CHealerSearch,healerPolicy:root.PokeF4CHealerPolicy,
  itemRank:root.PokeF4CItemAwareRank,skillValues:root.PokeF1SkillValues,
  cookingSkills:root.PokeF4CCookingSkillState,m1Lite:root.PokeM1LiteEnergyV128,
- diversity:root.PokeF4CStrategyDiversityV125,
+ diversity:root.PokeF4CStrategyDiversityV125,independentStrategySearch:true,
  master:root.PokeMaster,recipes:root.PokeRecipes,crypto:root.crypto};
 let data=null,bound=null,modelPromise=null,plan=null,sleep=null,draft=null;
 let draftPlanRaw=null,draftFingerprint='',editFingerprint='';

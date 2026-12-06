@@ -119,18 +119,22 @@
    }
    const optimize=lightweight&&input.weeklyOptimization===true;
    if(lightweight&&!integer(input.openingTastyExtra??0,0,70))return blocked('INITIAL_TASTY_INVALID');
+   const independent=optimize&&input.independentStrategySearch===true&&v125;
    const candidateProof=[];
+   let afternoon;
    for(const slot of ['morning','noon','evening']){
     if(v125){
-     const chosen=deps.diversity.selectTeams({policy,slot,profiles,
+     const chosen=slot==='evening'?afternoon:deps.diversity.selectTeams({policy,slot,profiles,
       rawProfiles:input.profiles,recipes:allowed,foods,inventory,
       count:candidateCount,skillValues:deps.skillValues,
       potCapacity:input.potCapacity,camp:input.camp,expandedPot:optimize,
       preferredRecipes:preferred,fieldBonus:input.fieldBonus,
-      drawModel:optimize?deps.m1Lite:null,bagCapacity:input.bagCapacity});
-     if(chosen.status!=='CANDIDATES_READY'||!chosen.teams.length)
+      drawModel:optimize?deps.m1Lite:null,bagCapacity:input.bagCapacity,
+      independent,openingTasty:input.openingTastyExtra??0});
+     if(chosen.status!=='CANDIDATES_READY'||!(independent?chosen.strategies:chosen.teams?.length))
       return blocked(chosen.reason||'V125_DIVERSITY_SCREEN_EMPTY');
-     favorites.set(slot,chosen.teams);
+     if(slot==='noon')afternoon=chosen;
+     favorites.set(slot,independent?chosen.strategies:chosen.teams);
      candidateProof.push({slot,screenedCombinations:chosen.screenedCombinations,
       selected:chosen.selected,lanes:chosen.lanes});
      continue;
@@ -153,16 +157,29 @@
    // Only the daytime helping-speed proxy uses a constant high-energy tier.
    // Night and prior Sunday's carry use the older 0-energy reference rate.
    // No implicit heal occurrence, tap schedule, box recovery or skill energy.
-   function produce(bag,team,w){
-    const next={...bag},expected=Object.fromEntries(foods.map(k=>[k,0]));
+   function production(team,w){
+    const expected=Object.fromEntries(foods.map(k=>[k,0]));
     let berries=0;
     const factor=w.slot==='sleep'?1:0.45;
     for(const id of team){
      const r=rate(id,team),helps=w.hours*3600/(r.helpSeconds*factor);
-     berries+=helps*r.berryEnergyPerHelp;
-     for(const k of foods)expected[k]+=helps*r.ingredientCountsPerHelp[k];
+     let collected=helps;
+     if(independent){
+      const p=rawById.get(id);
+      const bonus=team.reduce((n,other)=>n+Number(other!==id&&byId.get(other).helpingBonus),0);
+      const raw=p.ratesByTeammateBonus[bonus];
+      const items=raw.berryItemsPerHelp+foods.reduce((n,k)=>n+r.ingredientCountsPerHelp[k],0);
+      if(items>0)collected=Math.min(helps,p.carryLimit/items);
+      berries+=(helps-collected)*raw.berryCountPerBerryHelp*p.berryEnergyPerItem;
+     }
+     berries+=collected*r.berryEnergyPerHelp;
+     for(const k of foods)expected[k]+=collected*r.ingredientCountsPerHelp[k];
     }
     const incoming=Object.values(expected).reduce((a,b)=>a+b,0);
+    return {expected,incoming,berries};
+   }
+   function produce(bag,{expected,incoming,berries}){
+    const next={...bag};
     const available=Math.max(0,input.bagCapacity-
      Object.values(next).reduce((a,b)=>a+b,0));
     const scale=incoming?Math.min(1,available/incoming):0;
@@ -171,7 +188,7 @@
    }
    // Compute once per team/window. This cheap mean is used only for pruning;
    // the finalists replay collections, carry limits and the full chance distribution.
-   const effects=new Map();
+   const effects=new Map(),rawById=new Map(input.profiles.map(p=>[p.id,p]));
    if(lightweight)for(const p of input.profiles){
     const effect=deps.skillValues.skillValue(p.skillCode,p.selectedMainSkillLevel,
      {fieldBonusPercent:input.fieldBonus});
@@ -197,9 +214,11 @@
      if(!Number.isFinite(chance)||chance<=0)continue;
      const helps=w.hours*3600/(rate.helpSeconds*(w.slot==='sleep'?1:.45));
      const cap=['Skills','All'].includes(p.skillSpecialty)?2:1;
-     const casts=Math.min(cap,helps*chance);
+     const itemsPerHelp=rate.berryItemsPerHelp+foods.reduce((n,k)=>n+(rate.ingredientCountsPerHelp[k]||0),0);
+     const eligible=independent&&itemsPerHelp>0?Math.min(helps,p.carryLimit/itemsPerHelp):helps;
+     const casts=Math.min(cap,eligible*chance);
      if(effect.draw){
-      const draw=deps.m1Lite.windowDraw(p,rate,helps,deps.skillValues);
+      const draw=deps.m1Lite.windowDraw(p,rate,eligible,deps.skillValues);
       if(draw)draws.push(draw);
      }else if(effect.tasty)tasty+=casts*effect.value;
      else if(effect.pot)pot.push([effect.value,casts,cap]);
@@ -209,8 +228,8 @@
     }
     return {direct,tasty,pot,draws};
    }
-   let beam=[{inventory,heldDraws:[],draws:[],energy:0,meals:0,berry:0,meal:0,carry:0,discarded:0,
-    lastTeam:[],slots:[],signature:'',prefCount:{},tasty:lightweight?(input.openingTastyExtra??0):0,potOdds:new Map([[input.openingPotExtra??0,1]])}];
+   const start={inventory,heldDraws:[],draws:[],energy:0,meals:0,berry:0,meal:0,carry:0,discarded:0,
+    lastTeam:[],slots:[],signature:'',prefCount:{},tasty:lightweight?(input.openingTastyExtra??0):0,potOdds:new Map([[input.openingPotExtra??0,1]])};
    const lookahead=lightweight?deps.m1Lite.nextMealCredit(allowed,input.potCapacity,input.camp,clock.windows,optimize):null;
    function rank(s){
     const stock=foods.reduce((n,k)=>n+s.inventory[k]*8,0);
@@ -239,13 +258,18 @@
     }
     return picked;
    }
+   const futureCredit=independent?deps.m1Lite.strategyMealCredit(
+    allowed,input.potCapacity,input.camp,clock.windows,preferred):null;
+   function search(strategy){
+   let beam=[start];
    for(const [index,w] of clock.windows.entries()){
     const sleep=w.slot==='sleep';
     // Unknown historical team: explicitly EMPTY carry, never invented.
     const fixed=w.source==='PREVIOUS_WEEK_SLEEP'?
      [input.previousWeekCarryUnknown===true?[]:input.previousWeekSleepTeam]:sleep?
-     [input.nightTeams[w.day]]:favorites.get(w.slot);
+     [input.nightTeams[w.day]]:strategy?favorites.get(w.slot)[strategy]:favorites.get(w.slot);
     const skills=new Map(fixed.map(team=>[team,windowSkills(team,w)]));
+    const productionByTeam=new Map(fixed.map(team=>[team,production(team,w)]));
     const pot=Math.round(input.potCapacity*(w.day===6?2:1)*
      (input.camp?1.5:1));
     const expanded=[];
@@ -284,17 +308,24 @@
        Math.floor(dish.baseStrength*(1+input.fieldBonus/100)+1e-9);
       const remainingTaste=dish?s.tasty*(1-chance*chanceMeal):s.tasty;
       for(const team of fixed){
-       const got=produce(after,team,w),carry=w.source==='PREVIOUS_WEEK_SLEEP';
+       const got=produce(after,productionByTeam.get(team)),carry=w.source==='PREVIOUS_WEEK_SLEEP';
        const countedBerry=carry?0:got.berry;
        const tasty=Math.min(70,remainingTaste+(carry?0:skills.get(team).tasty));
        const potOdds=skills.get(team).pot.reduce((odds,args)=>
         deps.m1Lite.potCast(odds,...args),afterPot);
        const heldDraws=optimize&&!carry?deps.m1Lite.mergeHeldDraws(
         sleep?s.heldDraws:[],skills.get(team).draws,team):[];
+       const skillEnergy=carry?0:skills.get(team).direct;
+       const retainedDraws=chanceFood<1?[]:availableDraws;
        expanded.push({inventory:got.inventory,tasty,potOdds,heldDraws,
-        draws:chanceFood<1?[]:availableDraws,
-        nextMealCredit:lookahead?lookahead[index](got.inventory,tasty):0,
-        energy:s.energy+countedBerry+meal+(carry?0:skills.get(team).direct),berry:s.berry+countedBerry,
+        ...(strategy&&strategy!=='berry'?{...futureCredit[index](got.inventory,tasty,potOdds,
+         heldDraws.length?deps.m1Lite.collectDraws(retainedDraws,heldDraws,
+          input.bagCapacity-Object.values(got.inventory).reduce((a,b)=>a+b,0)):retainedDraws),
+         }:{}),
+        berryTotal:s.berry+countedBerry,skillTotal:(s.skillTotal||0)+skillEnergy,
+        draws:retainedDraws,
+        nextMealCredit:!strategy&&lookahead?lookahead[index](got.inventory,tasty):0,
+        energy:s.energy+countedBerry+meal+skillEnergy,berry:s.berry+countedBerry,
         meal:s.meal+meal,carry:s.carry+(carry?got.berry:0),
         discarded:s.discarded+got.discarded,meals:s.meals+Number(Boolean(dish)),
         lastTeam:team,
@@ -310,9 +341,14 @@
       }
      }
     }
-    beam=take(expanded);
-    if(!beam.length)return blocked('EMPTY_BEAM');
+    beam=strategy?deps.diversity.strategyFrontier(expanded,strategy,preferredBoost):take(expanded);
+    if(!beam.length)break;
    }
+   return beam;
+   }
+   const strategyPaths=independent?deps.diversity.strategies.map(strategy=>search(strategy).map(path=>({...path,strategy}))):[search(null)];
+   const beam=[...new Map(strategyPaths.flat().map(path=>[path.signature,path])).values()];
+   if(!beam.length)return blocked('EMPTY_BEAM');
    const best=[...beam].sort((a,b)=>(preferredId.size?preferredBoost(b)-preferredBoost(a):0)||b.energy-a.energy||
     a.signature.localeCompare(b.signature))[0];
    if(!best||best.slots.length!==29||
@@ -341,12 +377,15 @@
       (preferredId.size?preferredBoost(b)-preferredBoost(a):0)||b.energy-a.energy||a.signature.localeCompare(b.signature))
      .slice(0,maxFinalists).map(s=>({
       energyProxy:Math.round(s.energy),
+      strategy:s.strategy,
       slots:s.slots.map(w=>({day:w.day,slot:w.slot,source:w.source,
        startsAt:w.startsAt,endsAt:w.endsAt,
        team:[...w.team],recipeId:w.recipeId}))
      }))}:{}),
     candidateStrategy:v125?'V125_DIVERSE_STRATEGY_SCREEN':'LEGACY_WEIGHTED',
     candidateProof:v125?candidateProof:[],
+    ...(independent?{strategyFinalists:Object.fromEntries(deps.diversity.strategies.map(
+     (name,i)=>[name,strategyPaths[i].length]))}:{}),
     previousWeekCarryUnknown:input.previousWeekCarryUnknown===true,
     healthRecoveredActual:false,skillTriggersModeled:false,
     itemCollectionScheduleModeled:false,
