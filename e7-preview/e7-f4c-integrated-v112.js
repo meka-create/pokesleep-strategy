@@ -34,7 +34,7 @@ const selected=()=>val('pokesleep-strategy-u3-e3-v1:selected');
   const wrap=doc.createElement('div'),button=doc.createElement('button');
   const popup=doc.createElement('div');
   wrap.id='m5-pot-control';wrap.hidden=true;
-  button.id='m5-prep-skills-open';button.type='button';
+  button.id='m5-prep-skills-open';button.type='button';button.className='forecast-toggle';
   button.setAttribute('aria-label','準備スキル');button.setAttribute('aria-expanded','false');
   button.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 10-12h-7l1-8Z"/></svg>';
   button.setAttribute('aria-controls','m5-pot-popover');
