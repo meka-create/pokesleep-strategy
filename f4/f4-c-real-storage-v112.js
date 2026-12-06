@@ -29,9 +29,11 @@
   (ctx.weekStart===null&&ctx.eventId===null||weekOK(ctx.weekStart)&&
    typeof ctx.eventId==='string'&&ctx.eventId.length>0&&ctx.eventId.length<=160);
  const PREPARATION_SKILLS=Object.freeze({potExtra:200,tastyExtra:70});
- const ACTUAL_SKILLS=Object.freeze({potExtra:0,tastyExtra:0});
- const validSkills=v=>isObj(v)&&Number.isInteger(v.potExtra)&&v.potExtra>=0&&v.potExtra<=200&&
-  Number.isInteger(v.tastyExtra)&&v.tastyExtra>=0&&v.tastyExtra<=70;
+ const ACTUAL_SKILLS=Object.freeze({potExtra:null,tastyExtra:null});
+ const skillNumber=(v,max)=>Number.isSafeInteger(v)&&v>=0&&v<=max;
+ const validSkills=(v,allowAuto=false)=>isObj(v)&&
+  (allowAuto&&v.potExtra===null||skillNumber(v.potExtra,200))&&
+  (allowAuto&&v.tastyExtra===null||skillNumber(v.tastyExtra,70));
  const preparationSkillBasis=v=>['PREP_SKILLS',v.potExtra,v.tastyExtra];
  const skillPhase=c=>['BEFORE','DURING'].includes(c?.clock?.phase)?c.clock.phase:null;
  const skillKey=c=>key(skillPhase(c)==='BEFORE'?'prep-skills':'actual-skills',c.weekStart,c.eventId);
@@ -40,18 +42,25 @@
   if(!ownerOK(c)||!skillPhase(c))return defaults;
   try{
    const v=entry(storage,skillKey(c)).value;
-   if(v?.version===1&&v.weekStart===c.weekStart&&v.eventId===c.eventId&&validSkills(v)&&
-    (before||v.conditionRevision===c.conditionRevision&&v.inventoryRevision===c.inventoryRevision))
+   if(v?.weekStart!==c.weekStart||v.eventId!==c.eventId)return defaults;
+   if(before)return v.version===1&&validSkills(v)?{potExtra:v.potExtra,tastyExtra:v.tastyExtra}:defaults;
+   if(v.conditionRevision!==c.conditionRevision||v.inventoryRevision!==c.inventoryRevision)return defaults;
+   if(v.version===2&&v.inventorySavedAt===(c.inventorySavedAt??null)&&validSkills(v,true))
     return {potExtra:v.potExtra,tastyExtra:v.tastyExtra};
+   // v1 always wrote both fields. A zero could be the initial value of the
+   // untouched field, whereas a positive value required an actual edit.
+   if(v.version===1&&validSkills(v))
+    return {potExtra:v.potExtra||null,tastyExtra:v.tastyExtra||null};
   }catch(_){}
   return defaults;
  }
  function saveSkills(storage,c,values){
   const phase=skillPhase(c);
-  if(!ownerOK(c)||!phase||!validSkills(values))return fail('PREP_SKILLS_INVALID');
+  if(!ownerOK(c)||!phase||!validSkills(values,phase==='DURING'))return fail('PREP_SKILLS_INVALID');
   try{
-   const revisions=phase==='DURING'?{conditionRevision:c.conditionRevision,inventoryRevision:c.inventoryRevision}:{};
-   const raw=JSON.stringify({version:1,weekStart:c.weekStart,eventId:c.eventId,...revisions,
+   const revisions=phase==='DURING'?{version:2,conditionRevision:c.conditionRevision,
+    inventoryRevision:c.inventoryRevision,inventorySavedAt:c.inventorySavedAt??null}:{version:1};
+   const raw=JSON.stringify({weekStart:c.weekStart,eventId:c.eventId,...revisions,
     potExtra:values.potExtra,tastyExtra:values.tastyExtra});
    const k=skillKey(c);
    storage.setItem(k,raw);
@@ -293,7 +302,8 @@
     (p.conditionRevision!==ctx.conditionRevision||
      p.inventoryRevision!==ctx.inventoryRevision)?'SAVED_PLAN_INPUTS_CHANGED':
     p.planningBasis!==planningBasis(ctx)?'PLAYER_OR_BERRY_SETTINGS_CHANGED':
-    ctx.clock?.phase==='DURING'&&ctx.preparationSkillBasis&&(ctx.openingPotExtra||ctx.openingTastyExtra)?
+    ctx.clock?.phase==='DURING'&&ctx.preparationSkillBasis&&
+     (ctx.openingPotExtra!=null||ctx.openingTastyExtra!=null)?
      'ACTUAL_PREP_SKILLS_CHANGED':null;
    const invalid=planSourcesReason(p,clock,recipes);
    if(invalid)return fail(invalid);

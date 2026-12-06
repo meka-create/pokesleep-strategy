@@ -294,19 +294,19 @@ test('Maintenance 02 keeps planned and observed skill values in separate event a
  const before=getCtx(),during={...before,clock:{...before.clock,phase:'DURING'}};
  const pair=c=>Object.values(safe.readSkills(storage,c));
  assert.deepEqual(pair(before),[200,70]);
- assert.deepEqual(pair(during),[0,0]);
+ assert.deepEqual(pair(during),[null,null]);
  // v170 records do not identify whether their value was planned or observed.
  assert.equal(safe.savePot(storage,during,30).status,'SAVED');
- assert.deepEqual(pair(during),[0,0]);
+ assert.deepEqual(pair(during),[null,null]);
  assert.equal(safe.saveSkills(storage,before,{potExtra:0,tastyExtra:23}).status,'SAVED');
  assert.equal(safe.saveSkills(storage,during,{potExtra:190,tastyExtra:70}).status,'SAVED');
  assert.deepEqual(pair({...before,inventoryRevision:'new',conditionRevision:'new'}),[0,23]);
  assert.deepEqual(pair(during),[190,70]);
- assert.deepEqual(pair({...during,inventoryRevision:'new'}),[0,0]);
- assert.deepEqual(pair({...during,conditionRevision:'new'}),[0,0]);
+ assert.deepEqual(pair({...during,inventoryRevision:'new'}),[null,null]);
+ assert.deepEqual(pair({...during,conditionRevision:'new'}),[null,null]);
  assert.deepEqual(pair({...before,eventId:'other'}),[200,70]);
- assert.deepEqual(pair({...during,weekStart:'2026-11-23'}),[0,0]);
- for(const v of [-1,201,1.5,NaN,null,'0']){
+ assert.deepEqual(pair({...during,weekStart:'2026-11-23'}),[null,null]);
+ for(const v of [-1,201,1.5,NaN,'0']){
   assert.equal(safe.saveSkills(storage,during,{potExtra:v,tastyExtra:0}).status,'BLOCKED');
   assert.deepEqual(pair(during),[190,70]);
  }
@@ -316,6 +316,23 @@ test('Maintenance 02 keeps planned and observed skill values in separate event a
  const restored=new Map(JSON.parse(JSON.stringify([...rows])));
  assert.deepEqual(Object.values(safe.readSkills({getItem:k=>restored.get(k)??null},before)),[0,0]);
  rows.set(safe.key('actual-skills',during.weekStart,during.eventId),'{"version":1,"tastyExtra":99}');
- assert.deepEqual(pair(during),[0,0]);
+ assert.deepEqual(pair(during),[null,null]);
+ const actualKey=safe.key('actual-skills',during.weekStart,during.eventId);
+ const {weekStart,eventId,inventoryRevision,conditionRevision}=during;
+ const legacy={version:1,weekStart,eventId,inventoryRevision,conditionRevision,potExtra:0,tastyExtra:35};
+ rows.set(actualKey,JSON.stringify(legacy));
+ assert.deepEqual(pair(during),[null,35]);
+ rows.set(actualKey,JSON.stringify({...legacy,potExtra:7,tastyExtra:0}));
+ assert.deepEqual(pair(during),[7,null]);
+ rows.set(actualKey,JSON.stringify({...legacy,tastyExtra:0}));
+ assert.deepEqual(pair(during),[null,null]);
+ const anchored={...during,inventorySavedAt:'2026-11-18T14:00:00+09:00'};
+ assert.equal(safe.saveSkills(storage,anchored,{potExtra:0,tastyExtra:null}).status,'SAVED');
+ assert.deepEqual(pair(anchored),[0,null]);
+ assert.deepEqual(pair({...anchored,inventorySavedAt:'2026-11-18T14:10:00+09:00'}),[null,null]);
+ assert.equal(safe.saveSkills(storage,anchored,{potExtra:null,tastyExtra:0}).status,'SAVED');
+ assert.deepEqual(pair(anchored),[null,0]);
+ assert.equal(safe.saveSkills(storage,anchored,{potExtra:null,tastyExtra:null}).status,'SAVED');
+ assert.deepEqual(pair(anchored),[null,null]);
  assert.equal(safe.readPot(storage,during),30);
 });

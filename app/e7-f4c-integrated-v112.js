@@ -28,7 +28,7 @@ const selected=()=>val('pokesleep-strategy-u3-e3-v1:selected');
  const skillField=buildSkillField();
  function skillScope(c){
   return c?.status==='CONTEXT_READY'&&['BEFORE','DURING'].includes(c.clock?.phase)?JSON.stringify([c.weekStart,c.eventId,
-   c.inventoryRevision,c.conditionRevision,c.clock?.phase]):null;
+   c.inventoryRevision,c.inventorySavedAt,c.conditionRevision,c.clock?.phase]):null;
  }
  function buildSkillField(){
   const wrap=doc.createElement('div'),button=doc.createElement('button');
@@ -97,9 +97,15 @@ const selected=()=>val('pokesleep-strategy-u3-e3-v1:selected');
  }
  function fillSkills(field,c){
   const values=store.readSkills(localStorage,c);
-  for(const [key,input] of Object.entries(field.inputs))input.value=String(values[key]);
+  const actual=c.clock.phase==='DURING';
+  for(const [key,input] of Object.entries(field.inputs)){
+   input.required=!actual;
+   input.placeholder=actual?'自動':'';
+   input.value=values[key]===null?'':String(values[key]);
+  }
  }
- const validSkillInput=input=>/^\d+$/.test(input.value)&&input.validity.valid;
+ const validSkillInput=input=>input.validity.valid&&
+  (input.value===''?!input.required:/^\d+$/.test(input.value));
  function dismissSkills(field){
   if(field.popup.hidden)return;
   commitSkills(field,Object.keys(field.inputs).filter(key=>validSkillInput(field.inputs[key])));
@@ -114,7 +120,7 @@ const selected=()=>val('pokesleep-strategy-u3-e3-v1:selected');
   for(const key of keys){
    const input=field.inputs[key];
    if(!validSkillInput(input)){input.reportValidity();return false;}
-   next[key]=input.valueAsNumber;
+   next[key]=input.value===''?null:input.valueAsNumber;
   }
   if(keys.every(key=>saved[key]===next[key]))return true;
   if(store.saveSkills(localStorage,c,next).status!=='SAVED'){
