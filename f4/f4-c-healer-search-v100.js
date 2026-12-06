@@ -65,7 +65,8 @@
     return blocked('REAL_MANUAL_SLEEP_TEAMS_REQUIRED');
    const policy=deps.policy.validate({profiles:input.profiles,
     primaryHealerId:input.primaryHealerId,
-    secondaryHealerId:input.secondaryHealerId,soloBonusCounts:input.soloBonusCounts,sleepScore:100});
+    secondaryHealerId:input.secondaryHealerId,soloBonusCounts:input.soloBonusCounts,
+    legalSpecialTeam:deps.skillValues?.legalSpecialTeam,sleepScore:100});
    if(policy.status!=='POLICY_READY')return blocked(policy.reason);
    const allowed=recipes.filter(r=>input.foodMode==='all'||r.type===input.foodMode);
    if(!allowed.length)return blocked('NO_RECIPES');
@@ -189,6 +190,7 @@
    }
    // Compute once per team/window. This cheap mean is used only for pruning;
    // the finalists replay collections, carry limits and the full chance distribution.
+   const supportsTeamHelps=lightweight&&input.profiles.some(p=>deps.skillValues.usesTeamHelps?.(p));
    const effects=new Map(),rawById=new Map(input.profiles.map(p=>[p.id,p]));
    if(lightweight)for(const p of input.profiles){
     const effect=deps.skillValues.skillValue(p.skillCode,p.selectedMainSkillLevel,
@@ -197,13 +199,14 @@
      effect?.status==='PARTIAL_SIDE_EFFECT_UNMODELED')&&
      ['ENERGY_PER_ACTIVATION','ENERGY_PER_ACTIVATION_EXPECTED','EXTRA_TASTY_CHANCE_POINTS',...(optimize?['POT_CAPACITY_DELTA']:[])].includes(effect.unit))
      effects.set(p.id,{profile:p,value:effect.value,tasty:effect.unit==='EXTRA_TASTY_CHANCE_POINTS',pot:effect.unit==='POT_CAPACITY_DELTA'});
+    else if(supportsTeamHelps&&deps.skillValues.usesTeamHelps(p))effects.set(p.id,{profile:p,teamHelp:true});
     else if(optimize&&p.ingredientDrawPool)effects.set(p.id,{profile:p,draw:true});
     else if(p.skillCode==='Berry Burst')effects.set(p.id,{profile:p,burst:true});
    }
    const berryUnits=new Map(input.profiles.map(p=>[p.id,p.berryEnergyPerItem||0]));
    function windowSkills(team,w){
     let direct=0,tasty=0;
-    const pot=[],draws=[];
+    const pot=[],draws=[],teamCasts=[];
     const teamBerryUnits=team.reduce((total,id)=>total+berryUnits.get(id),0);
     for(const id of team){
      const effect=effects.get(id);
@@ -218,7 +221,9 @@
      const itemsPerHelp=rate.berryItemsPerHelp+foods.reduce((n,k)=>n+(rate.ingredientCountsPerHelp[k]||0),0);
      const eligible=independent&&itemsPerHelp>0?Math.min(helps,p.carryLimit/itemsPerHelp):helps;
      const casts=Math.min(cap,eligible*chance);
-     if(effect.draw){
+     if(effect.teamHelp){
+      teamCasts.push({actor:p,count:deps.skillValues.teamHelpCastCount(p,rate,helps)});
+     }else if(effect.draw){
       const draw=deps.m1Lite.windowDraw(p,rate,eligible,deps.skillValues);
       if(draw)draws.push(draw);
      }else if(effect.tasty)tasty+=casts*effect.value;
@@ -227,7 +232,7 @@
       teamBerryUnits-berryUnits.get(id))||0);
      else direct+=casts*effect.value;
     }
-    return {direct,tasty,pot,draws};
+    return {direct,tasty,pot,draws,teamCasts};
    }
    const start={inventory,heldDraws:[],draws:[],energy:0,meals:0,berry:0,meal:0,carry:0,discarded:0,
     lastTeam:[],slots:[],signature:'',prefCount:{},tasty:lightweight?(input.openingTastyExtra??0):0,potOdds:new Map([[input.openingPotExtra??0,1]])};
@@ -271,10 +276,23 @@
      [input.nightTeams[w.day]]:strategy?favorites.get(w.slot)[strategy]:favorites.get(w.slot);
     const skills=new Map(fixed.map(team=>[team,windowSkills(team,w)]));
     const productionByTeam=new Map(fixed.map(team=>[team,production(team,w)]));
+    const carry=w.source==='PREVIOUS_WEEK_SLEEP';
+    const supportByTeam=new Map();
+    if(supportsTeamHelps&&!carry)for(const team of fixed){
+     const casts=skills.get(team).teamCasts;
+     if(casts.length){
+      const members=team.map(id=>rawById.get(id));
+      supportByTeam.set(team,{members,casts,ready:deps.skillValues.teamHelpPending(members,casts,null)});
+     }
+    }
     const pot=Math.round(input.potCapacity*(w.day===6?2:1)*
      (input.camp?1.5:1));
     const expanded=[];
     for(const s of beam){
+     const extra=!sleep&&s.pendingTeamHelp?deps.skillValues.settleTeamHelp(s.pendingTeamHelp,
+      s.inventory,input.bagCapacity):null;
+     const stock=extra?.inventory??s.inventory;
+     const extraBerry=extra?.berry??0;
      const potChances=new Map();
      const chanceOf=size=>{
       if(size<=pot)return 1;
@@ -283,11 +301,11 @@
       return potChances.get(size);
      };
      const availableDraws=optimize&&!sleep?deps.m1Lite.collectDraws(s.draws,s.heldDraws,
-      input.bagCapacity-Object.values(s.inventory).reduce((a,b)=>a+b,0)):s.draws;
+      input.bagCapacity-Object.values(stock).reduce((a,b)=>a+b,0)):s.draws;
      const foodChances=new Map();
      const foodChance=r=>{
-      if(!availableDraws.length)return Number(foods.every(k=>s.inventory[k]+1e-8>=r.requirements[k]));
-      if(!foodChances.has(r))foodChances.set(r,deps.m1Lite.mealFoodChance(s.inventory,r.requirements,availableDraws));
+      if(!availableDraws.length)return Number(foods.every(k=>stock[k]+1e-8>=r.requirements[k]));
+      if(!foodChances.has(r))foodChances.set(r,deps.m1Lite.mealFoodChance(stock,r.requirements,availableDraws));
       return foodChances.get(r);
      };
      const feasible=sleep?[]:allowed.filter(r=>chanceOf(r.size)>0&&foodChance(r)>0)
@@ -301,7 +319,7 @@
       const chanceMeal=chancePot*chanceFood;
       const afterPot=dish&&optimize?deps.m1Lite.spendPot(s.potOdds,dish.size,
        input.potCapacity,w.day===6,input.camp,chancePot,chanceFood):s.potOdds;
-      const after={...s.inventory};
+      const after={...stock};
       if(dish)for(const k of foods)after[k]=Math.max(0,after[k]-dish.requirements[k]);
       const chance=(w.day===6?.30:.10)+s.tasty/100;
       const meal=!dish?0:lightweight?chanceMeal*(dish.baseStrength+chance*
@@ -309,8 +327,8 @@
        Math.floor(dish.baseStrength*(1+input.fieldBonus/100)+1e-9);
       const remainingTaste=dish?s.tasty*(1-chance*chanceMeal):s.tasty;
       for(const team of fixed){
-       const got=produce(after,productionByTeam.get(team)),carry=w.source==='PREVIOUS_WEEK_SLEEP';
-       const countedBerry=carry?0:got.berry;
+       const got=produce(after,productionByTeam.get(team));
+       const countedBerry=carry?0:got.berry+extraBerry;
        const tasty=Math.min(70,remainingTaste+(carry?0:skills.get(team).tasty));
        const potOdds=skills.get(team).pot.reduce((odds,args)=>
         deps.m1Lite.potCast(odds,...args),afterPot);
@@ -318,17 +336,21 @@
         sleep?s.heldDraws:[],skills.get(team).draws,team):[];
        const skillEnergy=carry?0:skills.get(team).direct;
        const retainedDraws=chanceFood<1?[]:availableDraws;
+       const support=supportByTeam.get(team);
+       const pendingTeamHelp=support&&sleep&&s.pendingTeamHelp?deps.skillValues.teamHelpPending(
+        support.members,support.casts,s.pendingTeamHelp):support?.ready;
        expanded.push({inventory:got.inventory,tasty,potOdds,heldDraws,
+        ...(pendingTeamHelp?{pendingTeamHelp}:{}),
         ...(strategy&&strategy!=='berry'?{...futureCredit[index](got.inventory,tasty,potOdds,
          heldDraws.length?deps.m1Lite.collectDraws(retainedDraws,heldDraws,
           input.bagCapacity-Object.values(got.inventory).reduce((a,b)=>a+b,0)):retainedDraws),
          }:{}),
-        berryTotal:s.berry+countedBerry,skillTotal:(s.skillTotal||0)+skillEnergy,
+        berryTotal:s.berry+countedBerry,skillTotal:(s.skillTotal||0)+skillEnergy+extraBerry,
         draws:retainedDraws,
         nextMealCredit:!strategy&&lookahead?lookahead[index](got.inventory,tasty):0,
         energy:s.energy+countedBerry+meal+skillEnergy,berry:s.berry+countedBerry,
         meal:s.meal+meal,carry:s.carry+(carry?got.berry:0),
-        discarded:s.discarded+got.discarded,meals:s.meals+Number(Boolean(dish)),
+        discarded:s.discarded+got.discarded+(extra?.overflow??0),meals:s.meals+Number(Boolean(dish)),
         lastTeam:team,
          prefCount:dish&&preferred[dish.type]===dish.id?
           {...s.prefCount,[dish.type]:(s.prefCount[dish.type]||0)+chanceFood}:s.prefCount,

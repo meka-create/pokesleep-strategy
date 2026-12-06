@@ -45,10 +45,16 @@
    return blocked('SOLO_HEALER_RECOVERY_UNVERIFIED');
   const fillers=roster.filter(p=>!p.sleepOnly&&p.healerRole!== 'TEAM_WIDE_HEALER');
   if(fillers.length<4)return blocked('FOUR_NON_HEALERS_REQUIRED');
+  const legalSpecialTeam=options.legalSpecialTeam;
+  const specialOverlap=typeof legalSpecialTeam==='function'&&roster.filter(p=>p.specialTeamMember).length>1;
+  const accept=ids=>(!solo||options.soloBonusCounts.includes(
+   ids.filter(id=>byId.get(id)?.helpingBonus).length))&&
+   (!specialOverlap||legalSpecialTeam(ids.map(id=>byId.get(id))));
+
   return Object.freeze({status:'POLICY_READY',primaryHealerId:primary.id,
    secondaryHealerId:secondary?.id??null,sleepScore:100,
-   ...(solo?{soloBonusCounts:options.soloBonusCounts,
-    acceptsFillers:ids=>options.soloBonusCounts.includes(ids.filter(id=>byId.get(id)?.helpingBonus).length)}:{}),
+   ...(solo?{soloBonusCounts:options.soloBonusCounts}:{}),
+   ...(solo||specialOverlap?{acceptsFillers:accept}:{}),
    dayTimeAssumption:'HEALER_MAINTAINS_HIGH_ENERGY_PROXY',
    fillerIds:fillers.map(p=>p.id),
    morningHealers:solo?1:2,noonHealers:1,eveningHealers:1,
@@ -87,7 +93,7 @@
     choose(i+1,[...items,pool[i]]);
   }
   choose(0,[]);
-  if(!results.length&&policy.acceptsFillers)return blocked('SOLO_HEALER_NO_QUALIFIED_TEAM');
+  if(!results.length&&policy.acceptsFillers)return blocked('NO_LEGAL_DAYTIME_TEAM');
   return Object.freeze({status:'CANDIDATES_READY',
    teams:results.slice(0,maxCandidates),count:Math.min(results.length,maxCandidates),
    weeklyEnergyCertified:false,writesSavedData:false});
