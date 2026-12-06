@@ -4,7 +4,7 @@ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const root=path.join(__dirname,'..');
 const read=p=>fs.readFileSync(path.join(root,p),'utf8');
 const context=vm.createContext({window:{},Date,AbortController,setTimeout,clearTimeout,URL});
-vm.runInContext(read('e7-preview/e7-f2-event-catalog-v1.js'),context);
+vm.runInContext(read('app/e7-f2-event-catalog-v1.js'),context);
 const F2=context.window.PokeE7F2Catalog;
 const data={
  bonus:[
@@ -111,8 +111,8 @@ test('F2: failed pair fetch, invalid commit, corrupted source, suspicious shrink
  assert.equal(F2.readLastKnownGood(storage),null);
 });
 test('F2: E7 selection is read-only until Save; service worker offline asset and root protection retained',()=>{
- const u3=read('e7-preview/U3_Strategy_UI_20261109_v50_E7.html');
- const sw=read('e7-preview/e7-sw-v50.js');
+ const u3=read('app/U3_Strategy_UI_20261109_v50_E7.html');
+ const sw=read('e7-sw-v50.js');
  assert.match(u3,/e7-f2-event-catalog-v1\.js/);
  assert.match(u3,/const cached=F2\.readLastKnownGood\(localStorage\)/);
  assert.match(u3,/F2\.refresh\(\{fetchImpl:fetch,storage:localStorage/);
@@ -121,7 +121,7 @@ test('F2: E7 selection is read-only until Save; service worker offline asset and
  assert.match(u3,/const confirmed=E1\.confirmEventConditions\(edited,\{userConfirmed:true\}\)/);
  assert.match(u3,/localStorage\.setItem\(E3_SELECTED_KEY,JSON\.stringify\(selection\)\)/);
  assert.match(sw,/e7-f2-event-catalog-v1\.js/);
- assert.match(sw,/v86-f2-event-catalog-20261113/);
+ assert.match(sw,/const CACHE='pokesleep-strategy-root-v[0-9]+'/ );
  assert(!read('index.html').includes('e7-f2-event-catalog-v1.js'));
 });
 
@@ -154,7 +154,7 @@ test('pre-F3: corrupting one upcoming event, name, or daily bonus cannot poison 
  assert(updated.bonus.some(x=>x.name==='dream shard week 3'));
 });
 test('pre-F3: bundled offline 11/16 ingredient bonus matches pinned upstream; only explicit Save updates names',()=>{
- const u3=read('e7-preview/U3_Strategy_UI_20261109_v50_E7.html');
+ const u3=read('app/U3_Strategy_UI_20261109_v50_E7.html');
  const a=u3.indexOf('const EVENT_EMBEDDED_SNAPSHOT=');
  const b=u3.indexOf(';\nlet eventCandidates=',a);
  assert(a>=0&&b>a,'Bundled source changed format');
@@ -165,7 +165,7 @@ test('pre-F3: bundled offline 11/16 ingredient bonus matches pinned upstream; on
  assert.match(u3,/JSON\.stringify\(\{name:latest\.name,effects:latest\.verifiedEffects/);
  assert.match(u3,/pendingEventSource=structuredClone\(latest\)/);
  assert.match(u3,/const confirmed=E1\.confirmEventConditions\(edited,\{userConfirmed:true\}\)/);
- const shell=read('e7-preview/index.html');
+ const shell=read('index.html');
  assert.match(shell,/tab==='box'\?'global-box-v1':stamp\(\)/);
  assert(!F2.KEY.startsWith('pokesleep-strategy-e7-'),
   'Source cache key must not trigger Box hard-refresh in persistent shell');

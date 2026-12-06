@@ -4,8 +4,8 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const ROOT=path.resolve(__dirname,'..');
 const read=p=>fs.readFileSync(path.join(ROOT,p),'utf8');
-const U3=read('e7-preview/U3_Strategy_UI_20261109_v50_E7.html');
-const SW=read('e7-preview/e7-sw-v50.js');
+const U3=read('app/U3_Strategy_UI_20261109_v50_E7.html');
+const SW=read('e7-sw-v50.js');
 const ROADMAP=read('development/ROADMAP_CURRENT.md');
 const records={
  bonus:[
@@ -80,10 +80,10 @@ test('pre-F2: 6/14/reversed days, unexpected offset, seconds and missing shapes 
 test('pre-F2: source data is display-only and condition confirmation/Box/F1 scopes stay independent',()=>{
  assert.match(U3,/eligibleFields:null,foodAll:allFood/);
  assert.match(U3,/Immutable provenance; parsed effects are never applied as energy numbers/);
- assert.match(read('e7-preview/e7-e1-core-v84.js'),/if\(!userConfirmed\|\|!prev\.editing\)throw/);
- assert.match(read('e7-preview/e7-inventory-scope-v78.js'),/encodeURIComponent\(id\)\+':timeline'/);
- assert.match(SW,/v86-f2-event-catalog-20261113/);
- assert.match(read('e7-preview/e7-manifest-v50.webmanifest'),/"name"\s*:\s*"作戦室"/);
+ assert.match(read('app/e7-e1-core-v84.js'),/if\(!userConfirmed\|\|!prev\.editing\)throw/);
+ assert.match(read('app/e7-inventory-scope-v78.js'),/encodeURIComponent\(id\)\+':timeline'/);
+ assert.match(SW,/const CACHE='pokesleep-strategy-root-v[0-9]+';/);
+ assert.match(read('e7-manifest-v50.webmanifest'),/"name"\s*:\s*"作戦室"/);
  const f1=read('f1d-preview/f1-d-ui.js');
  assert.doesNotMatch(f1,/localStorage\.setItem|localStorage\.removeItem/);
  assert.equal(SW.includes("'f1d-preview/"),false,'F1-D must not silently become installed E7');

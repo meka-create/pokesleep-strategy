@@ -104,11 +104,11 @@ test('F4 audit guard cannot modify private records, production root or existing 
  assert.equal(JSON.stringify(src),before);
 });
 test('F4 lazy reference must skip private box scan and pinned JSON until explicit expansion',()=>{
- const s=read('e7-preview/e7-f3-prep-goals-v88.js');
+ const s=read('app/e7-f3-prep-goals-v88.js');
  assert.match(s,/productionDetails\.addEventListener\('toggle',requestOpenScenario\)/);
  assert.match(s,/if\(!productionDetails\.open\|\|!currentScenario\)return/);
  assert.match(s,/if\(lastRequestedToken===token\)return/);
  assert.doesNotMatch(s,/^\s*void refreshProduction\(ctx,result,token\);/m);
  assert.doesNotMatch(s,/localStorage\.setItem|localStorage\.removeItem/);
- assert.match(read('e7-preview/e7-sw-v50.js'),/v90-f4-audit-20261113/);
+ assert.match(read('e7-sw-v50.js'),/const CACHE='pokesleep-strategy-root-v[0-9]+'/ );
 });

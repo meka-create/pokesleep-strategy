@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),vm=require('node:vm');
-const source=fs.readFileSync('e7-preview/e7-sprites-v59.js','utf8');
+const source=fs.readFileSync('app/e7-sprites-v59.js','utf8');
 const prefix='https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/';
 const png=()=>({ok:true,blob:async()=>new Blob(['png'],{type:'image/png'})});
 async function settle(){for(let i=0;i<8;i++)await new Promise(resolve=>setImmediate(resolve));}

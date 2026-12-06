@@ -9,7 +9,7 @@ class Quiet(SimpleHTTPRequestHandler):
     def log_message(self,*args): pass
 server=ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Quiet,directory=str(ROOT)))
 threading.Thread(target=server.serve_forever,daemon=True).start()
-BASE=f'http://127.0.0.1:{server.server_port}/e7-preview/'
+BASE=f'http://127.0.0.1:{server.server_port}/'
 WEEK='2026-11-09'
 A='manual:'+WEEK
 B='official-same-week'
@@ -19,7 +19,7 @@ def key(id):
     return 'pokesleep-strategy-u2-e2-v1:'+WEEK+':'+quote(id,safe="~!*'()-._")+':timeline'
 
 def open_event(page,id):
-    url=BASE+'U2_Prep_Local_Ingredients_20261109_v50_E7.html?eventStart='+WEEK+\
+    url=BASE+'app/U2_Prep_Local_Ingredients_20261109_v50_E7.html?eventStart='+WEEK+\
        '&eventId='+quote(id,safe='')+'&previewNow=2026-11-10T09:00'
     page.goto(url,wait_until='domcontentloaded')
     page.locator('#btn-inventory').click()
@@ -76,7 +76,7 @@ try:
         # from saves at a simulated pre-start instant. Check the REAL save
         # path now, with no selected-event pointer or developer UI needed.
         saved=page.evaluate("keys=>keys.map(k=>localStorage.getItem(k))",[key(A),key(B)])
-        page.goto(BASE+'U2_Prep_Local_Ingredients_20261109_v50_E7.html?eventStart='+WEEK+
+        page.goto(BASE+'app/U2_Prep_Local_Ingredients_20261109_v50_E7.html?eventStart='+WEEK+
           '&eventId='+quote(B,safe='')+'&previewNow=2026-11-08T16:00',wait_until='domcontentloaded')
         assert page.locator('#e6-dev').count()==0
         page.locator('#btn-inventory').click()
@@ -87,7 +87,7 @@ try:
         page.locator('#e7-feedback-ok').click()
         assert page.evaluate("keys=>keys.map(k=>localStorage.getItem(k))",[key(A),key(B)])==saved
         # Old bookmarked reset URL is still explicitly non-destructive.
-        page.goto(BASE+'U2_Prep_Local_Ingredients_20261109_v50_E7.html?eventStart='+WEEK+
+        page.goto(BASE+'app/U2_Prep_Local_Ingredients_20261109_v50_E7.html?eventStart='+WEEK+
           '&eventId='+quote(B,safe='')+'&previewNow=2026-11-10T09:00&e6Reset=1',wait_until='domcontentloaded')
         page.locator('#e7-feedback-dialog').wait_for(state='visible')
         assert page.locator('#e7-feedback-title').inner_text()=='操作を中止しました'

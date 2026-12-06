@@ -1,7 +1,7 @@
 'use strict';
 const {test}=require('node:test'), assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
-const root=path.resolve(__dirname,'..'),dir=path.join(root,'e7-preview');
+const root=path.resolve(__dirname,'..'),dir=path.join(root,'app');
 const read=p=>fs.readFileSync(path.join(dir,p),'utf8');
 test('E7 v62 shared roster template and protected Box UI contracts',()=>{
  const u3=read('U3_Strategy_UI_20261109_v50_E7.html');
@@ -24,8 +24,8 @@ test('E7 v62 shared roster template and protected Box UI contracts',()=>{
  assert.match(box,/\.import-actions \.btn\{height:38px;min-height:38px/);
  assert.doesNotMatch(box,/id="box-detail-dismiss"/);
  assert.match(css,/#box-delete\s*\{\s*height:32px;min-height:32px/);
- assert.match(read('e7-sw-v50.js'),/pokesleep-strategy-e7-v84-shared-e1-footer/);
- assert.match(read('index.html'),/E7 v78/);
+ assert.match(read('../e7-sw-v50.js'),/const CACHE='pokesleep-strategy-root-v[0-9]+'/ );
+ assert.match(read('../index.html'),/<title>ポケスリ作戦室<\/title>/);
  for(const f of [u3,box]){
   for(const m of f.matchAll(/<script(?:[^>]*)>([\s\S]*?)<\/script>/g))
    assert.doesNotThrow(()=>new vm.Script(m[1]));

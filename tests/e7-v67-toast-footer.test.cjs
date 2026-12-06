@@ -1,7 +1,7 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
-const base=path.resolve(__dirname,'../e7-preview');
+const base=path.resolve(__dirname,'../app');
 const load=file=>fs.readFileSync(path.join(base,file),'utf8');
 test('E7 v67 normal toast computes exact 1px gap without double footer offset',()=>{
  const css=load('e7-feedback-v66.css'),js=load('e7-feedback-v66.js');
@@ -13,8 +13,8 @@ test('E7 v67 normal toast computes exact 1px gap without double footer offset',(
  assert.match(js,/if\(host\.tagName==='DIALOG'\)node\.style\.removeProperty/);
  assert.doesNotMatch(css,/^#e7-feedback-toast\{[^}]*bottom:max\(86px/m);
  assert.doesNotThrow(()=>new vm.Script(js));
- assert.match(load('index.html'),/<title>ポケスリ作戦室 E7 v78<\/title>/);
- assert.match(load('e7-sw-v50.js'),/pokesleep-strategy-e7-v84-shared-e1-footer-20261113/);
+ assert.match(load('../index.html'),/<title>ポケスリ作戦室<\/title>/);
+ assert.match(load('../e7-sw-v50.js'),/const CACHE='pokesleep-strategy-root-v[0-9]+'/);
 });
 test('E7 v67 Chromium: footer-edge geometry on mobile and standalone, modal unchanged',
  {timeout:180000},()=>{

@@ -139,9 +139,9 @@ test('F3 output deterministic, readonly origin, and explicit no-source productio
  assert.equal(JSON.stringify(recipeSource),snapshot);
 });
 test('F3 U2 integration is read-only, respects saved event ledger, and precaches all dependencies',()=>{
- const prep=fs.readFileSync(path.resolve(__dirname,'../e7-preview/U2_Prep_Local_Ingredients_20261109_v50_E7.html'),'utf8');
- const ui=fs.readFileSync(path.resolve(__dirname,'../e7-preview/e7-f3-prep-goals-v88.js'),'utf8');
- const sw=fs.readFileSync(path.resolve(__dirname,'../e7-preview/e7-sw-v50.js'),'utf8');
+ const prep=fs.readFileSync(path.resolve(__dirname,'../app/U2_Prep_Local_Ingredients_20261109_v50_E7.html'),'utf8');
+ const ui=fs.readFileSync(path.resolve(__dirname,'../app/e7-f3-prep-goals-v88.js'),'utf8');
+ const sw=fs.readFileSync(path.resolve(__dirname,'../e7-sw-v50.js'),'utf8');
  assert.match(prep,/<script src="e7-recipes-v122\.js"><\/script>/);
  assert.match(prep,/<script src="\.\.\/f3\/f3-prep-optimizer-v1\.js"><\/script>/);
  assert.match(prep,/<script src="e7-f3-prep-goals-v88\.js"><\/script>/);
@@ -154,7 +154,7 @@ test('F3 U2 integration is read-only, respects saved event ledger, and precaches
  assert.match(sw,/\.\.\/src\/recipes\.js/);
  assert.match(sw,/\.\.\/f3\/f3-prep-optimizer-v1\.js/);
  assert.match(sw,/e7-f3-prep-goals-v88\.js/);
- assert.match(sw,/v88-f3-prep-20261113/);
+ assert.match(sw,/const CACHE='pokesleep-strategy-root-v[0-9]+'/ );
  const root=fs.readFileSync(path.resolve(__dirname,'../index.html'),'utf8');
  assert.doesNotMatch(root,/f3-prep-optimizer|e7-f3-prep-goals/);
 });

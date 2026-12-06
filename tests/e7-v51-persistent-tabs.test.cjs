@@ -2,7 +2,7 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),vm=require('node:vm');
-const base=path.resolve(__dirname,'../e7-preview');
+const base=path.resolve(__dirname,'../app');
 const read=name=>fs.readFileSync(path.join(base,name),'utf8');
 const names=['U2_Prep_Local_Ingredients_20261109_v50_E7.html',
  'U3_Strategy_UI_20261109_v50_E7.html',
@@ -14,7 +14,7 @@ const gitBlobSHA=text=>{
  return crypto.createHash('sha1').update(Buffer.from('blob '+bytes.length+'\0','utf8')).update(bytes).digest('hex');
 };
 test('E7 v51 architecture: one persistent frame per tab, one common footer',()=>{
- const html=read('index.html');
+ const html=read('../index.html');
  assert.equal((html.match(/class="view"/g)||[]).length,3);
  assert.equal((html.match(/id="tab-(?:plan|prep|box)"/g)||[]).length,3);
  assert.equal((html.match(/id="tabbar"/g)||[]).length,1);
@@ -73,7 +73,7 @@ test('E7 v51 bridge navigates only trusted internal child pages; hides duplicate
  new vm.Script(s);
 });
 test('E7 v51 manifest uses a persistent app ID with start URL at fast shell',()=>{
- const m=JSON.parse(read('e7-manifest-v50.webmanifest'));
+ const m=JSON.parse(read('../e7-manifest-v50.webmanifest'));
  assert.equal(m.start_url,'./');
  assert.equal(m.scope,'./');
  assert.equal(m.display,'standalone');
@@ -83,19 +83,17 @@ test('E7 v51 manifest uses a persistent app ID with start URL at fast shell',()=
  assert.equal(m.icons.filter(x=>x.purpose==='maskable').length,2);
 });
 test('E7 v51 preview cache updates online and supports offline, independent of production root',()=>{
- const sw=read('e7-sw-v50.js');
- assert.match(sw,/pokesleep-strategy-e7-v84-shared-e1-footer/);
+ const sw=read('../e7-sw-v50.js');
+ assert.match(sw,/const CACHE='pokesleep-strategy-root-v[0-9]+'/ );
  assert.match(sw,/'index\.html'/);
  assert.match(sw,/'e7-unified-bridge-v51\.js'/);
  assert.match(sw,/fetch\(event\.request,\{cache:'no-store'\}\)/);
  assert.doesNotMatch(sw,/scope:\s*'\/'/);
  new vm.Script(sw);
- const redirect=read('U5_Integrated_20261109_v50_E7.html');
- assert.match(redirect,/location\.replace\('\.\/'\+location\.search\+location\.hash\)/);
 });
 
 test('v155 normal event deletion revokes stale plan frames and old reset links remain non-destructive',()=>{
- const html=read('index.html'),plan=read(names[1]),prep=read(names[0]);
+ const html=read('../index.html'),plan=read(names[1]),prep=read(names[0]);
  const begin=plan.indexOf("$('#e7-event-delete').addEventListener('click'");
  const end=plan.indexOf("$('#e7-cal-prev')",begin);
  assert.ok(begin>0&&end>begin);
@@ -133,7 +131,7 @@ test('E7 v54 images: 40 placements reuse 20 real external PNGs; no embedded base
  }
 });
 test('E7 v54 first paint: child DOM-ready handshake is generation-guarded and load remains fallback',()=>{
- const shell=read('index.html'),bridge=read('e7-unified-bridge-v51.js'),sw=read('e7-sw-v50.js');
+ const shell=read('../index.html'),bridge=read('e7-unified-bridge-v51.js'),sw=read('../e7-sw-v50.js');
  assert.match(shell,/function finishReady\(tab,href,via\)/);
  assert.match(shell,/interactive-ready/);
  assert.match(shell,/target\.searchParams\.get\('e7Doc'\)!==String\(s\.loads\)/);

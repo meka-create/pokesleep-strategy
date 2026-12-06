@@ -93,6 +93,6 @@ test('M4 v134: M1 uses level cap only, does not fabricate contextual skill energ
  assert.match(code,/M1_EVENT_SKILL_LEVEL_UNVERIFIED/);
  assert.match(f4,/effect\.status==='BASE_VALUE_ONLY'/);
  assert.match(f5,/effect\?\.status==='BASE_VALUE_ONLY'/);
- const sw=read('e7-preview/e7-sw-v50.js');
- assert.match(sw,/v134-contextual-skill-level/);
+ const sw=read('e7-sw-v50.js');
+ assert.match(sw,/const CACHE='pokesleep-strategy-root-v[0-9]+'/ );
 });

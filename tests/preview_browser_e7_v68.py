@@ -9,7 +9,7 @@ class Quiet(SimpleHTTPRequestHandler):
  def log_message(self,*args): pass
 server=ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Quiet,directory=str(ROOT)))
 threading.Thread(target=server.serve_forever,daemon=True).start()
-BASE=f'http://127.0.0.1:{server.server_port}/e7-preview/'
+BASE=f'http://127.0.0.1:{server.server_port}/'
 S='pokesleep-strategy-u3-e3-v1:'
 DAY=['dedenne','blastoise','magnezone','dragonite','gardevoir']
 SLEEP=['dragonite','dedenne','blastoise','sylveon','gardevoir']

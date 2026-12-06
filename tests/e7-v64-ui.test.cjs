@@ -1,7 +1,7 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
-const base=path.resolve(__dirname,'../e7-preview');
+const base=path.resolve(__dirname,'../app');
 const get=p=>fs.readFileSync(path.join(base,p),'utf8');
 test('E7 v64 card parity and six-character picker contract',()=>{
  const u3=get('U3_Strategy_UI_20261109_v50_E7.html');
@@ -28,7 +28,7 @@ test('E7 v64 Chromium: card geometry, divider spacing, full-width names',{timeou
 });
 
 test('E7 v64 calendar looks proportionate without enlarging nav targets',()=>{
- const html=get('index.html');
+ const html=get('../index.html');
  const pos=html.indexOf('id="tab-plan"');
  const svg=html.slice(html.indexOf('<svg',pos),html.indexOf('</svg>',pos)+6);
  assert.match(svg,/viewBox="60 60 392 392"/);

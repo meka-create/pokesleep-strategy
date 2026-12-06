@@ -1,7 +1,7 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
-const dir=path.resolve(__dirname,'../e7-preview');
+const dir=path.resolve(__dirname,'../app');
 // The browser adapter is a classic script under a package with "type":"module".
  // Execute in an isolated CommonJS-compatible VM instead of relying on require(ESM).
  const sandbox={module:{exports:{}},globalThis:{}};

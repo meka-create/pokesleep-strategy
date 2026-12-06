@@ -71,7 +71,7 @@ test('M2: same plan and recipes produce identical reserves regardless of current
  assert.equal(JSON.stringify(slots),before);
 });
 test('M2: real 81 recipes, all canonical food codes accepted',()=>{
- const real=load('e7-preview/e7-recipes-v122.js');
+ const real=load('app/e7-recipes-v122.js');
  assert.equal(real.length,81);
  const sources=real.filter(r=>Object.keys(r.requirements).includes('nuts'));
  assert.equal(sources.length,3);
@@ -83,9 +83,9 @@ test('M2: real 81 recipes, all canonical food codes accepted',()=>{
  assert(!Object.hasOwn(byCode(x.afterByWindow[3]),'nuts'));
 });
 test('M2: integrated U3 displays icon and count under meal for reviews and adopted plans',()=>{
- const code=read('e7-preview/e7-f4c-integrated-v112.js');
- const html=read('e7-preview/U3_Strategy_UI_20261109_v50_E7.html');
- const sw=read('e7-preview/e7-sw-v50.js');
+ const code=read('app/e7-f4c-integrated-v112.js');
+ const html=read('app/U3_Strategy_UI_20261109_v50_E7.html');
+ const sw=read('e7-sw-v50.js');
  assert.match(code,/PokeM2MealReservesV129\?\.build\(visible\.slots,deps\.recipes\)/);
  assert.match(code,/drawSlots\(q\('review-slots'\),viewForDraft\(\),reviewDay\)/);
  assert.match(code,/drawSlots\(q\('slots'\),plan,targetDay\)/);

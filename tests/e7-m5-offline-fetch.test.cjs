@@ -4,8 +4,8 @@ const assert=require('node:assert/strict');
 const {readFileSync}=require('node:fs');
 const path=require('node:path');
 const vm=require('node:vm');
-const source=readFileSync(path.join(__dirname,'../e7-preview/e7-sw-v50.js'),'utf8');
-const scope='https://example.org/pokesleep-strategy/e7-preview/';
+const source=readFileSync(path.join(__dirname,'../e7-sw-v50.js'),'utf8');
+const scope='https://example.org/pokesleep-strategy/';
 
 function worker({cache,fetch}){
  const listeners={};

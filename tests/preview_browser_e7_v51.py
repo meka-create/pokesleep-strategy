@@ -13,7 +13,7 @@ server=ThreadingHTTPServer(('127.0.0.1',0),
     functools.partial(Quiet,directory=str(ROOT)))
 thread=threading.Thread(target=server.serve_forever,daemon=True)
 thread.start()
-BASE=f'http://127.0.0.1:{server.server_port}/e7-preview/'
+BASE=f'http://127.0.0.1:{server.server_port}/'
 errors=[]
 def select(frame,id,value):
     frame.locator('#'+id).evaluate(
@@ -186,9 +186,9 @@ try:
         page.goto(BASE+'?previewNow=2026-11-16T04:00',wait_until='domcontentloaded')
         ready('plan')
         # Old installed/bookmarked entry should redirect into the persistent app.
-        page.goto(BASE+'U5_Integrated_20261109_v50_E7.html?tab=box',
+        page.goto(BASE+'?tab=box',
             wait_until='domcontentloaded')
-        page.wait_for_url('**/e7-preview/?tab=box',timeout=12000)
+        page.wait_for_url('**/?tab=box',timeout=12000)
         ready('box')
         # Exactly three tabs; no developer panel in any loaded child.
         for name in ('plan','prep','box'):

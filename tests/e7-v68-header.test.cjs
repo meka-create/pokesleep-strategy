@@ -1,7 +1,7 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
-const root=path.resolve(__dirname,'../e7-preview'),read=f=>fs.readFileSync(path.join(root,f),'utf8');
+const root=path.resolve(__dirname,'../app'),read=f=>fs.readFileSync(path.join(root,f),'utf8');
 test('E7 v68 header uses the saved validated event and U3 Japanese translation once',()=>{
  const bridge=read('e7-unified-bridge-v51.js'),u3=read('U3_Strategy_UI_20261109_v50_E7.html');
  assert.match(u3,/window\.__e7CurrentEventHeader=\(\)=>\{/);
@@ -22,9 +22,9 @@ test('E7 v68 header uses the saved validated event and U3 Japanese translation o
   assert.doesNotThrow(()=>new vm.Script(m[1]));
 });
 test('E7 v68 renders two-page header and preserves old three-dot menu, full root app remains frozen',()=>{
- assert.match(read('index.html'),/<title>ポケスリ作戦室 E7 v78<\/title>/);
- assert.match(read('e7-sw-v50.js'),/pokesleep-strategy-e7-v84-shared-e1-footer-20261113/);
- assert.match(read('e7-sw-v50.js'),/'e7-unified-bridge-v51\.js'/);
+ assert.match(read('../index.html'),/<title>ポケスリ作戦室<\/title>/);
+ assert.match(read('../e7-sw-v50.js'),/const CACHE='pokesleep-strategy-root-v[0-9]+'/ );
+ assert.match(read('../e7-sw-v50.js'),/'e7-unified-bridge-v51\.js'/);
  const bridge=read('e7-unified-bridge-v51.js');
  assert.match(bridge,/eventNode\.title='現在のイベント：'\+name/);
  assert.match(bridge,/calendar\.toggleAttribute\('hidden',!name\)/);

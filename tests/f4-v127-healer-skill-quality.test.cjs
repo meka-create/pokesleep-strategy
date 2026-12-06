@@ -160,7 +160,7 @@ test('v127: automatic sleep roster prices verified direct energy at individual s
 });
 test('v127: F5 and UI consume the same fail-closed healer gate',()=>{
  const f5=fs.readFileSync(path.resolve(__dirname,'../f5/f5-midweek-v119.js'),'utf8');
- const ui=fs.readFileSync(path.resolve(__dirname,'../e7-preview/e7-f4c-integrated-v112.js'),'utf8');
+ const ui=fs.readFileSync(path.resolve(__dirname,'../app/e7-f4c-integrated-v112.js'),'utf8');
  assert.match(f5,/deps\.auto\.assessHealer\(p,deps\.skillValues\)\.qualified/);
  assert.match(f5,/deps\.auto\.healerPairQuality\(/);
  assert.match(ui,/TWO_QUALIFIED_HEALERS_REQUIRED/);

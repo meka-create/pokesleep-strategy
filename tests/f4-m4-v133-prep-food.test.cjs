@@ -13,7 +13,7 @@ function load(rel){
 }
 const projection=load('f3/f3-m4-food-preference-v133.js');
 const stockpile=load('f3/f3-stockpile-v120.js');
-const recipes=load('e7-preview/e7-recipes-v122.js');
+const recipes=load('app/e7-recipes-v122.js');
 const read=p=>fs.readFileSync(path.join(__dirname,'..',p),'utf8');
 const cats=['curry','salad','dessert'];
 const chosen=Object.fromEntries(cats.map(cat=>[
@@ -70,12 +70,12 @@ test('M4 v133: malformed saved targets cannot be used to bypass safety guards',(
  }
 });
 test('M4 v133: F3 goals and F4/F5 entry points use projected preferences, without modifying original F3 key',()=>{
- const f3=read('e7-preview/e7-f3-prep-goals-v88.js');
- const ui=read('e7-preview/e7-f4c-integrated-v112.js');
+ const f3=read('app/e7-f3-prep-goals-v88.js');
+ const ui=read('app/e7-f4c-integrated-v112.js');
  const f4=read('f4/f4-c-auto-v112.js');
  const f5=read('f5/f5-midweek-v119.js');
- const html=read('e7-preview/U3_Strategy_UI_20261109_v50_E7.html');
- const sw=read('e7-preview/e7-sw-v50.js');
+ const html=read('app/U3_Strategy_UI_20261109_v50_E7.html');
+ const sw=read('e7-sw-v50.js');
  assert.doesNotMatch(f3,/chosenCategories\.some\(c=>c!==fields\.food\)/);
  assert.doesNotMatch(ui,/c\.fields\.food!=='all'&&c\.fields\.food!==cat/);
  assert.match(ui,/PokeM4PrepFoodPreferenceV133\?\.project/);

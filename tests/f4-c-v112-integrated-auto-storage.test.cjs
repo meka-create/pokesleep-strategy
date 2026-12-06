@@ -181,8 +181,8 @@ test('explicit user-confirmed Sunday lineup is pinned to real Box IDs and change
  assert.equal(safe.readCarry(storage,changed,identity).status,'BLOCKED');
 });
 test('real Strategy modal loads the same F1-B numerical source as Box, not placeholder values',()=>{
- const html=fs.readFileSync(path.resolve(__dirname,'../e7-preview/U3_Strategy_UI_20261109_v50_E7.html'),'utf8');
- const ui=fs.readFileSync(path.resolve(__dirname,'../e7-preview/e7-f4c-integrated-v112.js'),'utf8');
+ const html=fs.readFileSync(path.resolve(__dirname,'../app/U3_Strategy_UI_20261109_v50_E7.html'),'utf8');
+ const ui=fs.readFileSync(path.resolve(__dirname,'../app/e7-f4c-integrated-v112.js'),'utf8');
  assert(html.includes('e7-box-individual-stats-v105.js'));
  assert(ui.includes('root.PokeE7BoxStats?.calculate?.(item)'));
  assert(ui.includes('eligibleIndices.has(i)'));
@@ -264,7 +264,7 @@ test('v118 independent audit: malformed proposals are rejected BEFORE writing ev
  assert.equal(currentReview.status,'ADOPTED');
 });
 test('v118 UI passes exact reviewed plan revision and never upgrades past to observed',()=>{
- const src=fs.readFileSync(path.resolve(__dirname,'../e7-preview/e7-f4c-integrated-v112.js'),'utf8');
+ const src=fs.readFileSync(path.resolve(__dirname,'../app/e7-f4c-integrated-v112.js'),'utf8');
  assert.match(src,/draftPlanRaw=localStorage\.getItem\(store\.key\('plan',c\.weekStart,c\.eventId\)\)/);
  assert.match(src,/deps\.recipes,c\.clock,draftPlanRaw/);
  assert.doesNotMatch(src,/localStorage\.setItem\(/);

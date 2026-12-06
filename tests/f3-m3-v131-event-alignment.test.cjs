@@ -79,10 +79,10 @@ test('M3: use verified ingredient rate only for adopted forecast, raw roster unc
   {skillValue:()=>null}).status,'BLOCKED');
 });
 test('M3 UI: load before prep settings and keep asynchronous event and inventory protection',()=>{
- const html=read('e7-preview/U2_Prep_Local_Ingredients_20261109_v50_E7.html');
- const settings=read('e7-preview/e7-prep-settings-v120.js');
- const goals=read('e7-preview/e7-f3-prep-goals-v88.js');
- const sw=read('e7-preview/e7-sw-v50.js');
+ const html=read('app/U2_Prep_Local_Ingredients_20261109_v50_E7.html');
+ const settings=read('app/e7-prep-settings-v120.js');
+ const goals=read('app/e7-f3-prep-goals-v88.js');
+ const sw=read('e7-sw-v50.js');
  assert(html.indexOf('f3-m3-event-v131.js')<html.indexOf('e7-prep-settings-v120.js'));
  assert.match(settings,/PokeF3M3EventV131\?\.resolve/);
  assert.match(goals,/PokeF3M3EventV131\?\.adjust/);
@@ -98,7 +98,7 @@ test('M3 F5 diverse candidate uses the same event-adjusted roster as its scoring
 });
 
 test('M3 F4 and F5 validate saved preparation using event-adjusted pot',()=>{
- const u3=read('e7-preview/e7-f4c-integrated-v112.js');
+ const u3=read('app/e7-f4c-integrated-v112.js');
  assert.match(u3,/const event=deps\.m1Lite\?\.event\(c,deps\.master\)/);
  assert.match(u3,/calc\.catalog\(deps\.recipes,cat,effectivePot,c\.fields\.camp\)/);
  assert.doesNotMatch(u3,/calc\.catalog\(deps\.recipes,cat,c\.player\.pot,c\.fields\.camp\)/);

@@ -10,7 +10,7 @@ function load(p){
 const lite=load('f4/f4-m1-lite-energy-v128.js'),
  cooking=load('f4/f4-c-cooking-skills-v102.js'),
  values=load('f1/f1-c-skill-values-v1.js');
-const recipes=load('e7-preview/e7-recipes-v122.js');
+const recipes=load('app/e7-recipes-v122.js');
 const WEEK='2026-08-10',manual=week=>({weekStart:week,eventId:'manual:'+week,fields:{source:null}});
 function official(effects={},target={},week=WEEK){
  const id='pokesleep-tool:synthetic cooking week:'+week;
@@ -117,8 +117,8 @@ test('M1: event and chance adjustments do not modify original profiles or source
  assert(Math.abs(adjusted.profiles[0].ratesByTeammateBonus[0].skillProbabilityPerEligibleHelp-.6)<1e-10);
 });
 test('M1: E7 injection, F4 and F5 scoring call verified shared module',()=>{
- const html=read('e7-preview/U3_Strategy_UI_20261109_v50_E7.html');
- const ui=read('e7-preview/e7-f4c-integrated-v112.js');
+ const html=read('app/U3_Strategy_UI_20261109_v50_E7.html');
+ const ui=read('app/e7-f4c-integrated-v112.js');
  const f4=read('f4/f4-c-auto-v112.js');
  const f5=read('f5/f5-midweek-v119.js');
  const item=read('f4/f4-c-item-aware-rank-v101.js');

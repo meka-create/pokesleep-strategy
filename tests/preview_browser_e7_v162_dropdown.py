@@ -10,7 +10,7 @@ class Quiet(SimpleHTTPRequestHandler):
     def log_message(self,*args): pass
 server=ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Quiet,directory=str(ROOT)))
 threading.Thread(target=server.serve_forever,daemon=True).start()
-BASE=f'http://127.0.0.1:{server.server_port}/e7-preview/'
+BASE=f'http://127.0.0.1:{server.server_port}/'
 NORMAL='シアンの砂浜'
 EX1='ワカクサ本島EX'
 EX2='シアンの砂浜EX'
@@ -69,7 +69,7 @@ try:
         ctx=browser.new_context(viewport={'width':393,'height':852},is_mobile=True,has_touch=True,
                                 device_scale_factor=2.75,timezone_id='Asia/Tokyo')
         # All local assets are real; external images cannot affect test timing.
-        ctx.route('**/*',lambda route:route.continue_() if route.request.url.startswith(BASE.split('/e7-preview/')[0]) else route.abort())
+        ctx.route('**/*',lambda route:route.continue_() if route.request.url.startswith(BASE) else route.abort())
         page=ctx.new_page()
         page.clock.set_fixed_time(datetime(2026,12,3,7,0,tzinfo=timezone.utc))
         errors=[]

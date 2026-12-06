@@ -7,7 +7,7 @@ function loadScript(relative){
  return sandbox.module.exports;
 }
 const audit=loadScript('f1/f1-b-source-audit-v1.js');
-const parser=loadScript('e7-preview/e7-box-csv-v50.js');
+const parser=loadScript('app/e7-box-csv-v50.js');
 const snapshot=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../f1/f1-b-target-source-v1.json'),'utf8'));
 const H=['ニックネーム','ポケモン','レベル','スキルレベル','食材1','食材2','食材3','メインスキル','せいかく','まっしろミント',
  'Lv10','Lv25','Lv50','Lv70','Lv80','一緒に眠った時間','色違い','お気に入り'];

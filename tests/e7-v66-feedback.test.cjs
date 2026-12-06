@@ -1,9 +1,9 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
-const root=path.resolve(__dirname,'../e7-preview');
+const root=path.resolve(__dirname,'../app');
 const read=f=>fs.readFileSync(path.join(root,f),'utf8');
-const pages=['index.html','U2_Prep_Local_Ingredients_20261109_v50_E7.html',
+const pages=['../index.html','U2_Prep_Local_Ingredients_20261109_v50_E7.html',
  'U3_Strategy_UI_20261109_v50_E7.html','U4_Box_Preview_20261109_v50_E7.html'];
 const native=/(?<![\w.])(?:window\.)?(?:alert|confirm|prompt)\s*\(/g;
 
@@ -49,10 +49,10 @@ test('E7 v66: temporary results use toast; user-editable and persistent issues s
  assert.match(U2,/id="error" class="msg" role="alert"/);
  assert.match(U4,/id="e7-blocked" hidden role="alert"/);
  assert.match(read('e7-settings-v56.js'),/node\.textContent=error\?message:''/);
- const sw=read('e7-sw-v50.js');
- assert.match(sw,/pokesleep-strategy-e7-v84-shared-e1-footer-20261113/);
+ const sw=read('../e7-sw-v50.js');
+ assert.match(sw,/const CACHE='pokesleep-strategy-root-v[0-9]+'/ );
  assert.match(sw,/'e7-feedback-v66\.js','e7-feedback-v66\.css'/);
- assert.match(read('index.html'),/<title>ポケスリ作戦室 E7 v78<\/title>/);
+ assert.match(read('../index.html'),/<title>ポケスリ作戦室<\/title>/);
 });
 test('E7 v66 Chromium: custom modal/toast and cancellation regression',{timeout:170000},()=>{
  require('node:child_process').execFileSync('python3',

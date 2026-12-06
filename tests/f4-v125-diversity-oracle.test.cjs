@@ -134,11 +134,11 @@ test('v125: unsupported assumptions stay blocked; no pseudo-energy or private da
  assert.equal(ok.weeklyEnergyCertified,false);
 });
 test('v125: F4/F5 use one bounded screen and beam frontier without changing E7 owner state',()=>{
- const u3=read('e7-preview/U3_Strategy_UI_20261109_v50_E7.html');
- const runtime=read('e7-preview/e7-f4c-integrated-v112.js');
+ const u3=read('app/U3_Strategy_UI_20261109_v50_E7.html');
+ const runtime=read('app/e7-f4c-integrated-v112.js');
  const rank=read('f4/f4-c-item-aware-rank-v101.js');
  const f5=read('f5/f5-midweek-v119.js');
- const sw=read('e7-preview/e7-sw-v50.js');
+ const sw=read('e7-sw-v50.js');
  assert.match(u3,/src="\.\.\/f4\/f4-c-diverse-candidates-v125\.js"/);
  assert(u3.indexOf('f4-c-diverse-candidates-v125.js')<
   u3.indexOf('f4-c-healer-search-v100.js'));
@@ -147,8 +147,8 @@ test('v125: F4/F5 use one bounded screen and beam frontier without changing E7 o
  assert.match(f5,/deps\.diversity\.selectTeams\(/);
  assert.match(f5,/deps\.diversity\.selectStates\(/);
  assert.match(sw,/'\.\.\/f4\/f4-c-diverse-candidates-v125\.js'/);
- assert.match(sw,/v125-diverse-candidates/);
- assert.match(read('e7-preview/e7-ingredient-size-v123.css'),/scale\(1\.13\)/);
+ assert.match(sw,/const CACHE='pokesleep-strategy-root-v[0-9]+'/ );
+ assert.match(read('app/e7-ingredient-size-v123.css'),/scale\(1\.13\)/);
 });
 test('a bonus holder outside the individual pool can win the daytime berry lane',()=>{
  const people=Array.from({length:19},(_,i)=>({...raw[0],id:'p'+i,

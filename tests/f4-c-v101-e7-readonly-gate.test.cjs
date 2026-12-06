@@ -19,7 +19,7 @@ test('v101 E7 gateway refuses guessed collection and unverified dependencies',()
 });
 test('v101 modules remain isolated from formally accepted saved-data/UI shells',()=>{
  const root=fs.readFileSync(path.resolve(__dirname,'../index.html'),'utf8');
- const e7=fs.readFileSync(path.resolve(__dirname,'../e7-preview/index.html'),'utf8');
+ const e7=fs.readFileSync(path.resolve(__dirname,'../index.html'),'utf8');
  assert(!root.includes('f4-c-item-aware-rank-v101'));
  assert(!e7.includes('f4-c-item-aware-rank-v101'));
  assert(source.includes("itemAwareReference"));

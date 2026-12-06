@@ -10,7 +10,7 @@ class Quiet(SimpleHTTPRequestHandler):
     def log_message(self,*args): pass
 server=ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Quiet,directory=str(ROOT)))
 threading.Thread(target=server.serve_forever,daemon=True).start()
-BASE=f'http://127.0.0.1:{server.server_port}/e7-preview/U3_Strategy_UI_20261109_v50_E7.html'
+BASE=f'http://127.0.0.1:{server.server_port}/app/U3_Strategy_UI_20261109_v50_E7.html'
 snapshot=json.loads((ROOT/'f1/f1-b-target-source-v1.json').read_text())
 targets={t['name']:t for t in snapshot['targets']}
 ingredient_map=snapshot['dictionaries']['ingredients']

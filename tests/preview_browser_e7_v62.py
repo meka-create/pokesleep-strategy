@@ -8,7 +8,7 @@ class Quiet(SimpleHTTPRequestHandler):
     def log_message(self,*args): pass
 server=ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Quiet,directory=str(ROOT)))
 threading.Thread(target=server.serve_forever,daemon=True).start()
-BASE=f'http://127.0.0.1:{server.server_port}/e7-preview/'
+BASE=f'http://127.0.0.1:{server.server_port}/'
 def specimen(pokemon,nickname,level):
     return dict(nickname=nickname,pokemon=pokemon,level=level,skillLevel=4,
         ing1='とくせんリンゴ',ing2='モーモーミルク',ing3='リラックスカカオ',

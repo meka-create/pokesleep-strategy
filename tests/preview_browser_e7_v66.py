@@ -9,7 +9,7 @@ class Quiet(SimpleHTTPRequestHandler):
     def log_message(self,*args): pass
 server=ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Quiet,directory=str(ROOT)))
 threading.Thread(target=server.serve_forever,daemon=True).start()
-BASE=f'http://127.0.0.1:{server.server_port}/e7-preview/'
+BASE=f'http://127.0.0.1:{server.server_port}/'
 specimen=dict(nickname='ぴか',pokemon='ピカチュウ',level=37,skillLevel=4,
   ing1='とくせんリンゴ',ing2='モーモーミルク',ing3='リラックスカカオ',
   mainSkill='げんきチャージS',nature='おだやか',mint=False,
@@ -108,7 +108,7 @@ try:
   # Invalid developer-reset URLs show a custom warning, never a browser alert.
   second=ctx.new_page()
   second.on('dialog',lambda d:(native.append(d.message),d.dismiss()))
-  second.goto(BASE+'U2_Prep_Local_Ingredients_20261109_v50_E7.html?e6Reset=u2&eventStart=invalid',
+  second.goto(BASE+'app/U2_Prep_Local_Ingredients_20261109_v50_E7.html?e6Reset=u2&eventStart=invalid',
     wait_until='domcontentloaded')
   second.locator('#e7-feedback-dialog').wait_for(state='visible')
   assert '検証週が不明' in second.locator('#e7-feedback-message').inner_text()

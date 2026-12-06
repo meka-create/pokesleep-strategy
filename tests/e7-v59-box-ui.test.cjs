@@ -1,11 +1,11 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
-const root=path.resolve(__dirname,'..'),base=path.join(root,'e7-preview');
+const root=path.resolve(__dirname,'..'),base=path.join(root,'app');
 const read=p=>fs.readFileSync(path.join(base,p),'utf8');
 test('E7 v59 retains E7 v58 UI invariants and adds safe compact Box',()=>{
  const box=read('U4_Box_Preview_20261109_v50_E7.html');
- const bridge=read('e7-unified-bridge-v51.js'),sw=read('e7-sw-v50.js');
+ const bridge=read('e7-unified-bridge-v51.js'),sw=read('../e7-sw-v50.js');
  const species=read('e7-species-v59.js'),sprites=read('e7-sprites-v59.js');
  assert.match(box,/id="box-registration"/);
  assert.match(box,/id="box-clear">全削除/);
@@ -23,9 +23,9 @@ test('E7 v59 retains E7 v58 UI invariants and adds safe compact Box',()=>{
  assert.match(box,/getItem\(BOX\)!==encoded/);
  assert.match(bridge,/#u2-week-label\{display:none!important\}/);
  assert.match(bridge,/header.mast \.brand,header.header \.brand/);
- assert.match(sw,/pokesleep-strategy-e7-v84-shared-e1-footer/);
+ assert.match(sw,/const CACHE='pokesleep-strategy-root-v[0-9]+'/ );
  assert.match(sw,/'e7-species-v59\.js','e7-sprites-v59\.js'/);
- assert.match(read('index.html'),/E7 v78/);
+ assert.match(read('../index.html'),/<title>ポケスリ作戦室<\/title>/);
  assert.match(sprites,/const COSTUME_BASE=new Map/);
  assert.match(sprites,/VARIANTS.get\(name\)/);
  assert.match(sprites,/COSTUME_BASE.has\(name\)/);

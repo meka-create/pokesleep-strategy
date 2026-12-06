@@ -59,9 +59,9 @@ test('M2 v130: no extrapolation for unsupported level, missing skill source or i
  assert.equal(ref({camp:1}).status,'BLOCKED');
 });
 test('M2 v130: UI only adds advice when previous party has verified Cooking Power-Up S',()=>{
- const ui=read('e7-preview/e7-f4c-integrated-v112.js');
- const html=read('e7-preview/U3_Strategy_UI_20261109_v50_E7.html');
- const sw=read('e7-preview/e7-sw-v50.js');
+ const ui=read('app/e7-f4c-integrated-v112.js');
+ const html=read('app/U3_Strategy_UI_20261109_v50_E7.html');
+ const sw=read('e7-sw-v50.js');
  assert.match(ui,/prior\.map\(i=>data\?\.privateBoxRows\?\.\[i\]\)/);
  assert.match(ui,/row\?\.mainSkill==='料理パワーアップS'/);
  assert.match(ui,/result\.changed/);

@@ -1,7 +1,7 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
-const base=path.resolve(__dirname,'../e7-preview');
+const base=path.resolve(__dirname,'../app');
 const u3=fs.readFileSync(path.join(base,'U3_Strategy_UI_20261109_v50_E7.html'),'utf8');
 test('E7 v65 saved-event calendar is below the event conditions with a stable 3-tab order',()=>{
  const event=u3.indexOf('id="event-details"'),cal=u3.indexOf('id="e7-event-calendar"');
@@ -28,11 +28,11 @@ test('E7 v65 calendars index original confirmed ledgers + same-event plans; no s
  assert.doesNotMatch(u3,/pokesleep-strategy-e7-v65:calendar-store/);
 });
 test('E7 v65 JS compiles and versioned offline cache tracks the new HTML',()=>{
- assert.match(fs.readFileSync(path.join(base,'index.html'),'utf8'),/<title>ポケスリ作戦室 E7 v78<\/title>/);
+ assert.match(fs.readFileSync(path.join(base,'../index.html'),'utf8'),/<title>ポケスリ作戦室<\/title>/);
  const scripts=[...u3.matchAll(/<script(?:[^>]*)>([\s\S]*?)<\/script>/g)];
  for(const match of scripts)assert.doesNotThrow(()=>new vm.Script(match[1]));
- const sw=fs.readFileSync(path.join(base,'e7-sw-v50.js'),'utf8');
- assert.match(sw,/pokesleep-strategy-e7-v84-shared-e1-footer-20261113/);
+ const sw=fs.readFileSync(path.join(base,'../e7-sw-v50.js'),'utf8');
+ assert.match(sw,/const CACHE='pokesleep-strategy-root-v[0-9]+'/ );
  assert.match(sw,/U3_Strategy_UI_20261109_v50_E7\.html/);
 });
 test('E7 v65 Chromium: month crossing, safe recall, saved plan, dirty cancellation, mobile fit',

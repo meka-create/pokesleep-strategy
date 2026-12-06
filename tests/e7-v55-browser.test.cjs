@@ -12,7 +12,7 @@ test('E7 v55 loading text is deferred, while slow loads and fast tab switching r
 
 test('E7 v55 guards the delayed loading message without exposing stale child screens',()=>{
  const fs=require('node:fs');
- const html=fs.readFileSync(path.resolve(__dirname,'../e7-preview/index.html'),'utf8');
+ const html=fs.readFileSync(path.resolve(__dirname,'../index.html'),'utf8');
  assert.equal((html.match(/id="status"/g)||[]).length,1);
  assert.match(html,/#status\[data-show-message="true"\] > span\{visibility:visible\}/);
  assert.match(html,/const LOADING_NOTICE_DELAY_MS=350;/);

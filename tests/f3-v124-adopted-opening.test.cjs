@@ -110,9 +110,9 @@ test('v124: two-tab code paths use one no-write stable ledger read method',async
  assert.equal(values.get(store.LEDGER),ledgerRaw);
 });
 test('v124: Prep uses same verified Box/recipe plan, original 5:4 UI is pinned',()=>{
- const html=read('e7-preview/U2_Prep_Local_Ingredients_20261109_v50_E7.html');
- const ui=read('e7-preview/e7-f3-prep-goals-v88.js');
- const sw=read('e7-preview/e7-sw-v50.js');
+ const html=read('app/U2_Prep_Local_Ingredients_20261109_v50_E7.html');
+ const ui=read('app/e7-f3-prep-goals-v88.js');
+ const sw=read('e7-sw-v50.js');
  assert.match(html,/src="\.\.\/f3\/f3-adopted-opening-v124\.js"/);
  assert.match(html,/src="\.\.\/f4\/f4-c-real-storage-v112\.js"/);
  assert.match(html,/id="e7-v94-landscape-food-grid"/);
@@ -123,11 +123,11 @@ test('v124: Prep uses same verified Box/recipe plan, original 5:4 UI is pinned',
  assert.match(ui,/if\(token!==renderToken\)return/);
  assert.match(ui,/if\(result\.status!=='PROVISIONAL'\)/);
  assert.match(sw,/'\.\.\/f3\/f3-adopted-opening-v124\.js'/);
- assert.match(read('e7-preview/e7-ingredient-size-v123.css'),/scale\(1\.13\)/);
+ assert.match(read('app/e7-ingredient-size-v123.css'),/scale\(1\.13\)/);
 });
 
 test('v157: F3 adopted-opening verification shares retired carry and manual-night freshness policy',()=>{
- const ui=read('e7-preview/e7-f3-prep-goals-v88.js'),strategy=read('e7-preview/e7-f4c-integrated-v112.js');
+ const ui=read('app/e7-f3-prep-goals-v88.js'),strategy=read('app/e7-f4c-integrated-v112.js');
  for(const source of [ui,strategy])assert.match(source,/previousCarryRevision:null/);
  assert.doesNotMatch(ui,/Store\.key\('carry'|carryRaw/);
  assert.match(ui,/adopted\.plan\?\.previousWeekCarryUnknown!==true/);

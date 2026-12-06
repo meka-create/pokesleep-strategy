@@ -7,7 +7,7 @@ const load=relative=>{
  return sandbox.module.exports;
 };
 const rules=load('f1/f1-b-legal-build-v2.js');
-const parser=load('e7-preview/e7-box-csv-v50.js');
+const parser=load('app/e7-box-csv-v50.js');
 const source=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../f1/f1-b-target-source-v1.json'),'utf8'));
 const dict=source.dictionaries,subkeys=rules.SUBSKILL_KEYS;
 const food=(t,slot)=>{
@@ -181,5 +181,5 @@ test('F1-B v2: identity boundary, missing data and read-only effect are fail-clo
  assert(!JSON.stringify(out).includes('SYNTHETIC_DO_NOT_STORE'));
  const code=fs.readFileSync(path.resolve(__dirname,'../f1/f1-b-legal-build-v2.js'),'utf8');
  assert.doesNotMatch(code,/localStorage|sessionStorage|indexedDB|fetch\(|document\.|calculateEnergy/);
- assert(!code.includes('e7-preview/'));
+ assert(!code.includes('app/'));
 });

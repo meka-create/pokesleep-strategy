@@ -7,7 +7,7 @@ function load(p){const env={module:{exports:{}},globalThis:{}};
  vm.runInNewContext(read(p),env,{filename:p,timeout:20000});
  return env.module.exports;}
 const model=load('f4/f4-m3-plan-alignment-v132.js');
-const recipes=load('e7-preview/e7-recipes-v122.js');
+const recipes=load('app/e7-recipes-v122.js');
 const clock=load('f4/f4-b-game-week-v1.js');
 const lite=load('f4/f4-m1-lite-energy-v128.js');
 const cooking=load('f4/f4-c-cooking-skills-v102.js');
@@ -112,9 +112,9 @@ test('M3: shared M1 recipe/cooking energy model under verified dish bonus',()=>{
  assert.match(f5,/fieldBonus,event\.dish,w\.day/);
 });
 test('M3: UI and offline assets use one report without adding a storage sidecar',()=>{
- const strategy=read('e7-preview/U3_Strategy_UI_20261109_v50_E7.html');
- const ui=read('e7-preview/e7-f4c-integrated-v112.js');
- const sw=read('e7-preview/e7-sw-v50.js');
+ const strategy=read('app/U3_Strategy_UI_20261109_v50_E7.html');
+ const ui=read('app/e7-f4c-integrated-v112.js');
+ const sw=read('e7-sw-v50.js');
  assert.match(strategy,/f4-m3-plan-alignment-v132\.js/);
  assert.match(ui,/function mealAlignment\(visible,c\)/);
  assert.match(ui,/mealAlignment\(draft,data\)/);

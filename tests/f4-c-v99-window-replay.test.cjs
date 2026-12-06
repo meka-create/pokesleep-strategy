@@ -119,6 +119,6 @@ test('v99: no side effects, no private data, and old canonical root untouched',(
   assert(!s.includes(token),'unexpected side-effect or private label: '+token);
  assert(!fs.readFileSync(path.resolve(__dirname,'../index.html'),'utf8')
   .includes('f4-c-window-replay-v1'));
- assert(!fs.readFileSync(path.resolve(__dirname,'../e7-preview/index.html'),'utf8')
+ assert(!fs.readFileSync(path.resolve(__dirname,'../index.html'),'utf8')
   .includes('f4-c-window-replay-v1'));
 });

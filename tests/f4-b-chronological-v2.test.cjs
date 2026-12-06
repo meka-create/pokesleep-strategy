@@ -145,6 +145,6 @@ test('F4-B engine source is pure and protected E7 page remains unchanged',()=>{
  for(const pattern of ['localStorage','sessionStorage','fetch(','.setItem(','.removeItem('])
   assert(!source.includes(pattern),'pure F4-B engine contains '+pattern);
  const ui=fs.readFileSync(path.resolve(__dirname,
-  '../e7-preview/U3_Strategy_UI_20261109_v50_E7.html'),'utf8');
+  '../app/U3_Strategy_UI_20261109_v50_E7.html'),'utf8');
  assert(!ui.includes('f4-b-chronological-v2.js'),'existing accepted E7 still isolated');
 });
