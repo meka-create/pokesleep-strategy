@@ -1,7 +1,7 @@
 """F4-B v93: mobile browser 29-window real box integration, no storage writes."""
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, expect
 from urllib.parse import quote
 import functools, json, threading
 from datetime import datetime
@@ -262,10 +262,10 @@ try:
         frame=day_page.frame_locator('#view-plan')
         frame.locator('#week-plan-body').wait_for(state='visible',timeout=30000)
         def expect_day(label,date):
-            assert frame.locator('#day-nav [aria-selected="true"]').get_attribute('aria-label')==label
-            assert frame.locator('#day-label').inner_text()==label
-            assert frame.locator('#day-date').inner_text()==date
-            assert frame.locator('#slots .slot').count()==4
+            expect(frame.locator('#day-nav [aria-selected="true"]')).to_have_attribute('aria-label',label)
+            expect(frame.locator('#day-label')).to_have_text(label)
+            expect(frame.locator('#day-date')).to_have_text(date)
+            expect(frame.locator('#slots .slot')).to_have_count(4)
         def snapshot_day():
             return frame.locator('#slots').inner_text()
         expect_day('月曜日','11/16')
