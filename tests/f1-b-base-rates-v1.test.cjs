@@ -143,3 +143,51 @@ test('F1-B batch: immutable source protection and no E7 or storage dependencies'
  const json=fs.readFileSync(path.resolve(__dirname,'../f1/f1-b-help-traits-v1.json'),'utf8');
  assert(!json.includes('nickname'));
 });
+
+test('C13-01: legal Venusaur active ingredient slots, AAA/AAB/ABC and level boundaries',()=>{
+ const lite=load('f4/f4-m1-lite-energy-v128.js');
+ const skills=load('f1/f1-c-skill-values-v1.js');
+ const week='2026-12-07',id='pokesleep-tool:synthetic food:'+week;
+ for(const [level,foodSlots,slotCounts] of [
+  [29,['honey','tomato','potato'],[['honey',2]]],
+  [30,['honey','tomato','potato'],[['honey',2],['tomato',4]]],
+  [59,['honey','tomato','potato'],[['honey',2],['tomato',4]]],
+  [60,['honey','tomato','potato'],[['honey',2],['tomato',4],['potato',6]]],
+  [60,['honey','honey','honey'],[['honey',2],['honey',5],['honey',7]]],
+  [60,['honey','honey','tomato'],[['honey',2],['honey',5],['tomato',7]]],
+  [60,['honey','tomato','honey'],[['honey',2],['tomato',4],['honey',7]]],
+ ]){
+  const b={...row('フシギバナ',level),lv10:'リサーチEXPボーナス',
+   lv25:'ゆめのかけらボーナス',lv50:'睡眠EXPボーナス',
+   lv70:'おてつだいスピードS',lv80:'きのみの数S',
+   ing1:dict.ingredients[foodSlots[0]],ing2:dict.ingredients[foodSlots[1]],
+   ing3:dict.ingredients[foodSlots[2]]};
+  const raw=get(b);
+  assert.equal(raw.status,'BASE_RATES_AVAILABLE',JSON.stringify(raw));
+  close(raw.ingredientProbabilityPerHelp,.266,'Venusaur base rate');
+  const profile={skillSpecialty:'Ingredients',pokemonType:'grass',carryLimit:raw.carryLimit,
+   ratesByTeammateBonus:[raw]};
+  const original=JSON.stringify(profile);
+  for(const extra of [0,1,2]){
+   const event=lite.event({weekStart:week,eventId:id,fields:{source:{
+    id,start:week,upstreamRevision:'a'.repeat(40),verifiedEffects:{ingredient:extra},
+    verifiedTarget:{specialty:'Ingredients'},unknownEffects:false}}});
+   const result=lite.withEvent([profile],event,skills);
+   assert.equal(result.status,'ROSTER_READY',result.reason);
+   const counts=result.profiles[0].ratesByTeammateBonus[0].ingredientCountsPerHelp;
+   const expected={};
+   // Independent enumeration of the active legal slots, not derived from rates.
+   for(const [food,qty] of slotCounts)
+    expected[food]=(expected[food]||0)+.266*(qty+extra)/slotCounts.length;
+   assert.deepEqual(Object.keys(counts).sort(),Object.keys(expected).sort());
+   for(const [food,n] of Object.entries(expected))close(counts[food],n,level+'/'+food+'/'+extra);
+   close(Object.values(counts).reduce((a,b)=>a+b,0),
+    Object.values(raw.ingredientCountsPerHelp).reduce((a,b)=>a+b,0)+.266*extra,'total');
+   if(level===30&&extra===1){
+    close(counts.honey*100,39.9,'100 helps honey');
+    close(counts.tomato*100,66.5,'100 helps tomato');
+   }
+   assert.equal(JSON.stringify(profile),original);
+  }
+ }
+});

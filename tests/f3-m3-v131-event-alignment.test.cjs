@@ -28,7 +28,7 @@ function scenario(){
   helpingBonus:false,ratesByTeammateBonus:Array.from({length:5},()=>({
    helpSeconds:3600,carryLimit:30,berryItemsPerHelp:0,
    skillProbabilityPerEligibleHelp:.1,ingredientProbabilityPerHelp:.5,
-   ingredientCountsPerHelp:{apple:i===0?1:0}
+   ingredientCountsPerHelp:{apple:i===0?1:0},ingredientRollsPerHelp:{apple:i===0?.5:0}
   }))}));
  const base=stockpile.make({recipes:[meal],categories:['curry'],
   potCapacity:30,bagCapacity:120,camp:false,currentStock:{},
@@ -102,4 +102,24 @@ test('M3 F4 and F5 validate saved preparation using event-adjusted pot',()=>{
  assert.match(u3,/const event=deps\.m1Lite\?\.event\(c,deps\.master\)/);
  assert.match(u3,/calc\.catalog\(deps\.recipes,cat,effectivePot,c\.fields\.camp\)/);
  assert.doesNotMatch(u3,/calc\.catalog\(deps\.recipes,cat,c\.player\.pot,c\.fields\.camp\)/);
+});
+
+test('C13-01 F3: adopted-plan production deduction uses the correct per-food yield',()=>{
+ const input=scenario();
+ const producer=input.roster.profiles[0];
+ for(const r of producer.ratesByTeammateBonus){
+  Object.assign(r,{helpSeconds:3000,ingredientProbabilityPerHelp:.25,
+   ingredientCountsPerHelp:{apple:.5,milk:.25},ingredientRollsPerHelp:{apple:.125,milk:.125}});
+ }
+ const event=m3.resolve({weekStart:week,eventId,potCapacity:40,
+  source:official({ingredient:1})},m1);
+ const adjusted=m3.adjust(input.roster.profiles,event.event,m1,{skillValue:()=>({status:'BASE_VALUE_ONLY'})});
+ assert.equal(adjusted.status,'ROSTER_READY',adjusted.reason);
+ const result=v124.calculate({...input,roster:{...input.roster,profiles:adjusted.profiles}});
+ assert.equal(result.status,'PROVISIONAL',result.reason);
+ // First meal needs 12 apples. Before lunch, 4.5h / (3000s*.45) = 12 helps;
+ // .625 apples/help gives 7.5, hence 5 more opening apples, not the old 4.
+ assert.equal(result.goals.apple,17);
+ assert.equal(result.deductedExpected.apple,7);
+ assert.equal(input.roster.profiles[0].ratesByTeammateBonus[0].ingredientCountsPerHelp.apple,.5);
 });

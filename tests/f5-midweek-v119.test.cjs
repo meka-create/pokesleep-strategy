@@ -673,3 +673,48 @@ test('Maintenance 11: adopted casts seed each automatic field and manual values 
  assert.equal(after.openingSkills.pot.expected,0);
  near(after.openingSkills.tasty.expected,1.6*.7-16*.48/100);
 });
+
+test('C13-01 F5: remaining-week dinner feasibility uses corrected event yields',()=>{
+ const f=make(),instant='2026-11-22T12:00:00+09:00';
+ const id='pokesleep-tool:synthetic food:'+W;
+ const source={id,start:W,upstreamRevision:'a'.repeat(40),verifiedEffects:{ingredient:1},
+  verifiedTarget:{},unknownEffects:false};
+ const original={...f.previous.plan,eventId:id};
+ const root=JSON.stringify(original);
+ f.storage.setItem(store.key('plan',W,id),root);
+ const previous={...f.previous,plan:original,revision:root};
+ const ctx={...f.ctx,eventId:id,inventorySavedAt:instant,
+  clock:clock.build(W,'2026-11-22T12:05:00+09:00'),
+  fields:{...f.ctx.fields,source},
+  player:{...f.ctx.player,bonuses:{'シアンの砂浜':0}},
+  inventoryValues:Object.fromEntries(core.FOOD.map(k=>[dict[k],0]))};
+ const raw=profiles.map(p=>({...p,skillSpecialty:'Ingredients',carryLimit:100,
+  ratesByTeammateBonus:p.ratesByTeammateBonus.map(r=>({...r,helpSeconds:3600,
+   ingredientProbabilityPerHelp:.25,ingredientCountsPerHelp:{apple:.25,milk:.5},
+   ingredientRollsPerHelp:{apple:.125,milk:.125},skillProbabilityPerEligibleHelp:0}))}));
+ const lite=load('f4/f4-m1-lite-energy-v128.js');
+ const kernel=load('f4/f4-c-cooking-skills-v102.js');
+ const d={...deps,storage:f.storage,m1Lite:lite,cookingSkills:kernel,
+  recipes:recipes.map(r=>({...r,strength70:1000,requirements:{apple:24}})),
+  roster:{adapt:()=>({status:'READY',sourceCommit:COMMIT,profiles:raw})}};
+ const actual=mid.reference(ctx,previous,identity,d);
+ assert.equal(actual.status,'PROVISIONAL',actual.reason);
+ // After Sunday lunch, 5 x (6h / .45h) x .375 = 25 apples.
+ // Old allocation gives 22.222...; 24 apples are needed for the last meal.
+ const evening=actual.slots.find(w=>w.day===6&&w.slot==='evening');
+ assert(evening.recipeId);
+ assert.equal(mid.energySummary(actual.slots).remaining.meal,1600);
+ // Replay with independently fixed old yields to show the feasibility boundary.
+ const oldLite={...lite,withEvent:(roster)=>({status:'ROSTER_READY',profiles:roster.map(p=>({...p,
+  ratesByTeammateBonus:p.ratesByTeammateBonus.map(r=>({...r,
+   ingredientCountsPerHelp:{apple:1/3,milk:2/3}}))}))})};
+ const old=mid.reference(ctx,previous,identity,{...d,m1Lite:oldLite});
+ assert.equal(old.status,'PROVISIONAL',old.reason);
+ assert.equal(mid.energySummary(old.slots).remaining.meal,0);
+ assert.equal(f.storage.getItem(store.key('plan',W,id)),root);
+ assert.equal(f.storage.getItem(mid.key(ctx)),null);
+ for(let i=0;i<actual.anchorIndex;i++){
+  assert.equal(actual.slots[i].recipeId,previous.slots[i].recipeId);
+  assert.deepEqual([...actual.slots[i].team],previous.slots[i].teamIndices.map(n=>'p'+n));
+ }
+});

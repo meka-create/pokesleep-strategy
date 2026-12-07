@@ -185,3 +185,40 @@ test('M5: Lapis Skill Week Berry Burst changes the winning 29-window team and sk
  assert(Math.abs(weekly.berry-result.berryEnergyExpected)<.001);
  assert(Math.abs(weekly.skill+weekly.meal+weekly.berry-result.energyExpected)<.001);
 });
+
+test('C13-01 F4: candidate search and final replay can cook at the corrected food threshold',()=>{
+ const input=fixture(1),weekStart=input.weekStart,id='pokesleep-tool:synthetic food:'+weekStart;
+ const event=lite.event({weekStart,eventId:id,fields:{source:{
+  id,start:weekStart,upstreamRevision:'a'.repeat(40),verifiedEffects:{ingredient:1},
+  verifiedTarget:{},unknownEffects:false}}});
+ assert.equal(event.status,'EVENT_READY',event.reason);
+ input.initialInventory={};
+ input.previousWeekCarryUnknown=true;
+ input.previousWeekSleepTeam=[];
+ input.recipes=input.recipes.map(r=>({...r,requirements:{apple:18}}));
+ for(const p of input.profiles){
+  p.helpingBonus=false;
+  p.skillCode=null;p.selectedMainSkillLevel=null;p.carryLimit=100;
+  for(const r of p.ratesByTeammateBonus)
+   Object.assign(r,{helpSeconds:3600,ingredientProbabilityPerHelp:.25,
+    ingredientCountsPerHelp:{apple:.25,milk:.5},ingredientRollsPerHelp:{apple:.125,milk:.125},
+    skillProbabilityPerEligibleHelp:0});
+ }
+ const adjusted=lite.withEvent(input.profiles,event,skillValues);
+ assert.equal(adjusted.status,'ROSTER_READY',adjusted.reason);
+ const run=profiles=>ranker.rank({...input,profiles,m1Event:event},deps);
+ const actual=run(adjusted.profiles);
+ // Independent fixed post-event rates: selected slots 2+1 and 4+1.
+ const oracle=run(input.profiles.map(p=>({...p,ratesByTeammateBonus:p.ratesByTeammateBonus.map(r=>
+  ({...r,ingredientCountsPerHelp:{apple:.375,milk:.625}}))})));
+ const old=run(input.profiles.map(p=>({...p,ratesByTeammateBonus:p.ratesByTeammateBonus.map(r=>
+  ({...r,ingredientCountsPerHelp:{apple:1/3,milk:2/3}}))})));
+ for(const result of [actual,oracle,old])assert.equal(result.status,'PROVISIONAL',result.reason);
+ assert.equal(actual.energyExpected,oracle.energyExpected);
+ assert.deepEqual(JSON.parse(JSON.stringify(actual.slots)),JSON.parse(JSON.stringify(oracle.slots)));
+ // Monday breakfast-to-lunch: 5 x 10 helps x .375 = 18.75 apples,
+ // whereas the old formula gives 16.666..., below the 18-apple recipe.
+ const lunch=r=>r.slots.find(w=>w.day===0&&w.slot==='noon');
+ assert(lunch(actual).cookedRecipeId,'corrected yield can cook Monday lunch');
+ assert.equal(lunch(old).cookedRecipeId,null,'old yield cannot cook Monday lunch');
+});
