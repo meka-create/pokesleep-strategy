@@ -299,6 +299,63 @@ try:
         assert_mobile_geometry(box_page,'#box-detail-dialog .status-portrait','#box-detail-dialog')
         box_page.close()
         print('F4-C v116 Chromium: real 29-window plan + sprite containment/sheet center at 320/393/430px PASS')
+        # Maintenance 12-A: adopted normal field, manual/auto, F5, exact midnight.
+        sleep_key='pokesleep-strategy-f4c-v112:sleep-template-global-v126'
+        stock_key='pokesleep-strategy-u2-e2-v1:'+week+':'+quote(event,safe="~!*'()-._")+':timeline'
+        page.evaluate("""k=>{
+          const record=JSON.parse(localStorage.getItem(k));
+          Object.assign(record.currentInventory,{savedAt:'2026-11-16T11:06:00+09:00',revision:'maintenance12-a'});
+          localStorage.setItem(k,JSON.stringify(record));
+        }""",stock_key)
+        page.goto(BASE.replace('2026-11-16T00:10','2026-11-16T11:11'),wait_until='domcontentloaded')
+        page.locator('#week-plan-body').wait_for(state='visible',timeout=30000)
+        assert page.locator('#sleep-open').is_disabled()
+        page.locator('#auto-sleep').click()
+        page.locator('#sleep-open').click()
+        page.locator('#sleep-change').click()
+        for index in range(5):
+            page.locator('#pick-grid .pick-select').nth(index).click()
+        page.locator('#edit-save').click()
+        page.locator('#sleep-copy').click()
+        page.locator('#e7-feedback-ok').click()
+        page.locator('#sleep-close').click()
+        copied=page.evaluate('k=>JSON.parse(localStorage.getItem(k)).teams',sleep_key)
+        assert copied==[copied[0]]*7
+        assert page.evaluate('k=>localStorage.getItem(k)',plan_key)==before_plan
+        page.reload(wait_until='domcontentloaded')
+        page.locator('#e3-next[data-action="F5_REPROPOSE"]:not([disabled])').click()
+        page.locator('#review-dialog').wait_for(state='visible',timeout=90000)
+        page.locator('#review-adopt').click()
+        partial_key='pokesleep-strategy-f5-v119:partial:'+week+':'+quote(event,safe="~!*'()-._")
+        page.wait_for_function('k=>Boolean(localStorage.getItem(k))',arg=partial_key)
+        partial=page.evaluate('k=>JSON.parse(localStorage.getItem(k))',partial_key)
+        old=json.loads(before_plan)
+        assert all(a['teamIds']==b['teamIds'] and a['recipeId']==b['recipeId']
+                   for a,b in zip(partial['slots'][:partial['anchorIndex']+1],old['slots']))
+        assert [w['teamIds'] for w in partial['slots'] if w['slot']=='sleep' and w['day']>=0]==copied
+        page.goto(BASE.replace('2026-11-16T00:10','2026-11-17T00:00'),wait_until='domcontentloaded')
+        page.locator('#sleep-open').click()
+        page.locator('#sleep-day-nav [aria-label="月曜日"]').click()
+        assert page.locator('#sleep-change').is_disabled()
+        page.locator('#sleep-day-nav [aria-label="火曜日"]').click()
+        page.locator('#sleep-change').click()
+        page.locator('#pick-grid .pick-select[aria-pressed="true"]').first.click()
+        page.locator('#pick-grid .pick-select[aria-pressed="false"]').last.click()
+        page.locator('#edit-save').click()
+        page.locator('#sleep-copy').click()
+        page.locator('#e7-feedback-ok').click()
+        page.locator('#sleep-close').click()
+        updated=page.evaluate('k=>JSON.parse(localStorage.getItem(k)).teams',sleep_key)
+        assert updated[0]==copied[0] and updated[1]!=copied[1] and updated[1:]==[updated[1]]*6
+        assert page.evaluate('k=>JSON.parse(localStorage.getItem(k))',partial_key)==partial
+        page.locator('#auto-sleep').click()
+        assert page.locator('#sleep-open').is_disabled()
+        page.locator('#auto-sleep').click()
+        page.locator('#sleep-open').click()
+        assert page.locator('#sleep-change').is_enabled()
+        page.locator('#sleep-close').click()
+        assert not errors,errors
+        print('Maintenance 12-A: Monday manual edit, F5 adoption, exact midnight, scoped copy PASS')
         # Use a separate Box to exercise display order independently of F1 eligibility.
         picker_context=browser.new_context(viewport={'width':393,'height':852},timezone_id='Asia/Tokyo')
         picker=picker_context.new_page()

@@ -57,5 +57,15 @@
    windows:Object.freeze(windows)
   });
  }
- return Object.freeze({build,validWeek});
+ // Exact start is already immutable; the timeline display state can still
+ // say FUTURE at that instant. No selected event permits global editing.
+ function editableSleepDays(clock){
+  if(clock?.phase==='BEFORE')return [0,1,2,3,4,5,6];
+  if(clock?.phase!=='DURING'||clock.status!=='TIMELINE_READY'||
+   !Array.isArray(clock.windows)||!Number.isFinite(Date.parse(clock.asOf)))return [];
+  const now=Date.parse(clock.asOf);
+  return clock.windows.filter(w=>w.slot==='sleep'&&w.day>=0&&w.day<7&&
+   now<Date.parse(w.startsAt)).map(w=>w.day);
+ }
+ return Object.freeze({build,validWeek,editableSleepDays});
 });

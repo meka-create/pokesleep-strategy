@@ -662,9 +662,10 @@ async function synchronize(force=false){
   // Explicit manual night changes invalidate a formerly adopted plan.
   if(['ADOPTED','STALE_ADOPTED'].includes(adopted.status)&&!c.autoSleep){
    const saved=nights.status==='SLEEP_READY'?nights.teams:null;
-   if(!saved||adopted.slots.some(w=>w.slot==='sleep'&&w.day>=0&&w.teamIndices.length>0&&
+   const futureDays=deps.weekClock.editableSleepDays(c.clock);
+   if(futureDays.length&&(!saved||adopted.slots.some(w=>w.slot==='sleep'&&futureDays.includes(w.day)&&w.teamIndices.length>0&&
     w.windowPhase!=='PAST_FORECAST_ONLY'&&w.windowPhase!=='ACTIVE_REMAINDER'&&
-    (!saved[w.day]||w.teamIndices.join('|')!==saved[w.day].join('|'))))
+    (!saved[w.day]||w.teamIndices.join('|')!==saved[w.day].join('|')))))
     adopted={...adopted,status:'STALE_ADOPTED',reason:'MANUAL_SLEEP_CHANGED'};
   }
   // If an older saved plan used a known prior-Sunday lineup, do not
@@ -833,7 +834,7 @@ function sleepSnapshotCurrent(c=sleepContext()){
 }
 function sleepCurrent(){
  const c=sleepContext();
- return sleepSnapshotCurrent(c)&&c.clock.phase==='BEFORE';
+ return sleepSnapshotCurrent(c)&&deps.weekClock.editableSleepDays(c.clock).includes(sleepDay);
 }
 function sleepWeek(c){
  if(c.weekStart)return c.weekStart;
@@ -850,9 +851,12 @@ function drawSleep(){
  if(chosen)for(const i of chosen)target.append(realAvatar(i,s.c.privateBoxRows,()=>sleepSnapshotCurrent()));
  else target.append(textNode('p',s.problem||'この夜の睡眠編成は未設定です。','hint'));
  root.PokeSprite?.enhance(target);
- const editable=!!s.refs&&s.c.clock?.phase==='BEFORE'&&!sleepAuto();
- q('sleep-change').disabled=!editable;
- q('sleep-copy').disabled=!editable||!chosen;
+ const c=sleepContext();
+ const days=sleepSnapshotCurrent(c)?deps.weekClock.editableSleepDays(c.clock):[];
+ q('sleep-change').disabled=!days.includes(sleepDay);
+ q('sleep-copy').disabled=!days.length||!chosen;
+ q('sleep-copy').textContent=days.length>0&&days.length<7?
+  'この5匹を未開始の'+days.length+'晩に設定':'この5匹を全7晩に設定';
 }
 async function openSleep(){
  if(sleepAuto()||sleepBusy)return;
@@ -888,7 +892,7 @@ async function openSleep(){
   // or offline calculation model may delay advisory badges, never the Box.
   const session={c,refs,eligible:null,signature,globalRaw:localStorage.getItem(store.SLEEP_GLOBAL),teams:nights.teams||empty(),
    problem:nights.status==='BLOCKED'?'保存済み睡眠編成を照合できません。個体を選び直してください。':''};
-  sleepSession=session;sleepDay=0;drawSleep();
+  sleepSession=session;sleepDay=deps.weekClock.editableSleepDays(sleepContext().clock)[0]??0;drawSleep();
   void models().then(mods=>{
    if(token!==sleepReadToken||sleepSession!==session||!sleepSnapshotCurrent())return;
    const result=deps.roster.adapt({items:c.privateBoxRows,camp:false,fieldBonus:0,favoriteTypes:[]},
@@ -951,9 +955,16 @@ function beginEdit(){
 }
 function saveNight(teams,fingerprint,changedDays){
  const s=sleepSession,c=sleepContext();
- if(!sleepCurrent()||fingerprint!==s?.signature){
+ if(!sleepSnapshotCurrent(c)||fingerprint!==s?.signature){
   sleepNotice('編集中に保存内容が変わりました。睡眠編成を開き直してください。');return false;
  }
+ const days=deps.weekClock.editableSleepDays(c.clock);
+ if(!Array.isArray(changedDays)||!changedDays.length||changedDays.some(d=>!days.includes(d))){
+  sleepNotice('睡眠枠が開始済みになりました。未開始の夜を選び直してください。');drawSleep();return false;
+ }
+ // A deliberate full replacement may repair an ambiguous legacy template.
+ // Partial edits must preserve all untouched opaque stable IDs.
+ if(changedDays.length===7)changedDays=undefined;
  const saved=store.saveSleep(localStorage,c,s.refs,teams,{changedDays,expectedRaw:s.globalRaw});
  if(saved.status!=='SLEEP_SAVED'){
   sleepNotice('睡眠編成を保存できませんでした：'+saved.reason);return false;
@@ -974,14 +985,18 @@ function saveEdit(){
  }
 }
 async function copyNights(){
- if(!sleepCurrent())return;
+ const c=sleepContext();
+ if(!sleepSnapshotCurrent(c))return;
  const s=sleepSession,fingerprint=s.signature,current=s.teams?.[sleepDay];if(!current)return;
- const shouldCopy=s.teams.some(x=>JSON.stringify(x)!==JSON.stringify(current));
+ const days=deps.weekClock.editableSleepDays(c.clock);
+ if(!days.length)return;
+ const shouldCopy=days.some(d=>JSON.stringify(s.teams[d])!==JSON.stringify(current));
  if(shouldCopy&&!(await root.PokeUI.confirm(
-  'この5匹を未開始の7晩すべてに設定しますか？',{
+  'この5匹を未開始の'+days.length+'晩すべてに設定しますか？',{
    title:'睡眠編成を一括設定',okText:'設定する'})))return;
- const teams=Array.from({length:7},()=>[...current]);
- if(saveNight(teams,fingerprint)){drawSleep();root.PokeUI?.toast('7晩に設定しました');}
+ if(sleepSession!==s)return;
+ const teams=s.teams.map((row,d)=>days.includes(d)?[...current]:row?[...row]:null);
+ if(saveNight(teams,fingerprint,days)){drawSleep();root.PokeUI?.toast(days.length+'晩に設定しました');}
 }
 const hijack=(id,fn,condition=()=>true)=>q(id)?.addEventListener('click',e=>{
  if(!condition())return;
