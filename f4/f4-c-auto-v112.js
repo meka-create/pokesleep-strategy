@@ -139,7 +139,7 @@
    3600/Math.max(rate.helpSeconds,1)*hours+
    (p.helpingBonus?allyGain*hours:0);
  }
- function nightScores(profiles,skillValues,hours,fieldBonus){
+ function nightScores(profiles,skillValues,hours,fieldBonus,magnetMean=null){
   // Quick overnight screen still uses ingredient potential, but all known
   // direct-energy skill gains are priced at the *actual* main-skill level.
   const compare=(a,b)=>b.score-a.score||a.id.localeCompare(b.id);
@@ -165,7 +165,9 @@
    const burstCasts=p.skillCode==='Berry Burst'&&Number.isFinite(rate.skillProbabilityPerEligibleHelp)?
     Math.min(cap,rate.skillProbabilityPerEligibleHelp*helps*accepted):0;
    const teamCasts=skillValues?.usesTeamHelps?.(p)?skillValues.teamHelpCastCount(p,rate,helps):0;
-   return {id:p.id,direct,burstCasts,teamCasts,score:(berries+food*helps*accepted*100+direct)/hours};
+   const magnet=skillValues?.ingredientMagnetReference?.(p,
+    Math.min(cap,(rate.skillProbabilityPerEligibleHelp||0)*helps*accepted),magnetMean)??0;
+   return {id:p.id,direct,magnet,burstCasts,teamCasts,score:(berries+food*helps*accepted*100+direct+magnet)/hours};
   }
   const holders=profiles.filter(p=>p.helpingBonus),others=profiles.filter(p=>!p.helpingBonus);
   const size=Math.min(5,profiles.length);
@@ -225,18 +227,19 @@
   }
   return best??[];
  }
- function selectNight(profiles,skillValues,hours=7.5,fieldBonus=0){
-  return nightScores(profiles,skillValues,hours,fieldBonus).slice(0,5).map(p=>Number(p.id.slice(1)));
+ function selectNight(profiles,skillValues,hours=7.5,fieldBonus=0,magnetMean=null){
+  return nightScores(profiles,skillValues,hours,fieldBonus,magnetMean).slice(0,5).map(p=>Number(p.id.slice(1)));
  }
  // This compares energy earned IN THE FULL DAYTIME ROSTER (berry/food/meal/
  // skill) with expected availability of sustained high-energy helping.
  // Coverage is a bounded engineering scenario, not recorded heal triggers.
+ const comparisonEnergy=result=>result.energyExpected+(result.ingredientMagnetReferenceExpected||0);
  function rankingScore(result,pair,profiles,skillValues){
   const quality=healerPairQuality(pair,profiles,skillValues);
   // The user-approved fixed-energy scenario does not convert healing into
   // additional Snorlax energy. Keep eligibility and capped recovery priority
   // separate from the reported/forecast energy.
-  return {score:quality.qualified?result.energyExpected:-Infinity,
+  return {score:quality.qualified?comparisonEnergy(result):-Infinity,
    recoveryProxyPoints:Math.round(quality.expected*7*10)/10,
    recoveryPriority:quality.recoveryPriority,
    coverage:quality.qualified?1:0,healerQualified:quality.qualified};
@@ -309,6 +312,7 @@
    const event=m1?deps.m1Lite.event(ctx,deps.master):null;
    if(m1&&event.status!=='EVENT_READY')
     return fail(event.reason||'M1_EVENT_EFFECT_UNMODELED');
+   const magnetMean=m1?(deps.skillValues.averageIngredientEnergy?.(deps.master)??null):null;
    const favorite=event?.ex?.types??favorites(ctx,deps.master);
    if(!favorite)return fail('EVENT_FAVORITE_BERRIES_UNKNOWN');
    const player=ctx.player;
@@ -332,16 +336,17 @@
      const w=ctx.clock.windows.find(w=>w.slot==='sleep'&&w.day===day);
      const hours=w?.hours??(day===6?4:7.5);
      if(!byHours.has(hours))byHours.set(hours,nightScores(roster.profiles,deps.skillValues,hours,
-      player.bonuses[ctx.fields.field]));
+      player.bonuses[ctx.fields.field],magnetMean));
      return byHours.get(hours);
     });
     nights=order.map(rows=>rows.slice(0,5).map(p=>Number(p.id.slice(1))));
     // Compare one skill-focused substitution. Preserve the rest of the night team.
     alternative=order.map((rows,day)=>{
      const chosen=rows.slice(0,5);
-     const weakest=chosen.filter(p=>p.direct>0).sort((a,b)=>a.direct-b.direct)[0];
-     const bench=rows.slice(5).filter(p=>p.direct>0).sort((a,b)=>b.direct-a.direct)[0];
-     if(!weakest||!bench||bench.direct<=weakest.direct)return nights[day];
+     const skillScore=p=>p.direct+p.magnet;
+     const weakest=chosen.filter(p=>skillScore(p)>0).sort((a,b)=>skillScore(a)-skillScore(b))[0];
+     const bench=rows.slice(5).filter(p=>skillScore(p)>0).sort((a,b)=>skillScore(b)-skillScore(a))[0];
+     if(!weakest||!bench||skillScore(bench)<=skillScore(weakest))return nights[day];
      const candidate=chosen.map(p=>Number((p===weakest?bench:p).id.slice(1)));
      return legalSpecialTeam(candidate)?candidate:nights[day];
     });
@@ -373,6 +378,7 @@
      return fail(adjusted.reason||'M1_EVENT_PROFILE_INVALID');
     input.profiles=adjusted.profiles;
     input.m1Event=event;
+    input.magnetMean=magnetMean;
     input.weeklyOptimization=options.weeklyOptimization===true;
     if(deps.extraFoodRerank===true)input.extraFoodStrength=deps.master.strength;
     input.openingPotExtra=ctx.openingPotExtra??0;
@@ -420,7 +426,7 @@
     if(solo){
      const recoveryProxyPoints=plannedDaytimeRecovery(result.slots,profileMap,windowHours,deps.skillValues,solo);
      return recoveryProxyPoints===null||!Number.isFinite(result.energyExpected)?null:
-      {pair,result,solo,score:result.energyExpected,recoveryPriority:99,recoveryProxyPoints,coverage:1};
+      {pair,result,solo,score:comparisonEnergy(result),recoveryPriority:99,recoveryProxyPoints,coverage:1};
     }
     const ranked=rankingScore(result,pair,profileMap,deps.skillValues);
     if(!ranked.healerQualified||!Number.isFinite(ranked.score))return null;
@@ -433,7 +439,7 @@
     a.pair.join('|').localeCompare(b.pair.join('|'));
    const comparePair=(a,b)=>b.recoveryPriority-a.recoveryPriority||compareEnergy(a,b);
    const original=x=>x.result.withoutExtras?
-    {...x,result:x.result.withoutExtras,score:x.result.withoutExtras.energyExpected}:x;
+    {...x,result:x.result.withoutExtras,score:comparisonEnergy(x.result.withoutExtras)}:x;
    function choose(group,compare){
     const compareOriginal=(a,b)=>compare(original(a),original(b));
     let winner=group.sort(compareOriginal)[0],selectedNights=nights;
@@ -447,7 +453,7 @@
     if(m1&&input.weeklyOptimization&&v125&&deps.independentStrategySearch===true){
      const baseline=winner.result;
      const enhanced=evaluate(winner.pair,selectedNights.map(team=>team.map(i=>'p'+i)),true,winner.solo);
-     const accepted=enhanced&&enhanced.result.energyExpected>=baseline.energyExpected&&compare(enhanced,winner)<0;
+     const accepted=enhanced&&comparisonEnergy(enhanced.result)>=comparisonEnergy(baseline)&&compare(enhanced,winner)<0;
      if(accepted)winner=enhanced;
      strategyComparison={baselineEnergy:baseline.energyExpected,
       baselineCandidates:baseline.evaluatedCandidates,
@@ -477,8 +483,8 @@
    const {strategyComparison}=win;
    nights=win.selectedNights;
    const healerComparison=found.solo.length?{
-    one:one?{energy:one.score,recovery:one.recoveryProxyPoints}:null,
-    two:two?{energy:two.score,recovery:plannedDaytimeRecovery(
+    one:one?{energy:one.result.energyExpected,recovery:one.recoveryProxyPoints}:null,
+    two:two?{energy:two.result.energyExpected,recovery:plannedDaytimeRecovery(
      two.result.slots,profileMap,windowHours,deps.skillValues)}:null}:null;
    const slots=win.result.slots;
    for(let i=0;i<29;i++){
@@ -518,6 +524,8 @@
     healerRecoveryProxyPoints:win.recoveryProxyPoints,
     healerCoverageScenario:win.coverage,
     expectedEnergy:win.result.energyExpected,
+    ingredientMagnetReferenceExpected:win.result.ingredientMagnetReferenceExpected||0,
+    ingredientMagnetUnpricedExpected:win.result.ingredientMagnetUnpricedExpected||0,
     rankingEnergyProxy:win.score,
     officialEffectsExcluded:ctx.fields.source!=null&&!m1,
     ...(m1?{m1Reference:true,eventSourceId:event.sourceId,
