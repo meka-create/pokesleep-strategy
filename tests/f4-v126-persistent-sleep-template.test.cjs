@@ -185,3 +185,30 @@ test('v157: ambiguous legacy source cannot be silently replaced by a single-nigh
  assert.equal(store.saveSleep(s,c,identity,week(),{changedDays:[0],expectedRaw:null}).reason,'LEGACY_SLEEP_EDIT_SCOPE_UNVERIFIED');
  assert.equal(JSON.stringify([...s.db]),before);
 });
+
+test('Maintenance 12-A: editable nights use exact JST sleep starts',()=>{
+ const clock=load('f4/f4-b-game-week-v1.js');
+ const days=stamp=>[...clock.editableSleepDays(clock.build(week1,stamp+'+09:00'))];
+ assert.deepEqual([...clock.editableSleepDays({phase:'BEFORE'})],[0,1,2,3,4,5,6]);
+ assert.deepEqual(days('2026-11-16T03:59:59'),[0,1,2,3,4,5,6]);
+ assert.deepEqual(days('2026-11-16T11:11:00'),[0,1,2,3,4,5,6]);
+ assert.deepEqual(days('2026-11-16T23:59:59'),[0,1,2,3,4,5,6]);
+ assert.deepEqual(days('2026-11-17T00:00:00'),[1,2,3,4,5,6]);
+ assert.deepEqual(days('2026-11-17T01:00:00'),[1,2,3,4,5,6]);
+ assert.deepEqual(days('2026-11-22T23:59:59'),[6]);
+ assert.deepEqual(days('2026-11-23T00:00:00'),[]);
+ assert.deepEqual(days('2026-11-23T04:00:00'),[]);
+ assert.deepEqual([...clock.editableSleepDays({phase:'DURING'})],[]);
+});
+test('Maintenance 12-A: scoped copy preserves started stable-ID rows',()=>{
+ const clock=load('f4/f4-b-game-week-v1.js'),s=storage(),c=ctx();
+ const all=Array.from({length:7},()=>[...mon]);
+ assert.equal(store.saveSleep(s,c,identity,all).status,'SLEEP_SAVED');
+ const raw=s.getItem(store.SLEEP_GLOBAL);
+ const days=[...clock.editableSleepDays(clock.build(week1,'2026-11-18T01:00:00+09:00'))];
+ assert.deepEqual(days,[2,3,4,5,6]);
+ const next=all.map((team,d)=>days.includes(d)?[...tue]:team);
+ assert.equal(store.saveSleep(s,c,identity,next,{changedDays:days,expectedRaw:raw}).status,'SLEEP_SAVED');
+ assert.deepEqual(JSON.parse(JSON.stringify(store.readSleep(s,c,identity).teams)),next);
+ assert.deepEqual(JSON.parse(s.getItem(store.SLEEP_GLOBAL)).teams.slice(0,2),JSON.parse(raw).teams.slice(0,2));
+});
