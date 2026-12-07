@@ -18,6 +18,8 @@ const deps={scope:root.PokeE7InventoryScope,e1:root.PokeE7E1,
 let data=null,bound=null,modelPromise=null,plan=null,sleep=null,draft=null;
 let draftPlanRaw=null,draftFingerprint='',editFingerprint='';
 let targetDay=0,reviewDay=0,sleepDay=0,editPicks=[],pending=false;
+// Volatile view state only: game day and event ownership are not saved.
+let dayOwner='',dayClockKey=null;
 let readToken=0,owner='',lastKey='',error='',sleepBusy=false,detailVersion=0;
 let eligibleIndices=new Set();
 let sleepSession=null,sleepReadToken=0;
@@ -540,6 +542,36 @@ function placeWeekControls(visible,adopted){
   if(body.previousElementSibling!==warning)body.before(warning);
  }else if(warning.parentElement===week)week.before(warning);
 }
+// Reuse U3's game-day clock (04:00 JST, including previewNow). A different
+// event or game day selects today once, not on every ordinary redraw.
+function syncTargetDay(sel=selected()){
+ if(!sel||!deps.weekClock.validWeek(sel.weekStart)){
+  dayOwner='';dayClockKey=null;return false;
+ }
+ const clock=root.nowInJapan(),day=root.currentEventGameDayIndex(sel.weekStart,clock);
+ const key=day!==null?day:clock<sel.weekStart+'T04:00'?'BEFORE':'OUTSIDE';
+ const scope=JSON.stringify([sel.weekStart,sel.id]);
+ if(dayOwner===scope&&dayClockKey===key)return false;
+ dayOwner=scope;dayClockKey=key;
+ // An ended/unrelated week is history, not the current weekday.
+ const next=day!==null?day:key==='BEFORE'?0:targetDay;
+ if(targetDay===next)return false;
+ targetDay=next;return true;
+}
+function drawAdoptedDay(){
+ q('day-label').textContent=DAYS[targetDay]+'曜日';
+ q('day-date').textContent=dateOf(targetDay);
+ nav('day-nav',targetDay,day=>{syncTargetDay();targetDay=day;drawAdoptedDay();});
+ drawSlots(q('slots'),plan,targetDay);
+}
+// Date-only updates must not run synchronize(), adopt, write storage,
+// refresh notifications or dismiss a modal/unsaved preparation skill edit.
+function refreshAdoptedDay(){
+ const sel=selected();
+ if(!sel||sel.weekStart!==data?.weekStart||sel.id!==data?.eventId||
+    !['ADOPTED','STALE_ADOPTED'].includes(plan?.status))return;
+ if(syncTargetDay(sel))drawAdoptedDay();
+}
 function drawAdopted(){
  if(!['ADOPTED','STALE_ADOPTED'].includes(plan?.status))return;
  const stale=plan.status==='STALE_ADOPTED';
@@ -566,16 +598,14 @@ function drawAdopted(){
  const footer=q('e6-footer-plan');
  if(footer)footer.dataset.reproposal=String(stale);
  q('current-state-title').textContent='週間編成';
- q('day-label').textContent=DAYS[targetDay]+'曜日';
- q('day-date').textContent=dateOf(targetDay);
- nav('day-nav',targetDay,day=>{targetDay=day;drawAdopted();});
- drawSlots(q('slots'),plan,targetDay);
+ syncTargetDay();drawAdoptedDay();
  // No unverified weekly energy exposed as an authoritative figure.
  q('e4-result-energy').hidden=true;
  drawAdoptedEnergy();
 }
 function renderEffective(){
  const sel=selected(),button=q('e3-next'),card=q('e3-primary');
+ syncTargetDay(sel);
  if(!sel||!data||sel.weekStart!==data.weekStart||sel.id!==data.eventId){
   placeWeekControls(false,false);card.hidden=true;button.hidden=true;
   showSkills(data,false);drawAdoptedEnergy();
@@ -1051,7 +1081,16 @@ root.addEventListener('storage',e=>{
  }
  refresh();
 });
-root.addEventListener('pageshow',refresh);
+// The shell already dispatches pageshow on plan-tab activation. The local
+// minute check also covers standalone U3 and a continuously open PWA;
+// visibility recovery covers Android timer throttling without a reload.
+root.addEventListener('pageshow',()=>{refreshAdoptedDay();refresh();});
+doc.addEventListener('visibilitychange',()=>{
+ if(doc.visibilityState==='visible')refreshAdoptedDay();
+});
+root.setInterval(()=>{
+ if(doc.visibilityState!=='hidden')refreshAdoptedDay();
+},60000);
 root.PokeF4CIntegratedUI=Object.freeze({refresh,
  status:()=>({context:data?.status||'NONE',identityReady:!!bound,
   eligibleCount:eligibleIndices.size,problem:error||''}),

@@ -4,6 +4,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 from urllib.parse import quote
 import functools, json, threading
+from datetime import datetime
 
 ROOT=Path(__file__).resolve().parents[1]
 class Quiet(SimpleHTTPRequestHandler):
@@ -247,6 +248,99 @@ try:
         assert page.evaluate('k=>localStorage.getItem(k)',legacy)=='{legacy-invalid-json'
         after=page.evaluate('(keys)=>Object.fromEntries(keys.map(k=>[k,localStorage.getItem(k)]))',list(seed))
         assert before==after,'Adoption must not mutate legacy mock plan or Box'
+        # Maintenance 12-H: reuse the accepted synthetic F4 plan in an
+        # isolated browser context; no live user data or extra proposals.
+        assert page.locator('#day-nav [aria-selected="true"]').get_attribute('aria-label')=='月曜日'
+        day_context=browser.new_context(viewport={'width':393,'height':852},
+          timezone_id='Asia/Tokyo',storage_state=context.storage_state(),service_workers='block')
+        day_page=day_context.new_page()
+        day_errors=[]
+        day_page.on('pageerror',lambda exc:day_errors.append(str(exc)))
+        day_page.clock.install(time=datetime.fromisoformat('2026-11-16T23:59:00+09:00'))
+        shell=BASE.split('/app/')[0]+'/?tab=plan'
+        day_page.goto(shell,wait_until='domcontentloaded')
+        frame=day_page.frame_locator('#view-plan')
+        frame.locator('#week-plan-body').wait_for(state='visible',timeout=30000)
+        def expect_day(label,date):
+            assert frame.locator('#day-nav [aria-selected="true"]').get_attribute('aria-label')==label
+            assert frame.locator('#day-label').inner_text()==label
+            assert frame.locator('#day-date').inner_text()==date
+            assert frame.locator('#slots .slot').count()==4
+        def snapshot_day():
+            return frame.locator('#slots').inner_text()
+        expect_day('月曜日','11/16')
+        frame.locator('#day-nav [aria-label="火曜日"]').click()
+        expect_day('火曜日','11/17')
+        tuesday=snapshot_day()
+        frame.locator('#day-nav [aria-label="金曜日"]').click()
+        expect_day('金曜日','11/20')
+        friday=snapshot_day()
+        protected=list(seed)+[legacy,pot_key,
+          'pokesleep-strategy-f4c-v112:plan:2026-11-16:manual%3A2026-11-16',
+          'pokesleep-strategy-f4c-v112:sleep-template-global-v126',
+          'pokesleep-strategy-f5-v119:partial:2026-11-16:manual%3A2026-11-16']
+        read_protected=lambda:day_page.evaluate('keys=>keys.map(k=>localStorage.getItem(k))',protected)
+        day_saved=read_protected()
+        # The 00:00 boundary is a slot boundary, not a game-day boundary.
+        day_page.clock.fast_forward(60000)
+        expect_day('金曜日','11/20')
+        assert snapshot_day()==friday
+        # Actual shell activation (persistent iframe) must retain a manual day.
+        day_page.locator('#tab-box').click()
+        day_page.locator('#tab-plan').click()
+        expect_day('金曜日','11/20')
+        assert snapshot_day()==friday
+        # At 03:59 a normal view refresh still preserves Friday.
+        day_page.clock.set_system_time(datetime.fromisoformat('2026-11-17T03:59:00+09:00'))
+        frame.locator('body').evaluate("()=>window.dispatchEvent(new Event('pageshow'))")
+        expect_day('金曜日','11/20')
+        frame.locator('#slots .avatar-tap').first.click()
+        assert frame.locator('#pokemon-dialog').is_visible()
+        before_tick=read_protected()
+        dot=day_page.locator('#tab-plan').get_attribute('data-reproposal')
+        # Let the actual periodic handler fire across 04:00, not a forced reload.
+        day_page.clock.fast_forward(60000)
+        expect_day('火曜日','11/17')
+        assert snapshot_day()==tuesday
+        assert frame.locator('#pokemon-dialog').is_visible()
+        assert read_protected()==before_tick==day_saved
+        assert day_page.locator('#tab-plan').get_attribute('data-reproposal')==dot
+        frame.locator('#pokemon-dialog').evaluate('(el)=>el.close()')
+        frame.locator('#day-nav [aria-label="月曜日"]').click()
+        expect_day('月曜日','11/16')
+        # Simulate a suspended tab resuming at the next game day, independently
+        # of timers. visibilitychange must refresh the day without a reload.
+        day_page.clock.set_system_time(datetime.fromisoformat('2026-11-18T04:01:00+09:00'))
+        frame.locator('body').evaluate("()=>document.dispatchEvent(new Event('visibilitychange'))")
+        expect_day('水曜日','11/18')
+        frame.locator('#day-nav [aria-label="木曜日"]').click()
+        day_page.locator('#tab-box').click()
+        day_page.clock.set_system_time(datetime.fromisoformat('2026-11-19T04:01:00+09:00'))
+        day_page.locator('#tab-plan').click()
+        expect_day('木曜日','11/19')
+        # Advance to another day with the frame inactive and verify activation.
+        day_page.locator('#tab-box').click()
+        day_page.clock.set_system_time(datetime.fromisoformat('2026-11-20T04:01:00+09:00'))
+        day_page.locator('#tab-plan').click()
+        expect_day('金曜日','11/20')
+        # Week end is not a wrap to Monday of the old plan.
+        day_page.clock.set_system_time(datetime.fromisoformat('2026-11-22T04:01:00+09:00'))
+        frame.locator('body').evaluate("()=>document.dispatchEvent(new Event('visibilitychange'))")
+        expect_day('日曜日','11/22')
+        day_page.clock.set_system_time(datetime.fromisoformat('2026-11-23T04:01:00+09:00'))
+        frame.locator('body').evaluate("()=>document.dispatchEvent(new Event('visibilitychange'))")
+        expect_day('日曜日','11/22')
+        frame.locator('#day-nav [aria-label="水曜日"]').click()
+        expect_day('水曜日','11/18')
+        assert read_protected()==day_saved
+        # Cold opening a running event must also pick the correct weekday.
+        day_page.goto(shell+'&previewNow=2026-11-17T07:23',wait_until='domcontentloaded')
+        frame.locator('#week-plan-body').wait_for(state='visible',timeout=30000)
+        expect_day('火曜日','11/17')
+        assert snapshot_day()==tuesday
+        assert not day_errors,day_errors
+        day_context.close()
+        print('Maintenance 12-H: F4 launch, midnight/04:00, periodic/visibility/tab, manual/history/modal and no writes PASS')
         page.reload(wait_until='domcontentloaded')
         page.locator('#week-content').wait_for(state='visible',timeout=30000)
         assert 'Lv.' in page.locator('#slots').inner_text()
@@ -333,6 +427,17 @@ try:
         assert all(a['teamIds']==b['teamIds'] and a['recipeId']==b['recipeId']
                    for a,b in zip(partial['slots'][:partial['anchorIndex']+1],old['slots']))
         assert [w['teamIds'] for w in partial['slots'] if w['slot']=='sleep' and w['day']>=0]==copied
+        # A restored F5 partial plan uses the same display-only selection.
+        page.goto(BASE.replace('2026-11-16T00:10','2026-11-17T04:00'),wait_until='domcontentloaded')
+        page.locator('#week-plan-body').wait_for(state='visible',timeout=30000)
+        assert page.locator('#day-nav [aria-selected="true"]').get_attribute('aria-label')=='火曜日'
+        assert page.locator('#day-label').inner_text()=='火曜日'
+        assert page.locator('#day-date').inner_text()=='11/17'
+        page.locator('#day-nav [aria-label="日曜日"]').click()
+        assert page.locator('#day-label').inner_text()=='日曜日'
+        page.evaluate("()=>PokeF4CIntegratedUI.refresh()")
+        assert page.locator('#day-label').inner_text()=='日曜日'
+        assert page.evaluate('k=>JSON.parse(localStorage.getItem(k))',partial_key)==partial
         page.goto(BASE.replace('2026-11-16T00:10','2026-11-17T00:00'),wait_until='domcontentloaded')
         page.locator('#sleep-open').click()
         page.locator('#sleep-day-nav [aria-label="月曜日"]').click()
