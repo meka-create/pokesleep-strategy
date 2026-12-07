@@ -15,6 +15,7 @@ V173 = '5c25b119e98f08202c41fc2449c6497d88434934'
 V182 = '74c9d6ecd31eb4fb50e7e8b1b4a9ec2408565995'
 V183 = '75ec16f567e8973ae544f6037026920a0061d562'
 V184 = '5bc507bc36c41db729a1f25674151fe7fbc63fa2'
+V185 = 'e22b3a16ec8214145c9523cc3dcce3e3131a883e'
 PREFIX = '/pokesleep-strategy/'
 LEGACY = 'e7-preview/'
 WORKER = 'e7-sw-v50.js'
@@ -78,7 +79,7 @@ def extract(commit, destination, files):
         assert archive.wait() == 0
 
 
-with tempfile.TemporaryDirectory() as prior, tempfile.TemporaryDirectory() as bridge, tempfile.TemporaryDirectory() as accepted, tempfile.TemporaryDirectory() as accepted183, tempfile.TemporaryDirectory() as accepted184, ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server:
+with tempfile.TemporaryDirectory() as prior, tempfile.TemporaryDirectory() as bridge, tempfile.TemporaryDirectory() as accepted, tempfile.TemporaryDirectory() as accepted183, tempfile.TemporaryDirectory() as accepted184, tempfile.TemporaryDirectory() as released185, ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server:
     extract(V172, prior, ['index.html', 'e7-preview', 'src', 'f1', 'f3', 'f4', 'f5'])
     extract(V173, bridge, ['index.html', 'e7-sw-v50.js', 'e7-manifest-v50.webmanifest',
                            'e7-preview', 'app', 'src', 'f1', 'f3', 'f4', 'f5'])
@@ -88,7 +89,9 @@ with tempfile.TemporaryDirectory() as prior, tempfile.TemporaryDirectory() as br
                                'app', 'src', 'f1', 'f3', 'f4', 'f5'])
     extract(V184, accepted184, ['index.html', 'e7-sw-v50.js', 'e7-manifest-v50.webmanifest',
                                'app', 'src', 'f1', 'f3', 'f4', 'f5'])
-    server.releases = [Path(prior), Path(bridge), Path(accepted), Path(accepted183), Path(accepted184), ROOT]
+    extract(V185, released185, ['index.html', 'e7-sw-v50.js', 'e7-manifest-v50.webmanifest',
+                               'app', 'src', 'f1', 'f3', 'f4', 'f5'])
+    server.releases = [Path(prior), Path(bridge), Path(accepted), Path(accepted183), Path(accepted184), Path(released185), ROOT]
     server.stage = 0
     server.fail_asset = False
     Thread(target=server.serve_forever, daemon=True).start()
@@ -271,6 +274,26 @@ with tempfile.TemporaryDirectory() as prior, tempfile.TemporaryDirectory() as br
         app.goto(base + '?tab=prep')
         app.locator('#view-prep').wait_for()
         assert app.locator('meta[name=application-version]').get_attribute('content') == 'v185'
+        assert manifest_identity(app) == (old_identity,base,base)
+        assert app.evaluate('keys=>keys.map(key=>localStorage.getItem(key))', list(fixtures)) == list(fixtures.values())
+        # Direct released v185 -> candidate v186 migration at the same root.
+        context.set_offline(False)
+        server.stage = 6
+        app.evaluate('async()=>{const reg=await navigator.serviceWorker.ready;await reg.update()}')
+        wait_for_state(app, 'async()=>!!(await navigator.serviceWorker.ready).waiting')
+        app.reload()
+        assert app.locator('meta[name=application-version]').get_attribute('content') == 'v185'
+        app.close()
+        wait_for_state(sibling, """async base=>{
+         const registration=await navigator.serviceWorker.getRegistration(base);
+         return registration?.active?.state==='activated' && !registration.waiting &&
+          await caches.has('pokesleep-strategy-root-v186') && !await caches.has('pokesleep-strategy-root-v185');
+        }""", arg=base)
+        context.set_offline(True)
+        app = context.new_page()
+        app.goto(base + '?tab=prep')
+        app.locator('#view-prep').wait_for()
+        assert app.locator('meta[name=application-version]').get_attribute('content') == 'v186'
         assert manifest_identity(app) == (old_identity,base,base)
         assert app.evaluate('keys=>keys.map(key=>localStorage.getItem(key))', list(fixtures)) == list(fixtures.values())
         browser.close()
