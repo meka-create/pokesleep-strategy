@@ -267,7 +267,13 @@ try:
             expect(frame.locator('#day-date')).to_have_text(date)
             expect(frame.locator('#slots .slot')).to_have_count(4)
         def snapshot_day():
-            return frame.locator('#slots').inner_text()
+            # Compare actual ordered teams and recipes, not innerText of
+            # asynchronous sprite fallback glyphs (hidden when images load).
+            return frame.locator('#slots .slot').evaluate_all("""rows=>rows.map(row=>({
+              slot:row.dataset.slot,
+              team:[...row.querySelectorAll('.mon-name')].map(n=>n.textContent),
+              meal:row.querySelector('.meal')?.textContent??null
+            }))""")
         expect_day('月曜日','11/16')
         frame.locator('#day-nav [aria-label="火曜日"]').click()
         expect_day('火曜日','11/17')
@@ -284,7 +290,7 @@ try:
         # The 00:00 boundary is a slot boundary, not a game-day boundary.
         day_page.clock.fast_forward(60000)
         expect_day('金曜日','11/20')
-        assert snapshot_day()==friday
+        assert snapshot_day()==friday,(snapshot_day(),friday)
         # Actual shell activation (persistent iframe) must retain a manual day.
         day_page.locator('#tab-box').click()
         day_page.locator('#tab-plan').click()
@@ -301,7 +307,7 @@ try:
         # Let the actual periodic handler fire across 04:00, not a forced reload.
         day_page.clock.fast_forward(60000)
         expect_day('火曜日','11/17')
-        assert snapshot_day()==tuesday
+        assert snapshot_day()==tuesday,(snapshot_day(),tuesday)
         assert frame.locator('#pokemon-dialog').is_visible()
         assert read_protected()==before_tick==day_saved
         assert day_page.locator('#tab-plan').get_attribute('data-reproposal')==dot
@@ -337,7 +343,7 @@ try:
         day_page.goto(shell+'&previewNow=2026-11-17T07:23',wait_until='domcontentloaded')
         frame.locator('#week-plan-body').wait_for(state='visible',timeout=30000)
         expect_day('火曜日','11/17')
-        assert snapshot_day()==tuesday
+        assert snapshot_day()==tuesday,(snapshot_day(),tuesday)
         assert not day_errors,day_errors
         day_context.close()
         print('Maintenance 12-H: F4 launch, midnight/04:00, periodic/visibility/tab, manual/history/modal and no writes PASS')
