@@ -844,4 +844,28 @@ test('I01: F5 last tap and terminal remainder exclude priced/unpriced magnet, pr
   assert.equal(result.status,'PROVISIONAL',result.reason);
   assert(Math.abs(result.ingredientMagnetReferenceExpected-casts*17*143.15)<.001);
  }
+ // Actual event adjustment + both EX fields at the last night: level/rate
+ // remain valid and the in-week receipt is still zero (priced and unknown).
+ raw[6].skillSpecialty='Skills';raw[6].selectedMainSkillLevel=6;
+ const instant='2026-11-23T00:30:00+09:00';
+ const eventId='pokesleep-tool:synthetic magnet boundary:'+W;
+ const source={id:eventId,start:W,upstreamRevision:'fixed',
+  verifiedEffects:{skillTrigger:1.5,skillLevel:1},verifiedTarget:{specialty:'Skills'},unknownEffects:false};
+ for(const field of ['シアンの砂浜','ワカクサ本島EX','シアンの砂浜EX']){
+  const ctx={...f.ctx,eventId,inventorySavedAt:instant,autoSleep:false,
+   clock:clock.build(W,new Date(Date.parse(instant)+5*60000).toISOString()),
+   fields:{...f.ctx.fields,field,source},savedBerrySetup:{types:['water','psychic','flying'],exEffect:'skill'},
+   player:{...f.ctx.player,bonuses:{[field]:50}},
+   inventoryValues:Object.fromEntries(core.FOOD.map(k=>[dict[k],0]))};
+  const dd={...d,initial:true,storage:{getItem:()=>null},
+   diversity,manualNights:Array.from({length:7},()=>[2,3,4,5,6])};
+  for(const skillValues of [skills,{...skills,averageIngredientEnergy:()=>null}]){
+   const result=mid.reference(ctx,null,identity,{...dd,skillValues});
+   assert.equal(result.status,'PROVISIONAL',result.reason);
+   assert.equal(result.ingredientMagnetReferenceExpected,0);
+   assert.equal(result.ingredientMagnetUnpricedExpected,0);
+   assert(result.slots[28].team.includes('p6'));
+  }
+ }
+
 });
