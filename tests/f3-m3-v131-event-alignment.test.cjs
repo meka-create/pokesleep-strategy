@@ -123,3 +123,50 @@ test('C13-01 F3: adopted-plan production deduction uses the correct per-food yie
  assert.equal(result.deductedExpected.apple,7);
  assert.equal(input.roster.profiles[0].ratesByTeammateBonus[0].ingredientCountsPerHelp.apple,.5);
 });
+
+test('C13-03-02 F3: event/EX adjusted carry reaches adopted opening goals exactly once',()=>{
+ const master=load('app/e7-master-v122.js');
+ for(const [field,fx,target,baseCarry,seconds,carry,goal] of [
+  ['シアンの砂浜',{}, {},50,1200,50,55],
+  ['シアンの砂浜',{carryLimitAdd:5},{specialty:'Ingredients'},50,1200,55,53],
+  ['シアンの砂浜',{globalCarryLimitAdd:5},{specialty:'Skills'},50,1200,55,53],
+  ['シアンの砂浜',{carryLimitMul:1.2},{specialty:'Ingredients'},50,1200,60,50],
+  ['シアンの砂浜',{carryLimitAdd:5},{specialty:'Skills'},50,1200,50,55],
+  ['ワカクサ本島EX',{}, {},50,1200,50,55],
+  ['シアンの砂浜EX',{}, {},50,1200,55,53],
+  ['シアンの砂浜EX',{carryLimitAdd:5},{specialty:'Ingredients'},50,1200,60,50],
+  ['シアンの砂浜',{carryLimitAdd:5},{specialty:'Ingredients'},56,900,61,50],
+  ['シアンの砂浜',{carryLimitAdd:5},{specialty:'Ingredients'},50,3000,55,68]
+ ]){
+  const input=scenario(),meal=input.recipes[0];
+  meal.requirements.apple=40;
+  input.base=stockpile.make({recipes:[meal],categories:['curry'],potCapacity:60,
+   bagCapacity:120,camp:false,currentStock:{},selectedRecipes:{curry:meal.id},targetMeals:{curry:2}});
+  for(const [i,p] of input.roster.profiles.entries()){
+   p.pokemonType=i===0?'water':'fire';p.carryLimit=baseCarry;
+   for(const r of p.ratesByTeammateBonus)Object.assign(r,{helpSeconds:seconds,
+    carryLimit:baseCarry,berryItemsPerHelp:i===0?1:0,
+    ingredientProbabilityPerHelp:i===0?.5:0});
+  }
+  const before=JSON.stringify(input);
+  const event=m1.event({weekStart:week,eventId,fields:{field,source:official(fx,target)},
+   savedBerrySetup:{types:['water','psychic','flying'],exEffect:'skill'}},master);
+  assert.equal(event.status,'EVENT_READY',event.reason);
+  const adjusted=m3.adjust(input.roster.profiles,event,m1,{skillValue:()=>null});
+  assert.equal(adjusted.status,'ROSTER_READY',adjusted.reason);
+  assert.equal(adjusted.profiles[0].carryLimit,carry);
+  assert.equal(adjusted.profiles[0].ratesByTeammateBonus[0].carryLimit,baseCarry);
+  const result=v124.calculate({...input,roster:{...input.roster,profiles:adjusted.profiles}});
+  // 50/2=25 -> opening 55; 55/2=27.5 -> opening 53 (safe integer).
+  // Larger base represents already adjusted F1 camp/subskill capacity.
+  assert.equal(result.status,'PROVISIONAL',result.reason);
+  assert.equal(result.goals.apple,goal,field+JSON.stringify(fx));
+  assert.equal(result.deductedExpected.apple,80-goal);
+  assert.equal(result.readOnly,true);
+  assert.equal(JSON.stringify(input),before,'adopted plan and raw rates must not change');
+  if(carry!==baseCarry){
+   const bad=adjusted.profiles.map((p,i)=>i===0?{...p,carryLimit:NaN}:p);
+   assert.equal(v124.calculate({...input,roster:{...input.roster,profiles:bad}}).status,'BLOCKED');
+  }
+ }
+});
