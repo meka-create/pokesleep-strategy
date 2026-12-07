@@ -213,7 +213,30 @@
   return result?{...takeTeamHelpFood(inventory,result.food,capacity),berry:result.berry}:
    {inventory,berry:0,overflow:0};
  }
+ // C13-03-01: reference valuation only; never grant items or Snorlax energy.
+ const isIngredientMagnet=skill=>skill==='Ingredient Magnet S'||skill==='Ingredient Magnet S (Present)';
+ function averageIngredientEnergy(master){
+  const names=master?.ingredients,values=master?.strength;
+  if(!names||typeof names!=='object'||Array.isArray(names)||
+   !values||typeof values!=='object'||Array.isArray(values))return null;
+  const entries=Object.entries(names).filter(([k])=>! /^(unknown|dummy)(?:[0-9_-]|$)/i.test(k));
+  if(!entries.length||new Set(entries.map(([,name])=>name)).size!==entries.length||
+   entries.some(([k,name])=>! /^[a-z][a-z0-9_]*$/.test(k)||typeof name!=='string'||!name.trim()||
+    !Object.hasOwn(values,k)||!Number.isSafeInteger(values[k])||values[k]<=0))return null;
+  const total=entries.reduce((n,[k])=>n+values[k],0);
+  return Number.isSafeInteger(total)?total/entries.length:null;
+ }
+ function ingredientMagnetReference(profile,casts,mean){
+  if(!isIngredientMagnet(profile?.skillCode)||!Number.isFinite(casts)||casts<0||
+   !Number.isFinite(mean)||mean<=0)return null;
+  const effect=skillValue(profile.skillCode,profile.selectedMainSkillLevel);
+  if(!['BASE_VALUE_ONLY','PARTIAL_SIDE_EFFECT_UNMODELED'].includes(effect.status)||
+   effect.unit!=='INGREDIENT_ITEMS'||!Number.isFinite(effect.value)||effect.value<=0)return null;
+  const reference=casts*effect.value*mean;
+  return Number.isFinite(reference)?reference:null;
+ }
  return Object.freeze({TABLES,HELP_BOOST,RANDOM_CHARGE,CONTEXTUAL,maxLevel,
+  isIngredientMagnet,averageIngredientEnergy,ingredientMagnetReference,
   randomStrength,skillValue,berryBurstEnergy,usesTeamHelps,legalSpecialTeam,teamHelpQuantity,
   teamHelpCastCount,teamHelpPending,teamHelpYield,takeTeamHelpFood,settleTeamHelp});
 });
