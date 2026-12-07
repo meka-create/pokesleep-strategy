@@ -335,6 +335,9 @@
     const order=Array.from({length:7},(_,day)=>{
      const w=ctx.clock.windows.find(w=>w.slot==='sleep'&&w.day===day);
      const hours=w?.hours??(day===6?4:7.5);
+     // Overnight potential selects the sleep team itself, including the
+     // final night's next-week carry. The weekly ranker excludes uncollected
+     // magnet reference; this screen is not a current-week energy ledger.
      if(!byHours.has(hours))byHours.set(hours,nightScores(roster.profiles,deps.skillValues,hours,
       player.bonuses[ctx.fields.field],magnetMean));
      return byHours.get(hours);
