@@ -341,3 +341,63 @@ test('C13-03-01: regular and both EX use already-adjusted skill level/rate, no f
   upstreamRevision:'fixed',verifiedEffects:{ingredientMagnet:2},verifiedTarget:{},unknownEffects:false}}},master);
  assert.equal(bad.status,'BLOCKED');
 });
+
+test('I01/I02: actual game-week collection boundaries distinguish current production from carry',()=>{
+ const t=clock.build('2026-11-16','2026-11-22T18:00:00+09:00');
+ const expected=Array.from({length:29},(_,i)=>i>=1&&i<=26);
+ assert.deepEqual(t.windows.map((_,i)=>clock.hasCurrentWeekCollection(t,i)),expected);
+ assert.equal(t.windows[26].endsAt,'2026-11-22T09:00:00.000Z');
+ assert.equal(t.windows[27].startsAt,t.windows[26].endsAt);
+ assert.equal(t.windows[28].source,'FINAL_NIGHT_TRUNCATED');
+ assert.equal(clock.build('2026-11-16','2026-11-23T04:00:00+09:00').phase,'ENDED');
+ assert.equal(clock.hasCurrentWeekCollection(t,-1),false);
+ assert.equal(clock.hasCurrentWeekCollection(t,29),false);
+});
+
+test('I02: real F4 beam and final replay exclude final evening/night, keep normal collection',()=>{
+ const input=fixture(1),diversity=load('f4/f4-c-diverse-candidates-v125.js');
+ Object.assign(input,{previousWeekCarryUnknown:true,previousWeekSleepTeam:[],
+  initialInventory:{},potCapacity:7,beamWidth:4,dayCandidateCount:4,
+  candidateStrategy:'V125_DIVERSE',weeklyOptimization:true,magnetMean:143.15,
+  nightTeams:Array.from({length:7},(_,d)=>d===6?['p2','p3','p4','p5','p7']:['p2','p3','p4','p5','p6'])});
+ for(const p of input.profiles){
+  p.helpingBonus=false;p.carryLimit=100;p.skillSpecialty='Skills';
+  p.skillCode=p.id==='p7'?'Ingredient Magnet S':null;
+  p.selectedMainSkillLevel=p.id==='p7'?7:null;
+  for(const r of p.ratesByTeammateBonus)Object.assign(r,{helpSeconds:3600,
+   berryEnergyPerHelp:100,berryItemsPerHelp:.5,ingredientCountsPerHelp:{},
+   skillProbabilityPerEligibleHelp:p.id==='p7'?.5:0});
+ }
+ for(const enhanced of [false,true]){
+  const seen=[];
+  const screening={...diversity,selectTeams:args=>{
+   seen.push([args.slot,args.magnetMean]);
+   const {slot,policy:pol}=args;
+   const terminal=args.magnetMean===null;
+   const fillers=slot==='morning'?['p2','p3','p4']:['p2','p3','p4',terminal?'p7':'p5'];
+   const chosen=policy.makeTeam(pol,slot,fillers);
+   assert.equal(chosen.status,'TEAM_READY',chosen.reason);
+   const teams=[chosen.team];
+   return {status:'CANDIDATES_READY',teams,strategies:Object.fromEntries(diversity.strategies.map(k=>[k,teams]))};
+  }};
+  const captured=[];
+  const run=ranker.rank({...input,independentStrategySearch:enhanced},
+   {...deps,diversity:screening,search:{plan:(i,d)=>{
+    const result=search.plan(i,d);captured.push(result);return result;
+   }}});
+  assert.equal(run.status,'PROVISIONAL',run.reason);
+  assert(seen.some(([s,m])=>s==='evening'&&m===null));
+  assert(run.slots[27].team.includes('p7')&&run.slots[28].team.includes('p7'));
+  assert.equal(run.ingredientMagnetReferenceExpected,0);
+  assert.equal(captured[0].magnetReferenceProxy,0);
+  assert(captured[0].finalists.every(s=>s.magnetReferenceProxy===0));
+  assert.equal(run.directSkillEnergyExpected,0);
+  assert.equal(run.mealsExpected,0);
+  // A normal Saturday night does get collected on Sunday morning.
+  const nights=input.nightTeams.map((t,i)=>i===5?input.nightTeams[6]:t);
+  const normal=ranker.rank({...input,nightTeams:nights,independentStrategySearch:enhanced},{...deps,diversity:screening});
+  assert.equal(normal.status,'PROVISIONAL',normal.reason);
+  assert(Math.abs(normal.ingredientMagnetReferenceExpected-6871.2)<.001);
+  assert.equal(normal.directSkillEnergyExpected,0);
+ }
+});
