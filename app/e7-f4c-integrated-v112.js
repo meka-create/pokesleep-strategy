@@ -542,14 +542,18 @@ function placeWeekControls(visible,adopted){
   if(body.previousElementSibling!==warning)body.before(warning);
  }else if(warning.parentElement===week)week.before(warning);
 }
-// Reuse U3's game-day clock (04:00 JST, including previewNow). A different
-// event or game day selects today once, not on every ordinary redraw.
+// Reuse the shared F4-B JST game-week clock and the existing diagnostic
+// instant. Its start is 04:00, independent of the 00:00 sleep-slot boundary.
+// A different event or game day selects today once, not on every redraw.
 function syncTargetDay(sel=selected()){
  if(!sel||!deps.weekClock.validWeek(sel.weekStart)){
   dayOwner='';dayClockKey=null;return false;
  }
- const clock=root.nowInJapan(),day=root.currentEventGameDayIndex(sel.weekStart,clock);
- const key=day!==null?day:clock<sel.weekStart+'T04:00'?'BEFORE':'OUTSIDE';
+ const clock=deps.weekClock.build(sel.weekStart,instant());
+ if(clock.status!=='TIMELINE_READY')return false;
+ const day=clock.phase==='DURING'?
+  Math.floor((Date.parse(clock.asOf)-Date.parse(clock.startsAt))/86400000):null;
+ const key=day!==null?day:clock.phase==='BEFORE'?'BEFORE':'OUTSIDE';
  const scope=JSON.stringify([sel.weekStart,sel.id]);
  if(dayOwner===scope&&dayClockKey===key)return false;
  dayOwner=scope;dayClockKey=key;
@@ -598,7 +602,7 @@ function drawAdopted(){
  const footer=q('e6-footer-plan');
  if(footer)footer.dataset.reproposal=String(stale);
  q('current-state-title').textContent='週間編成';
- syncTargetDay();drawAdoptedDay();
+ drawAdoptedDay();
  // No unverified weekly energy exposed as an authoritative figure.
  q('e4-result-energy').hidden=true;
  drawAdoptedEnergy();
