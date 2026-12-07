@@ -109,11 +109,17 @@
    if(v125&&typeof deps.diversity?.selectTeams!=='function')
     return blocked('V125_DIVERSITY_DEPENDENCY_REQUIRED');
    const favorites=new Map();
+   const magnetValues=new Map(input.profiles.map(p=>[p.id,
+    lightweight?(deps.skillValues?.ingredientMagnetReference?.(p,1,input.magnetMean)??0):0]));
+   const comparison=s=>s.energy+(s.magnetReference||0);
    function score(team,weight){
     let berries=0,ingredients=0;
     for(const id of team){
      const r=rate(id,team),help=3600/r.helpSeconds;
      berries+=r.berryEnergyPerHelp*help;
+     const own=input.profiles.find(p=>p.id===id),bonus=team.reduce((n,other)=>n+Number(other!==id&&byId.get(other).helpingBonus),0);
+     const raw=own?.ratesByTeammateBonus?.[bonus],magnet=magnetValues.get(id)||0;
+     if(magnet&&Number.isFinite(raw?.skillProbabilityPerEligibleHelp))berries+=help*raw.skillProbabilityPerEligibleHelp*magnet;
      for(const k of foods)ingredients+=help*r.ingredientCountsPerHelp[k]*
       (demand[k]||0)/totalDemand;
     }
@@ -132,7 +138,7 @@
       potCapacity:input.potCapacity,camp:input.camp,expandedPot:optimize,
       preferredRecipes:preferred,fieldBonus:input.fieldBonus,
       drawModel:optimize?deps.m1Lite:null,bagCapacity:input.bagCapacity,
-      independent,openingTasty:input.openingTastyExtra??0,openingPot:input.openingPotExtra??0});
+      magnetMean:input.magnetMean,independent,openingTasty:input.openingTastyExtra??0,openingPot:input.openingPotExtra??0});
      if(chosen.status!=='CANDIDATES_READY'||!(independent?chosen.strategies:chosen.teams?.length))
       return blocked(chosen.reason||'V125_DIVERSITY_SCREEN_EMPTY');
      if(slot==='noon')afternoon=chosen;
@@ -202,10 +208,11 @@
     else if(supportsTeamHelps&&deps.skillValues.usesTeamHelps(p))effects.set(p.id,{profile:p,teamHelp:true});
     else if(optimize&&p.ingredientDrawPool)effects.set(p.id,{profile:p,draw:true});
     else if(p.skillCode==='Berry Burst')effects.set(p.id,{profile:p,burst:true});
+    else if(magnetValues.get(p.id)>0)effects.set(p.id,{profile:p,magnet:magnetValues.get(p.id)});
    }
    const berryUnits=new Map(input.profiles.map(p=>[p.id,p.berryEnergyPerItem||0]));
    function windowSkills(team,w){
-    let direct=0,tasty=0;
+    let direct=0,tasty=0,magnet=0;
     const pot=[],draws=[],teamCasts=[];
     const teamBerryUnits=team.reduce((total,id)=>total+berryUnits.get(id),0);
     for(const id of team){
@@ -228,18 +235,19 @@
       if(draw)draws.push(draw);
      }else if(effect.tasty)tasty+=casts*effect.value;
      else if(effect.pot)pot.push([effect.value,casts,cap]);
+     else if(effect.magnet)magnet+=casts*effect.magnet;
      else if(effect.burst)direct+=casts*(deps.skillValues.berryBurstEnergy?.(p,
       teamBerryUnits-berryUnits.get(id))||0);
      else direct+=casts*effect.value;
     }
-    return {direct,tasty,pot,draws,teamCasts};
+    return {direct,magnet,tasty,pot,draws,teamCasts};
    }
-   const start={inventory,heldDraws:[],draws:[],energy:0,meals:0,berry:0,meal:0,carry:0,discarded:0,
+   const start={inventory,heldDraws:[],draws:[],energy:0,magnetReference:0,meals:0,berry:0,meal:0,carry:0,discarded:0,
     lastTeam:[],slots:[],signature:'',prefCount:{},tasty:lightweight?(input.openingTastyExtra??0):0,potOdds:new Map([[input.openingPotExtra??0,1]])};
    const lookahead=lightweight?deps.m1Lite.nextMealCredit(allowed,input.potCapacity,input.camp,clock.windows,optimize):null;
    function rank(s){
     const stock=foods.reduce((n,k)=>n+s.inventory[k]*8,0);
-    return s.energy+stock+(s.nextMealCredit||0);
+    return comparison(s)+stock+(s.nextMealCredit||0);
    }
    function take(states){
     if(v125&&typeof deps.diversity?.selectStates==='function'){
@@ -349,6 +357,7 @@
         draws:retainedDraws,
         nextMealCredit:!strategy&&lookahead?lookahead[index](got.inventory,tasty):0,
         energy:s.energy+countedBerry+meal+skillEnergy,berry:s.berry+countedBerry,
+        magnetReference:s.magnetReference+(carry||index===28?0:skills.get(team).magnet),
         meal:s.meal+meal,carry:s.carry+(carry?got.berry:0),
         discarded:s.discarded+got.discarded+(extra?.overflow??0),meals:s.meals+Number(Boolean(dish)),
         lastTeam:team,
@@ -372,7 +381,7 @@
    const strategyPaths=independent?deps.diversity.strategies.map(strategy=>search(strategy).map(path=>({...path,strategy}))):[search(null)];
    const beam=[...new Map(strategyPaths.flat().map(path=>[path.signature,path])).values()];
    if(!beam.length)return blocked('EMPTY_BEAM');
-   const best=[...beam].sort((a,b)=>(preferredId.size?preferredBoost(b)-preferredBoost(a):0)||b.energy-a.energy||
+   const best=[...beam].sort((a,b)=>(preferredId.size?preferredBoost(b)-preferredBoost(a):0)||comparison(b)-comparison(a)||
     a.signature.localeCompare(b.signature))[0];
    if(!best||best.slots.length!==29||
     best.slots[0].source!=='PREVIOUS_WEEK_SLEEP'||
@@ -397,7 +406,7 @@
     // Explicit only: consumers may rerank alternative full-week paths
     // with individual carry/collection/skill/cooking state. Never persist.
     ...(maxFinalists>1?{finalists:[...beam].sort((a,b)=>
-      (preferredId.size?preferredBoost(b)-preferredBoost(a):0)||b.energy-a.energy||a.signature.localeCompare(b.signature))
+      (preferredId.size?preferredBoost(b)-preferredBoost(a):0)||comparison(b)-comparison(a)||a.signature.localeCompare(b.signature))
      .slice(0,maxFinalists).map(s=>({
       energyProxy:Math.round(s.energy),
       strategy:s.strategy,
