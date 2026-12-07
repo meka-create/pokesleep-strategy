@@ -744,7 +744,8 @@ test('C13-03-01 F5: remaining reference changes rank, not forecast or saved past
  for(const result of [old,priced])assert.equal(result.status,'PROVISIONAL',result.reason);
  assert(priced.ingredientMagnetReferenceExpected>0);
  assert.equal(priced.ingredientMagnetUnpricedExpected,0);
- assert(old.ingredientMagnetUnpricedExpected>0);
+ // With reference disabled the weaker actor is not chosen before the last tap.
+ assert.equal(old.ingredientMagnetUnpricedExpected,0);
  const ledger=mid.energySummary(priced.slots).remaining;
  assert.equal(ledger.meal,0);
  assert.equal(ledger.skill,0);
@@ -755,8 +756,9 @@ test('C13-03-01 F5: remaining reference changes rank, not forecast or saved past
   assert.equal(priced.slots[i].recipeId,f.previous.slots[i].recipeId);
   assert.deepEqual([...priced.slots[i].team],f.previous.slots[i].teamIndices.map(n=>'p'+n));
  }
- const future=result=>result.slots.slice(result.anchorIndex+1).filter(w=>w.slot!=='sleep'&&w.team.includes('p6')).length;
+ const future=result=>result.slots.slice(result.anchorIndex+1,27).filter(w=>w.slot!=='sleep'&&w.team.includes('p6')).length;
  assert(future(priced)>future(old));
+ assert(!priced.slots[27].team.includes('p6'));
  const adopted=mid.adopt(f.storage,ctx,priced,identity,COMMIT,d.recipes,ctx.clock,store);
  assert.equal(adopted.status,'ADOPTED',adopted.reason);
  const saved=JSON.parse(f.storage.getItem(mid.key(ctx)));
@@ -827,6 +829,19 @@ test('I01: F5 last tap and terminal remainder exclude priced/unpriced magnet, pr
  }
  // The truncated night's candidate is not scored as a current-week receipt,
  // but remains legal and may be chosen for next-week carry.
- const night=auto.selectNight(raw.slice(2),skills,4,50,143.15);
- assert(night.includes(6));
+ const nightProfiles=[...raw.slice(2),{...raw[5],id:'p7'}].map(p=>({...p,
+  ratesByTeammateBonus:p.ratesByTeammateBonus.map(r=>({...r,berryEnergyPerHelp:p.id==='p6'?90:100}))}));
+ assert(!auto.selectNight(nightProfiles,skills,4,50).includes(6));
+ assert(auto.selectNight(nightProfiles,skills,4,50,143.15).includes(6));
+ // Present, cap 1, normal collectible remainder and final night.
+ raw[6].skillCode='Ingredient Magnet S (Present)';raw[6].skillSpecialty='Ingredients';
+ for(const [instant,casts] of [['2026-11-22T17:30:00+09:00',5/9],
+  ['2026-11-22T12:00:00+09:00',1],['2026-11-23T00:30:00+09:00',0]]){
+  const ctx={...f.ctx,inventorySavedAt:instant,
+   clock:clock.build(W,new Date(Date.parse(instant)+5*60000).toISOString()),
+   inventoryValues:Object.fromEntries(core.FOOD.map(k=>[dict[k],0]))};
+  const result=mid.reference(ctx,previous,identity,d);
+  assert.equal(result.status,'PROVISIONAL',result.reason);
+  assert(Math.abs(result.ingredientMagnetReferenceExpected-casts*17*143.15)<.001);
+ }
 });
