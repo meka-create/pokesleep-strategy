@@ -67,5 +67,17 @@
   return clock.windows.filter(w=>w.slot==='sleep'&&w.day>=0&&w.day<7&&
    now<Date.parse(w.startsAt)).map(w=>w.day);
  }
- return Object.freeze({build,validWeek,editableSleepDays});
+ // Ingredient Magnet reference is attributed only to production followed
+ // by an in-week daytime collection. The prior week's carry is excluded,
+ // and the final evening and truncated night have no later tap this week.
+ // This is a boundary predicate, not a new skill-stock simulation.
+ function hasCurrentWeekCollection(clock,index){
+  const w=clock?.windows?.[index];
+  if(clock?.status!=='TIMELINE_READY'||!Number.isInteger(index)||index<0||
+   !w||w.source!=='CURRENT_WEEK')return false;
+  return clock.windows.slice(index+1).some(next=>
+   ['morning','noon','evening'].includes(next.slot)&&
+   Date.parse(next.startsAt)<Date.parse(clock.endsAt));
+ }
+ return Object.freeze({build,validWeek,editableSleepDays,hasCurrentWeekCollection});
 });
