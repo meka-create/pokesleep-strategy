@@ -133,7 +133,7 @@
 | 4 | 保守06 | 主要な特殊メインスキルへの対応拡充 | 中 | Work／Sol系・Medium／完了（v179公開・Android実機受入済み） |
 | 5 | 保守11 | 準備スキル入力と再提案の計算整合化 | 高 | 継続Work／Sol系・Medium／完了（v180公開・Android実機受入済み） |
 | 6 | 保守08 | 追加食材の期待エナジー評価（導入効果検証・採否判断） | 中 | 継続Work／Sol系・Medium／完了（B案採用・v181公開・Android実機受入済み） |
-| 7 | 保守12 第1工程 | A・C・B：既知不具合・在庫鮮度・再提案案内 | 高 | Chat先行Aは#304でv182単独公開へ（旧HEAD 747件PASS、最終検証・実機受入結果は別途記録）／残存は新規Work／Sol系・Medium／利用制限解除待ち（未完了） |
+| 7 | 保守12 第1工程 | A・C・B：既知不具合・在庫鮮度・再提案案内 | 高 | Chat先行Aは#304でv182単独公開・受入完了（主目的実機確認、残り2項目の実機試験省略をユーザー承認）／残存は新規Work／Sol系・Medium／利用制限解除待ち（未完了） |
 | 8 | 保守12 第2工程 | D・E・F・G：軽量履歴・ボックス同期・通知・変更取消 | 高・Dは中 | 同一新規Work／Sol系・Medium／Work利用制限解除後 |
 | 9 | 保守09 | 統合最終独立監査・最終実機受入 | 必須・最後 | 新規Work会話／Astra系・Medium／中断・延期（未完了） |
 
@@ -282,7 +282,8 @@ B案を採用。既存の従来方式と4戦略の最終候補を固定編成・
 | 第1工程 | A単独先行公開 → 監査由来の重要2件の修正 → C → B | 残存：新規Work／Sol系・Medium／高速OFF | 未来の手動睡眠編成を編集可能にし、在庫30分制限・時間窓跨ぎを別々に検証して必要な制限だけ残す。実際の拒否理由・復旧操作を簡潔に案内する。監査由来の必要な先行修正を含め、実機受入・完了記録まで。範囲が過大ならWorkに切り替える。 |
 | 第2工程 | D → E → F → G（同一実装会話） | Work／Sol系・Medium／高速OFF | D:採用時点の軽量表示用履歴を現ボックスから独立。E:全件CSV/TSV同期、同一個体ID維持、曖昧個体のみ確認、追加・削除、失敗時旧データ保護、手動睡眠引継ぎ、更新後の再提案ボタン。F:全タブ即時ドット・共通判定。G:再提案採用前のみ未反映入力を採用時点へ復元。統合検証・実機受入・完了記録まで。 |
 
-- 2026-12-07 Chat先行結果・残存引継ぎ（管理会話判断）：[PR #304](https://github.com/meka-create/pokesleep-strategy/pull/304) はAのみの実装候補（HEAD `fe0f323acf5e76af4275278d315caf46e9e2d47d`、旧base `3e6362de9652c5254dcd7721284e692a8067e026`）。[PR CI](https://github.com/meka-create/pokesleep-strategy/actions/runs/47757864135) は全体回帰747件PASS、失敗・スキップ・取消0、公開入力93資産・Chromium回帰成功。ローカルGit取得はDNS失敗。当初はDraft維持・公開保留としたが、2026-12-07のユーザー個別指示によりAに限りv182単独先行公開へ変更する。最終PR/main CI・公開照合・Android受入の結果は別途記録。Aを重複実装しない。
+- 2026-12-07 Chat先行結果・残存引継ぎ（管理会話判断）：[PR #304](https://github.com/meka-create/pokesleep-strategy/pull/304) はAのみの実装候補（HEAD `fe0f323acf5e76af4275278d315caf46e9e2d47d`、旧base `3e6362de9652c5254dcd7721284e692a8067e026`）。[PR CI](https://github.com/meka-create/pokesleep-strategy/actions/runs/47757864135) は全体回帰747件PASS、失敗・スキップ・取消0、公開入力93資産・Chromium回帰成功。ローカルGit取得はDNS失敗。当初はDraft維持・公開保留としたが、2026-12-07のユーザー個別指示によりAに限りv182単独先行公開へ変更する。最終PR/main CI・公開・受入結果は下記の単独受入完了記録を参照。Aを重複実装しない。
+- **12-A v182単独受入完了（2026-12-07）**：v182（[PR #304](https://github.com/meka-create/pokesleep-strategy/pull/304)、main `6f9a4b213b4fcc3f3ef9b617dc320c5b10e0ada1`）の[最終PR CI](https://github.com/meka-create/pokesleep-strategy/actions/runs/47785093839)・[main CI](https://github.com/meka-create/pokesleep-strategy/actions/runs/47786620313) は各747件PASS、失敗・スキップ・取消0。Chromium統合回帰と12-A追加2件もPASS。[公開入力](https://github.com/meka-create/pokesleep-strategy/actions/runs/47786620291) 5件PASS・93資産、[Pages](https://github.com/meka-create/pokesleep-strategy/actions/runs/47786618666) SUCCESS。正式URLの直接配信ファイル照合は取得環境の制約で未実施。2026-12-07 JST、ユーザーは未来の手動睡眠編成が編集可能になったことをAndroid実機で確認。運用中の編成を保護するため、保存・再起動後の保持と再提案・採用への反映の2項目は、既存自動回帰を根拠としてユーザーが実機試験省略・受入扱いを承認した（実機で実際に試験したとは記録しない）。A単独の受入完了。既知監査2指摘・C/Bは未解消で、第1工程全体は未完了。第2工程未着手、保守09延期。
 - 先行監査2指摘（食材セレクトSの成立確率の保存欠落と準備スキル持越し、通常フィールドF5の所持上限後の食材・スキル過大評価）はソース照合と限定数値再現で重要と判定。修正・合法合成個体での統合検証は未実施。[調査記録](https://github.com/meka-create/pokesleep-strategy/issues/302#issuecomment-7472822183) を再利用する。Cは同一時間窓内の30分強制拒否緩和が暫定案、時間窓跨ぎの扱いを含め採否未確定。Bは原因別案内の調査済み・未実装。詳細と証跡は[Issue #302の先行検証結果](https://github.com/meka-create/pokesleep-strategy/issues/302#issuecomment-7473111054)を参照。
 - 残存はWork利用制限解除後、新規Work／Sol系・Medium／高速OFFを推奨。最新mainを基準に重要2件の必要範囲の修正・独立期待値テスト→Cの採否確定→B実装→版数更新・最終PR/main回帰・公開検証・Android実機受入・完了記録。ユーザー個別指示によるAのみの先行公開を例外とし、その他の先行リスクゲートは維持。旧保存互換・過去/活動中保護を維持。保守12第1工程未完了、Issue OPEN、第2工程未着手、保守09延期のまま。独立監査と修正の分離はPR #305で正式化済み（監査指摘は管理会話が担当を割り振る）。次工程はユーザー指示待ち。
 
