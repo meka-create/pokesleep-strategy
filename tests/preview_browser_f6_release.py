@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 V172 = 'f95ff07c099aded5f75e6fb07a483ceb7b928b82'
 V173 = '5c25b119e98f08202c41fc2449c6497d88434934'
 V182 = '74c9d6ecd31eb4fb50e7e8b1b4a9ec2408565995'
+V183 = '75ec16f567e8973ae544f6037026920a0061d562'
 PREFIX = '/pokesleep-strategy/'
 LEGACY = 'e7-preview/'
 WORKER = 'e7-sw-v50.js'
@@ -76,13 +77,15 @@ def extract(commit, destination, files):
         assert archive.wait() == 0
 
 
-with tempfile.TemporaryDirectory() as prior, tempfile.TemporaryDirectory() as bridge, tempfile.TemporaryDirectory() as accepted, ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server:
+with tempfile.TemporaryDirectory() as prior, tempfile.TemporaryDirectory() as bridge, tempfile.TemporaryDirectory() as accepted, tempfile.TemporaryDirectory() as accepted183, ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server:
     extract(V172, prior, ['index.html', 'e7-preview', 'src', 'f1', 'f3', 'f4', 'f5'])
     extract(V173, bridge, ['index.html', 'e7-sw-v50.js', 'e7-manifest-v50.webmanifest',
                            'e7-preview', 'app', 'src', 'f1', 'f3', 'f4', 'f5'])
     extract(V182, accepted, ['index.html', 'e7-sw-v50.js', 'e7-manifest-v50.webmanifest',
                              'app', 'src', 'f1', 'f3', 'f4', 'f5'])
-    server.releases = [Path(prior), Path(bridge), Path(accepted), ROOT]
+    extract(V183, accepted183, ['index.html', 'e7-sw-v50.js', 'e7-manifest-v50.webmanifest',
+                               'app', 'src', 'f1', 'f3', 'f4', 'f5'])
+    server.releases = [Path(prior), Path(bridge), Path(accepted), Path(accepted183), ROOT]
     server.stage = 0
     server.fail_asset = False
     Thread(target=server.serve_forever, daemon=True).start()
@@ -225,6 +228,26 @@ with tempfile.TemporaryDirectory() as prior, tempfile.TemporaryDirectory() as br
         app.goto(base + '?tab=prep')
         app.locator('#view-prep').wait_for()
         assert app.locator('meta[name=application-version]').get_attribute('content') == 'v183'
+        assert manifest_identity(app) == (old_identity,base,base)
+        assert app.evaluate('keys=>keys.map(key=>localStorage.getItem(key))', list(fixtures)) == list(fixtures.values())
+        # Direct accepted v183 -> candidate v184 migration at the same root.
+        context.set_offline(False)
+        server.stage = 4
+        app.evaluate('async()=>{const reg=await navigator.serviceWorker.ready;await reg.update()}')
+        wait_for_state(app, 'async()=>!!(await navigator.serviceWorker.ready).waiting')
+        app.reload()
+        assert app.locator('meta[name=application-version]').get_attribute('content') == 'v183'
+        app.close()
+        wait_for_state(sibling, """async base=>{
+         const registration=await navigator.serviceWorker.getRegistration(base);
+         return registration?.active?.state==='activated' && !registration.waiting &&
+          await caches.has('pokesleep-strategy-root-v184') && !await caches.has('pokesleep-strategy-root-v183');
+        }""", arg=base)
+        context.set_offline(True)
+        app = context.new_page()
+        app.goto(base + '?tab=prep')
+        app.locator('#view-prep').wait_for()
+        assert app.locator('meta[name=application-version]').get_attribute('content') == 'v184'
         assert manifest_identity(app) == (old_identity,base,base)
         assert app.evaluate('keys=>keys.map(key=>localStorage.getItem(key))', list(fixtures)) == list(fixtures.values())
         browser.close()

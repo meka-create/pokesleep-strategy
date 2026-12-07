@@ -106,8 +106,10 @@
       const p=participants.get(id);
       const bonus=w.team.reduce((n,other)=>n+Number(other!==id&&participants.get(other).helpingBonus),0);
       const rate=p.ratesByTeammateBonus?.[bonus];
+      // Real roster profiles own the adjusted carry limit; legacy standalone rate-only inputs retain their limit.
+      const carryLimit=p.carryLimit===undefined?rate?.carryLimit:p.carryLimit;
       if(!rate||!Number.isFinite(rate.helpSeconds)||rate.helpSeconds<120||rate.helpSeconds>25000||
-       !valid(rate.carryLimit)||rate.carryLimit<1||
+       !valid(carryLimit)||carryLimit<1||
        !valid(rate.berryItemsPerHelp)||
        !rate.ingredientCountsPerHelp)return null;
       const helps=w.hours*3600/(rate.helpSeconds*(w.slot==='sleep'?1:0.45));
@@ -118,7 +120,7 @@
        items[k]=helps*v;
       }
       const h=held.get(id),total=helps*rate.berryItemsPerHelp+sum(items);
-      const remain=Math.max(0,rate.carryLimit-h.count);
+      const remain=Math.max(0,carryLimit-h.count);
       const fraction=total>EPS?Math.min(1,remain/total):0;
       for(const k of FOODS)h.foods[k]+=items[k]*fraction;
       h.count+=total*fraction;
