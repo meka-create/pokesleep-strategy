@@ -166,21 +166,20 @@
      const prob=r.ingredientProbabilityPerHelp;
      const food=r.ingredientCountsPerHelp;
      const all=plain(food)?Object.values(food).reduce((a,b)=>a+b,0):NaN;
-     if(!valid(prob,0,1)||!valid(all,0,100))
+     if(!valid(prob,0,1)||!valid(all,0,100)||
+      Object.values(food).some(v=>!valid(v,0,100)))
       return fail('M1_INGREDIENT_HELP_PROBABILITY_UNVERIFIED');
-     if(ex){
-      const rolls=r.ingredientRollsPerHelp;
-      if(!plain(rolls)||Object.keys(rolls).length!==Object.keys(food).length||
-       Object.keys(food).some(k=>!valid(rolls[k],0,1))||
-       Math.abs(Object.values(rolls).reduce((a,b)=>a+b,0)-prob)>1e-8)
-       return fail('EX_INGREDIENT_ROLLS_UNVERIFIED');
-      next.ingredientCountsPerHelp=Object.fromEntries(Object.entries(food)
-       .map(([k,v])=>[k,v+rolls[k]*ingredientBonus]));
-     }else{
-      const factor=all>0?1+ingredientBonus*prob/all:1;
-      next.ingredientCountsPerHelp=Object.fromEntries(Object.entries(food)
-       .map(([k,v])=>[k,v*factor]));
-     }
+     // C13-01: each selected ingredient slot gets the extra items, not
+     // a proportion of its original quantity. F1 merges equal-food rolls.
+     // Use the same verified roll distribution for normal and EX fields.
+     const rolls=r.ingredientRollsPerHelp;
+     if(!plain(rolls)||Object.keys(rolls).length!==Object.keys(food).length||
+      Object.keys(food).some(k=>!Object.hasOwn(rolls,k)||!valid(rolls[k],0,1)||
+       (rolls[k]===0?food[k]!==0:food[k]+1e-8<rolls[k]))||
+      Math.abs(Object.values(rolls).reduce((a,b)=>a+b,0)-prob)>1e-8)
+      return fail(ex?'EX_INGREDIENT_ROLLS_UNVERIFIED':'M1_INGREDIENT_ROLLS_UNVERIFIED');
+     next.ingredientCountsPerHelp=Object.fromEntries(Object.entries(food)
+      .map(([k,v])=>[k,v+rolls[k]*ingredientBonus]));
     }
     if(affected&&event.berry>0){
      const qty=r.berryCountPerBerryHelp,old=r.berryItemsPerHelp;

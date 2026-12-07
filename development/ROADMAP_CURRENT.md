@@ -16,6 +16,8 @@
 
 **保守13 Chat先行調査（2026-12-07）**：[調査記録](MAINTENANCE_13_PRELIMINARY_ENERGY_COMPARISON_20261207.md)を参照。v182/main `ccd295fc2fee1cff562b1a0a478b9ba14a8469c0` のソース比較・独立算術・固定66種族データ照合を実施済み。C13-01は通常イベントの食材別配分の局所修正推奨、F13-01はストック上限近似の追加検証候補。既知2件は保守12、未知効果は保守14へ引継ぎ。主比較先の実出力・F3/F4/F5実行比較は未確認。保守13全体は未完了。保守12→14→13残存検証・修正→09最終独立監査の順序を維持する。
 
+**C13-01 v183先行修正（2026-12-07、管理会話判断）**：通常イベント食材加算をEXと共通の食材別抽選確率による `E_i + b*p_i` へ変更。食材総数・EX同種補正の優先・未知補正の拒否・保存契約は維持。詳細・独立期待値・検証条件は[実装記録](MAINTENANCE_13_C13_01_INGREDIENT_ROLLS_20261207.md)。本PRは実装と検証候補の記録であり、最終PR/main CI・公開・Android受入は別途実結果で判定。F13-01・外部実出力比較・保守12/14後の影響再検証は残し、保守13全体は未完了。
+
 ### 2026-12-07 保守12-A v182単独受入完了
 
 v182（[PR #304](https://github.com/meka-create/pokesleep-strategy/pull/304)、main `6f9a4b213b4fcc3f3ef9b617dc320c5b10e0ada1`）の[最終PR CI](https://github.com/meka-create/pokesleep-strategy/actions/runs/47785093839)・[main CI](https://github.com/meka-create/pokesleep-strategy/actions/runs/47786620313) は各747件PASS、失敗・スキップ・取消0。Chromium統合回帰と12-A追加2件もPASS。[公開入力](https://github.com/meka-create/pokesleep-strategy/actions/runs/47786620291) 5件PASS・93資産、[Pages](https://github.com/meka-create/pokesleep-strategy/actions/runs/47786618666) SUCCESS。正式URLの直接配信ファイル照合は取得環境の制約で未実施。2026-12-07 JST、ユーザーは未来の手動睡眠編成が編集可能になったことをAndroid実機で確認。運用中の編成を保護するため、保存・再起動後の保持と再提案・採用への反映の2項目は、既存自動回帰を根拠としてユーザーが実機試験省略・受入扱いを承認した（実機で実際に試験したとは記録しない）。A単独の受入完了。既知監査2指摘・C/Bは未解消で、第1工程全体は未完了。第2工程未着手、保守09延期。

@@ -55,7 +55,7 @@ test('M1: verified target scope applies skill proc, ingredient +1 and level inde
   ratesByTeammateBonus:Array.from({length:5},()=>({
    status:'BASE_RATES_AVAILABLE',helpSeconds:3000,
    skillProbabilityPerEligibleHelp:.15,ingredientProbabilityPerHelp:.25,
-   ingredientCountsPerHelp:{apple:.5,milk:.25},berryItemsPerHelp:1,
+   ingredientCountsPerHelp:{apple:.5,milk:.25},ingredientRollsPerHelp:{apple:.125,milk:.125},berryItemsPerHelp:1,
    berryCountPerBerryHelp:1,berryEnergyPerHelp:50
   }))
  });
@@ -67,7 +67,10 @@ test('M1: verified target scope applies skill proc, ingredient +1 and level inde
  assert.equal(got.profiles[1].selectedMainSkillLevel,1);
  assert(Math.abs(got.profiles[0].ratesByTeammateBonus[0].skillProbabilityPerEligibleHelp-.225)<1e-8);
  assert.equal(got.profiles[1].ratesByTeammateBonus[0].skillProbabilityPerEligibleHelp,.15);
- assert.equal(got.profiles[0].ratesByTeammateBonus[0].ingredientCountsPerHelp.apple,2/3);
+ const adjusted=got.profiles[0].ratesByTeammateBonus[0].ingredientCountsPerHelp;
+ assert.equal(adjusted.apple,.625);
+ assert.equal(adjusted.milk,.375);
+ assert.equal((adjusted.apple+adjusted.milk)*100,100);
  assert.equal(got.profiles[1].ratesByTeammateBonus[0].ingredientCountsPerHelp.apple,.5);
 });
 test('M1: probabilistic tasty chance reuses v102 carry, success reset, weekday/Sunday',()=>{
@@ -107,7 +110,7 @@ test('M1: event and chance adjustments do not modify original profiles or source
  const raw={id:'p1',skillSpecialty:'Skills',pokemonType:'psychic',carryLimit:40,
   selectedMainSkillLevel:1,skillCode:'Tasty Chance S',
   ratesByTeammateBonus:[{ingredientProbabilityPerHelp:.1,
-   ingredientCountsPerHelp:{apple:.2},skillProbabilityPerEligibleHelp:.4,
+   ingredientCountsPerHelp:{apple:.2},ingredientRollsPerHelp:{apple:.1},skillProbabilityPerEligibleHelp:.4,
    berryItemsPerHelp:1,berryCountPerBerryHelp:1,berryEnergyPerHelp:50}]};
  const clone=JSON.stringify(raw);
  const ev=event({skillTrigger:1.5,ingredient:1},{specialty:'Skills'});
@@ -210,4 +213,35 @@ test('Maintenance 08: fillers get field, event and Sunday success factors on raw
  assert(Math.abs(outcome.energyExpected-(base*.30+success*.70))<1e-9);
  assert(Math.abs(outcome.state.tastyDistribution[0]-.7)<1e-9);
  assert(Math.abs(outcome.state.tastyDistribution[40]-.3)<1e-9);
+});
+
+test('C13-01: malformed roll distributions fail closed only when food bonus applies',()=>{
+ const rate={ingredientProbabilityPerHelp:.25,ingredientCountsPerHelp:{apple:.5,milk:.25},
+  ingredientRollsPerHelp:{apple:.125,milk:.125}};
+ const raw={id:'p',skillSpecialty:'Ingredients',pokemonType:'grass',carryLimit:40};
+ const apply=(r,ev=event({ingredient:1},{specialty:'Ingredients'}))=>
+  lite.withEvent([{...raw,ratesByTeammateBonus:[r]}],ev,values);
+ for(const bad of [undefined,null,{apple:.25},{apple:.125,egg:.125},
+  {apple:.125,milk:.1},{apple:.375,milk:-.125},{apple:Infinity,milk:0},
+  {apple:NaN,milk:.125},{apple:.25,milk:0}]){
+  assert.equal(apply({...rate,ingredientRollsPerHelp:bad}).reason,
+   'M1_INGREDIENT_ROLLS_UNVERIFIED');
+ }
+ for(const bad of [{apple:-.5,milk:1.25},{apple:NaN,milk:.25},
+  {apple:Infinity,milk:.25},{apple:'0.5',milk:.25}]){
+  assert.equal(apply({...rate,ingredientCountsPerHelp:bad}).reason,
+   'M1_INGREDIENT_HELP_PROBABILITY_UNVERIFIED');
+ }
+ for(const prob of [-.1,1.1,NaN,Infinity,undefined])
+  assert.equal(apply({...rate,ingredientProbabilityPerHelp:prob}).reason,
+   'M1_INGREDIENT_HELP_PROBABILITY_UNVERIFIED');
+ for(const ev of [event({ingredient:0},{}),event({ingredient:2},{specialty:'Skills'})]){
+  const r=apply({...rate,ingredientRollsPerHelp:undefined},ev);
+  assert.equal(r.status,'ROSTER_READY',r.reason);
+  assert.deepEqual({...r.profiles[0].ratesByTeammateBonus[0].ingredientCountsPerHelp},
+   {apple:.5,milk:.25});
+ }
+ const zero=apply({ingredientProbabilityPerHelp:0,ingredientCountsPerHelp:{},ingredientRollsPerHelp:{}});
+ assert.equal(zero.status,'ROSTER_READY',zero.reason);
+ assert.equal(Object.keys(zero.profiles[0].ratesByTeammateBonus[0].ingredientCountsPerHelp).length,0);
 });

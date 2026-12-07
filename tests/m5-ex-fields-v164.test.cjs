@@ -106,3 +106,28 @@ test('M5: unconfirmed EX inputs fail closed and EX rules can reverse a team comp
  assert(!wins(cyan,1.4));
  assert(wins(cyan,1.8),'an eligible non-favorite may still win after penalties');
 });
+
+test('C13-01: normal and both EX fields preserve the stronger same-kind bonus and roll safety',()=>{
+ for(const field of ['シアンの砂浜',greengrass,cyan]){
+  const actor=individual('water','Ingredients'),outside=individual('fire','Ingredients');
+  for(const b of [0,1,2]){
+   const c=context(field,'ingredient',{ingredient:b});
+   c.fields.source.verifiedTarget={specialty:'Ingredients'};
+   const ev=lite.event(c,master);
+   const result=lite.withEvent([actor,outside],ev,skills);
+   assert.equal(result.status,'ROSTER_READY',result.reason);
+   for(const [i,p] of result.profiles.entries()){
+    const extra=i===0&&field.endsWith('EX')?Math.max(1.5,b):b;
+    const r=p.ratesByTeammateBonus[0];
+    close(r.ingredientCountsPerHelp.apple,.1+.1*extra);
+    close(r.ingredientCountsPerHelp.egg,.5+.1*extra);
+    close(r.ingredientCountsPerHelp.apple+r.ingredientCountsPerHelp.egg,.6+.2*extra);
+   }
+  }
+  const c=context(field,'ingredient',{ingredient:1});
+  c.fields.source.verifiedTarget={specialty:'Ingredients'};
+  const invalid={...actor,ratesByTeammateBonus:[{...actor.ratesByTeammateBonus[0],ingredientRollsPerHelp:{apple:.1,egg:.05}}]};
+  assert.equal(lite.withEvent([invalid],lite.event(c,master),skills).reason,
+   field.endsWith('EX')?'EX_INGREDIENT_ROLLS_UNVERIFIED':'M1_INGREDIENT_ROLLS_UNVERIFIED');
+ }
+});
