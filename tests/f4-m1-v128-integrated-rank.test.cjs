@@ -306,6 +306,8 @@ test('C13-03-01 F4: real search, withoutExtras and auto sleep use magnet referen
  for(const result of [old,priced])assert.equal(result.status,'PROVISIONAL',result.reason);
  const count=result=>result.slots.filter(w=>w.slot!=='sleep'&&w.team.includes('p7')).length;
  assert(count(priced)>count(old));
+ assert(!priced.slots[27].team.includes('p7'),'uncollected terminal magnet must not displace stronger berry producer');
+ assert(priced.slots.slice(1,27).some(w=>w.slot!=='sleep'&&w.team.includes('p7')));
  assert(priced.ingredientMagnetReferenceExpected>0);
  assert(priced.withoutExtras.ingredientMagnetReferenceExpected>0);
  assert.equal(priced.directSkillEnergyExpected,0);
@@ -345,7 +347,7 @@ test('C13-03-01: regular and both EX use already-adjusted skill level/rate, no f
 test('I01/I02: actual game-week collection boundaries distinguish current production from carry',()=>{
  const t=clock.build('2026-11-16','2026-11-22T18:00:00+09:00');
  const expected=Array.from({length:29},(_,i)=>i>=1&&i<=26);
- assert.deepEqual(t.windows.map((_,i)=>clock.hasCurrentWeekCollection(t,i)),expected);
+ assert.deepEqual(Array.from(t.windows,(_,i)=>clock.hasCurrentWeekCollection(t,i)),expected);
  assert.equal(t.windows[26].endsAt,'2026-11-22T09:00:00.000Z');
  assert.equal(t.windows[27].startsAt,t.windows[26].endsAt);
  assert.equal(t.windows[28].source,'FINAL_NIGHT_TRUNCATED');
