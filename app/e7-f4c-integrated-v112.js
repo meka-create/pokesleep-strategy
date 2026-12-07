@@ -484,6 +484,10 @@ function drawEnergy(container,source){
   const row=textNode('div',undefined,'forecast-row');
   row.append(textNode('span',labels[i],'forecast-label forecast-kind-'+keys[i]),textNode('b',whole?fmt(whole[i]):'—'));container.append(row);
  }
+ if(source?.ingredientMagnetReferenceExpected>0)container.append(textNode('p',
+  '食材ゲットS参考価値：'+fmt(source.ingredientMagnetReferenceExpected)+'（編成比較のみ・予測エナジーに含まない）','forecast-warning'));
+ if(source?.ingredientMagnetUnpricedExpected>0)container.append(textNode('p',
+  '食材ゲットSの一部は基礎データ未確認のため未評価','forecast-warning'));
  if(values?.meal>0)container.append(textNode('p','料理予測には余剰食材の追加投入分を含む場合があります。','forecast-warning'));
  container.hidden=false;
 }

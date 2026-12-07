@@ -223,6 +223,10 @@
    if(adjusted.status!=='ROSTER_READY')
     return fail(adjusted.reason||'F5_M1_ROSTER_UNVERIFIED');
    const liveProfiles=adjusted.profiles;
+   const magnetMean=m1?(deps.skillValues.averageIngredientEnergy?.(deps.master)??null):null;
+   const magnetValues=new Map(liveProfiles.map(p=>[p.id,
+    m1?(deps.skillValues.ingredientMagnetReference?.(p,1,magnetMean)??null):null]));
+   const comparison=s=>s.energy+(s.magnetReference||0);
    const usesTeamHelps=p=>m1&&deps.skillValues.usesTeamHelps?.(p);
    const supportsTeamHelps=liveProfiles.some(usesTeamHelps);
    const rawById=new Map(liveProfiles.map(p=>[p.id,p]));
@@ -255,7 +259,7 @@
     const i=clock.windows.indexOf(w);
     if(!refreshNights&&legalSpecialTeam(old[i].team))continue;
     const indices=ctx.autoSleep?deps.auto.selectNight?.(liveProfiles,deps.skillValues,
-     Math.min(w.hours,(Date.parse(w.endsAt)-anchor)/HOUR),fieldBonus):deps.manualNights?.[w.day];
+     Math.min(w.hours,(Date.parse(w.endsAt)-anchor)/HOUR),fieldBonus,magnetMean):deps.manualNights?.[w.day];
     if(!five(indices)||indices.some(i=>!eligible.has('p'+i)))
      return fail('SLEEP_PARTIES_NOT_CONFIGURED');
     const ids=indices.map(i=>'p'+i);
@@ -333,7 +337,10 @@
    function teamValue(team,weight){
     return team.reduce((sum,id)=>{
      const r=rate(id,team),hourly=3600/r.helpSeconds;
-     return sum+hourly*(r.berryEnergyPerHelp+directSkillPerHelp(id,team)+weight*
+     const own=rawById.get(id),bonus=team.reduce((n,other)=>n+Number(other!==id&&people.get(other).helpingBonus),0);
+     const chance=own?.ratesByTeammateBonus?.[bonus]?.skillProbabilityPerEligibleHelp;
+     const magnet=finite(chance)?(magnetValues.get(id)||0)*chance:0;
+     return sum+hourly*(r.berryEnergyPerHelp+directSkillPerHelp(id,team)+magnet+weight*
       foods.reduce((s,f)=>s+r.ingredientCountsPerHelp[f]*demand[f]/totalDemand,0));
     },0);
    }
@@ -385,7 +392,7 @@
     level70ById,m1Lite:deps.m1Lite,kernel:deps.cookingSkills,fieldBonus,event,effectivePot,projectCasts}):null;
    function produce(stock,team,hours,slot,carry,tasty,potOdds){
     const got={...stock},items=Object.fromEntries(foods.map(f=>[f,0]));
-    let berry=0,skillEnergy=0,afterTaste=tasty,afterPot=potOdds;
+    let berry=0,skillEnergy=0,magnetReference=0,magnetUnpriced=0,afterTaste=tasty,afterPot=potOdds;
     const draws=[];
     for(const id of team){
      const {own,r,raw,help,eligibleHelps}=productionRates(id,team,hours,slot);
@@ -396,6 +403,11 @@
      const chance=raw.skillProbabilityPerEligibleHelp;
      if(perHelp>0&&Number.isFinite(chance)&&chance>0)
       skillEnergy+=Math.min(cap,eligibleHelps*chance)*perHelp/chance;
+     if(m1&&!carry&&deps.skillValues.isIngredientMagnet?.(own.skillCode)&&finite(chance)&&chance>0){
+      const casts=Math.min(cap,eligibleHelps*chance),value=magnetValues.get(id);
+      if(value===null)magnetUnpriced+=casts;
+      else magnetReference+=casts*value;
+     }
      if(prepEffects.has(id)){
       const next=applyPrepCast(own,raw,eligibleHelps,afterTaste,afterPot,carry);
       afterTaste=next.tasty;
@@ -412,10 +424,10 @@
     const factor=incoming?Math.min(1,Math.max(0,player.bag-used)/incoming):0;
     for(const f of foods)got[f]+=items[f]*factor;
     return {stock:got,berry:carry?0:berry,skillEnergy:carry?0:skillEnergy,
-     tasty:afterTaste,potOdds:afterPot,draws};
+     magnetReference,magnetUnpriced,tasty:afterTaste,potOdds:afterPot,draws};
    }
    const lookahead=m1?deps.m1Lite.nextMealCredit(recipes,effectivePot,ctx.fields.camp,clock.windows,optimize):null;
-   const rank=state=>state.energy+(state.nextMealCredit||0)+Object.values(state.stock).reduce((a,b)=>a+b,0)*8;
+   const rank=state=>comparison(state)+(state.nextMealCredit||0)+Object.values(state.stock).reduce((a,b)=>a+b,0)*8;
    const preferenceOrder=(a,b)=>preferredIds.size?
     preferredTotal(b)-preferredTotal(a):0;
    const pairs=[],profileMap=new Map(liveProfiles.map(p=>[p.id,p]));
@@ -460,7 +472,7 @@
        count:8,potCapacity:effectivePot,camp:ctx.fields.camp,expandedPot:optimize,
        skillValues:deps.skillValues,preferredRecipes:pref,fieldBonus,
        drawModel:optimize?deps.m1Lite:null,bagCapacity:player.bag,
-       independent:enhanced,openingTasty:opening?.expectedTasty??0,openingPot:opening?.expectedPot??0});
+       magnetMean,independent:enhanced,openingTasty:opening?.expectedTasty??0,openingPot:opening?.expectedPot??0});
       if(chosen.status!=='CANDIDATES_READY'||!(enhanced?chosen.strategies:chosen.teams?.length))return null;
       if(slot==='noon')afternoon=chosen;
       choices[slot]=enhanced?chosen.strategies:chosen.teams;
@@ -486,7 +498,7 @@
     function search(strategy,path=null){
     const reserves=path?fillers.reserves(path.slots,dishes):null;
     const dayTeams=slot=>strategy?choices[slot][strategy]:choices[slot];
-    let beam=[{stock:{...inventory},heldDraws:[],draws:[],energy:0,slots:[],signature:'',prefCount:{},
+    let beam=[{stock:{...inventory},heldDraws:[],draws:[],energy:0,magnetReference:0,magnetUnpriced:0,slots:[],signature:'',prefCount:{},
      tasty:opening?.tasty??null,potOdds:opening?.potOdds??new Map([[0,1]])}];
     for(let i=anchorIndex;i<29;i++){
      const w=clock.windows[i],future=i>anchorIndex;
@@ -591,6 +603,8 @@
          skillTotal:(state.skillTotal||0)+estimated.skillEnergy+extraBerry,
          nextMealCredit:!path&&!strategy&&lookahead?lookahead[i](estimated.stock,estimated.tasty):0,
          energy:state.energy+meal+estimated.berry+estimated.skillEnergy+extraBerry,
+         magnetReference:state.magnetReference+estimated.magnetReference,
+         magnetUnpriced:state.magnetUnpriced+estimated.magnetUnpriced,
          prefCount:dish&&pref[dish.type]===dish.id?
           {...state.prefCount,[dish.type]:(state.prefCount[dish.type]||0)+chanceFood}:state.prefCount,
          slots:[...state.slots,row],tasty:estimated.tasty,potOdds:estimated.potOdds,
@@ -619,15 +633,15 @@
      .map(path=>({...path,strategy:name}))):[search(null)];
     const finalists=[...new Map(paths.flat().map(path=>[path.signature,path])).values()];
     if(!finalists.length)return null;
-    const comparePath=(a,b)=>preferenceOrder(a,b)||b.energy-a.energy||
+    const comparePath=(a,b)=>preferenceOrder(a,b)||comparison(b)-comparison(a)||
      a.signature.localeCompare(b.signature);
     const original=fillers?[...finalists].sort(comparePath)[0]:null;
     let withoutExtras=null;
     const beam=fillers?finalists.map(path=>{
      const [replay]=search(null,path);
-     const priced=replay&&replay.energy>path.energy&&path.slots.every((w,j)=>
+     const priced=replay&&comparison(replay)>comparison(path)&&path.slots.every((w,j)=>
       deps.m1Lite.keepsMeal(w,replay.slots[j]))?{...replay,strategy:path.strategy}:path;
-     if(path===original)withoutExtras={score:path.energy,
+     if(path===original)withoutExtras={score:comparison(path),
       preferredAchieved:preferredTotal(path),repricedEnergy:priced.energy};
      return priced;
     }):finalists;
@@ -636,8 +650,8 @@
     const soloRecovery=soloOption?deps.auto.plannedDaytimeRecovery(winner.slots,profileMap,
      newlyPlannedHours,deps.skillValues,soloOption):null;
     if(soloOption&&soloRecovery===null)return null;
-    const ranked=soloOption?{score:winner.energy,recoveryProxyPoints:soloRecovery,recoveryPriority:99}:
-     deps.auto.rankingScore({energyExpected:winner.energy},ids,profileMap,deps.skillValues);
+    const ranked=soloOption?{score:comparison(winner),recoveryProxyPoints:soloRecovery,recoveryPriority:99}:
+     deps.auto.rankingScore({energyExpected:winner.energy,ingredientMagnetReferenceExpected:winner.magnetReference},ids,profileMap,deps.skillValues);
     if(!finite(ranked?.score))return null;
     return {primary,secondary,winner,soloOption,score:ranked.score,finalists:beam.length,
      ...(withoutExtras?{withoutExtras}:{}),
@@ -666,7 +680,7 @@
      const baseline=winner;
      const candidate=searchPair([winner.primary,winner.secondary],true,winner.soloOption);
      if(candidate&&preferenceOrder(candidate.winner,baseline.winner)<=0&&
-      candidate.winner.energy>baseline.winner.energy)winner=candidate;
+      comparison(candidate.winner)>comparison(baseline.winner))winner=candidate;
      strategyComparison={baselineEnergy:Math.round(baseline.winner.energy*1000)/1000,
       baselineCandidates:baseline.finalists,addedCandidates:candidate?.finalists??0,
       ...(candidate?.strategyFinalists?{finalists:candidate.strategyFinalists}:{}),
@@ -690,7 +704,7 @@
     pairs.length?'F5_NO_FEASIBLE_REMAINING_PLAN':'F5_HEALER_PAIR_RECOVERY_INSUFFICIENT');
    const best=two&&one?(compareEnergy(one,two)<0&&one.score>=two.score?one:two):one||two;
    const {strategyComparison}=best;
-   const modeSummary=x=>x?{energy:Math.round(x.score*1000)/1000,
+   const modeSummary=x=>x?{energy:Math.round(x.winner.energy*1000)/1000,
     recovery:deps.auto.plannedDaytimeRecovery(x.winner.slots,profileMap,newlyPlannedHours,
      deps.skillValues,x.soloOption)}:null;
    const healerComparison=solo.length?{one:modeSummary(one),two:modeSummary(two)}:null;
@@ -711,6 +725,8 @@
      Number.isInteger(unplanned)?{firstAnchorIndex:unplanned}:{}),
     selectedPrimary:best.primary,selectedSecondary:best.secondary,
     expectedRemainingEnergy:Math.round(best.winner.energy*1000)/1000,
+    ingredientMagnetReferenceExpected:Math.round(best.winner.magnetReference*1000)/1000,
+    ingredientMagnetUnpricedExpected:Math.round(best.winner.magnetUnpriced*1000)/1000,
     candidatePairsChecked:possibilities.length+soloPossibilities.length,
     ...(healerComparison?{healerComparison}:{}),
     ...(strategyComparison?{strategyComparison}:{}),

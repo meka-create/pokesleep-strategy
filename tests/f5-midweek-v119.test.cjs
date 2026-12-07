@@ -718,3 +718,47 @@ test('C13-01 F5: remaining-week dinner feasibility uses corrected event yields',
   assert.deepEqual([...actual.slots[i].team],previous.slots[i].teamIndices.map(n=>'p'+n));
  }
 });
+
+test('C13-03-01 F5: remaining reference changes rank, not forecast or saved past/inventory',()=>{
+ const f=make(),instant='2026-11-22T12:00:00+09:00';
+ const ctx={...f.ctx,inventorySavedAt:instant,clock:clock.build(W,'2026-11-22T12:05:00+09:00'),
+  inventoryValues:Object.fromEntries(core.FOOD.map(k=>[dict[k],0]))};
+ const skills=load('f1/f1-c-skill-values-v1.js'),auto=load('f4/f4-c-auto-v112.js');
+ const master={...load('app/e7-master-v122.js'),ingredients:dict};
+ const raw=profiles.map((p,i)=>({...p,pokemonType:'water',skillSpecialty:i<2?'Skills':'Ingredients',
+  skillCode:i<2?'Energy for Everyone S':i===6?'Ingredient Magnet S (Present)':null,
+  selectedMainSkillLevel:i<2?6:i===6?7:null,carryLimit:100,berryEnergyPerItem:200,
+  ratesByTeammateBonus:p.ratesByTeammateBonus.map(r=>({...r,helpSeconds:3600,
+   berryEnergyPerHelp:i<2?10:i===6?90:100,berryItemsPerHelp:.5,berryCountPerBerryHelp:1,
+   ingredientCountsPerHelp:{},skillProbabilityPerEligibleHelp:i<2?.1:i===6?.5:0}))}));
+ const d={...deps,storage:f.storage,master,auto,skillValues:skills,
+  diversity:load('f4/f4-c-diverse-candidates-v125.js'),
+  m1Lite:load('f4/f4-m1-lite-energy-v128.js'),cookingSkills:load('f4/f4-c-cooking-skills-v102.js'),
+  weeklyOptimization:true,extraFoodRerank:true,independentStrategySearch:true,
+  recipes:recipes.map(r=>({...r,strength70:1000})),
+  roster:{adapt:()=>({status:'READY',sourceCommit:COMMIT,profiles:raw})}};
+ const before=JSON.stringify([...f.storage.raw]),stock=JSON.stringify(ctx.inventoryValues);
+ const run=skillValues=>mid.reference(ctx,f.previous,identity,{...d,skillValues});
+ const old=run({...skills,averageIngredientEnergy:()=>null}),priced=run(skills);
+ for(const result of [old,priced])assert.equal(result.status,'PROVISIONAL',result.reason);
+ assert(priced.ingredientMagnetReferenceExpected>0);
+ assert.equal(priced.ingredientMagnetUnpricedExpected,0);
+ assert(old.ingredientMagnetUnpricedExpected>0);
+ const ledger=mid.energySummary(priced.slots).remaining;
+ assert.equal(ledger.meal,0);
+ assert.equal(ledger.skill,0);
+ assert(Math.abs(ledger.berry-priced.expectedRemainingEnergy)<.001);
+ assert.equal(JSON.stringify([...f.storage.raw]),before);
+ assert.equal(JSON.stringify(ctx.inventoryValues),stock);
+ for(let i=0;i<=priced.anchorIndex;i++){
+  assert.equal(priced.slots[i].recipeId,f.previous.slots[i].recipeId);
+  assert.deepEqual([...priced.slots[i].team],f.previous.slots[i].teamIndices.map(n=>'p'+n));
+ }
+ const future=result=>result.slots.slice(result.anchorIndex+1).filter(w=>w.slot!=='sleep'&&w.team.includes('p6')).length;
+ assert(future(priced)>future(old));
+ const adopted=mid.adopt(f.storage,ctx,priced,identity,COMMIT,d.recipes,ctx.clock,store);
+ assert.equal(adopted.status,'ADOPTED',adopted.reason);
+ const saved=JSON.parse(f.storage.getItem(mid.key(ctx)));
+ assert(!Object.hasOwn(saved,'ingredientMagnetReferenceExpected'));
+ assert.equal(saved.expectedRemainingEnergy,priced.expectedRemainingEnergy);
+});

@@ -94,7 +94,13 @@ for(const [name,items,want,priorities] of [['A',A,'p0',[57.1,53.1]],['B',B,'p0',
   assert.equal(result.status,'PROVISIONAL',result.reason);
   assert.equal(result.selectedPrimary,want);
   assert.equal(result.candidatePairsChecked,2);
-  assert.equal(result.rankingEnergyProxy,result.expectedEnergy);
+  // C13-03-01: comparison includes the separate magnet reference.
+  // Recovery does not grant forecast energy, and neither does the reference.
+  assert(result.ingredientMagnetReferenceExpected>0);
+  close(result.rankingEnergyProxy,result.expectedEnergy+result.ingredientMagnetReferenceExpected);
+  const ledger=deps.mid.energySummary(result.slots).weekly;
+  assert(ledger);
+  assert(Math.abs(ledger.berry+ledger.meal+ledger.skill-result.expectedEnergy)<.001);
   if(name==='B'||name==='C'){
    const other=want==='p0'?'p1':'p0';
    assert(tried.get(other+'|'+want).energyExpected>result.expectedEnergy,

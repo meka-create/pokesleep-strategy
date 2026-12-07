@@ -142,6 +142,7 @@
     if(m1&&cooking.status!=='STATE_READY')return fail('M1_TASTY_STATE_INVALID');
     let potOdds=new Map([[input.openingPotExtra??0,1]]);
     let casts=0,ingredientAdded=0,potUsed=0,ingredientMissed=0,extraHelpBerry=0;
+    let magnetReference=0,magnetUnpriced=0;
     let availableDraws=[];
     function collect(sameWeek){
      const batches=[],teamStocks=[];
@@ -166,7 +167,15 @@
          {fieldBonusPercent:input.fieldBonus});
         // Immediate item effects are booked separately from direct skill
         // energy and from the actor's ordinary production.
-        if((effect.status==='BASE_VALUE_ONLY'||info.skill==='Charge Strength M (Bad Dreams)'&&effect?.status==='PARTIAL_SIDE_EFFECT_UNMODELED')&&
+        if(m1&&skillValues.isIngredientMagnet?.(info.skill)){
+         // Reference belongs to the collected current-week stock only.
+         // No virtual food, bag occupancy or forecast ledger entry.
+         if(sameWeek){
+          const value=skillValues.ingredientMagnetReference(info.profile,active,input.magnetMean);
+          if(value===null){magnetUnpriced+=active;skillUnpriced+=active;}
+          else magnetReference+=value;
+         }
+        }else if((effect.status==='BASE_VALUE_ONLY'||info.skill==='Charge Strength M (Bad Dreams)'&&effect?.status==='PARTIAL_SIDE_EFFECT_UNMODELED')&&
          ['ENERGY_PER_ACTIVATION','ENERGY_PER_ACTIVATION_EXPECTED'].includes(effect.unit)&&
          ['Charge Strength S','Charge Strength M','Charge Strength S (Random)','Charge Strength M (Bad Dreams)'].includes(info.skill)){
          skills+=active*effect.value;
@@ -399,6 +408,8 @@
      directSkillEnergyExpected:R(skills),
      criticalEnergyExpected:R(criticalGain),
      energyExpected:R(meals+berries+sneaky+skills),
+     ingredientMagnetReferenceExpected:R(magnetReference),
+     ingredientMagnetUnpricedExpected:R(magnetUnpriced),
      carryBerryExcludedExpected:R(carry),
      sneakyBerryEnergyExpected:R(sneaky),
      skillActivationsExpected:R(skillExpected),
@@ -425,8 +436,9 @@
    const evaluated=[],reasons=[];
    let withoutExtras=null;
     const preferred=input.preferredRecipes??{},limits=input.preferredMealCounts??{};
+    const comparison=x=>x.energyExpected+(x.ingredientMagnetReferenceExpected||0);
     const compare=(a,b)=>(Object.keys(preferred).length?b.preferredAchieved-a.preferredAchieved:0)||
-     b.energyExpected-a.energyExpected||a.skippedRecipesDueToStock-b.skippedRecipesDueToStock||
+     comparison(b)-comparison(a)||a.skippedRecipesDueToStock-b.skippedRecipesDueToStock||
      a.candidateIndex-b.candidateIndex;
     const preferredCount=rows=>Object.keys(preferred).reduce((sum,cat)=>
      sum+Math.min(limits[cat]||0,rows.reduce((count,w)=>count+(w.cookedRecipeId===preferred[cat]?(w.foodChance??1):0),0)),0);
@@ -438,12 +450,12 @@
     for(const mode of modes){
      const original=simulate(candidate.finalists[i],mode);
      if(original.status!=='PROVISIONAL'){reasons.push(original.reason);continue;}
-     const baseline={energyExpected:original.energyExpected,preferredAchieved:preferredCount(original.slots),
+     const baseline={energyExpected:original.energyExpected,ingredientMagnetReferenceExpected:original.ingredientMagnetReferenceExpected,preferredAchieved:preferredCount(original.slots),
       skippedRecipesDueToStock:original.skippedRecipesDueToStock,candidateIndex:i};
      let result=original;
      if(fillers){
       const replay=simulate(original,'KEEP_CANDIDATE',fillers.reserves(original.slots,recipeMap));
-      if(replay.status==='PROVISIONAL'&&replay.energyExpected>original.energyExpected&&
+      if(replay.status==='PROVISIONAL'&&comparison(replay)>comparison(original)&&
        original.slots.every((w,j)=>deps.m1Lite.keepsMeal(w,replay.slots[j],'cookedRecipeId')))result=replay;
       if(!withoutExtras||compare(baseline,withoutExtras)<0)
        withoutExtras={...baseline,repricedEnergy:result.energyExpected};

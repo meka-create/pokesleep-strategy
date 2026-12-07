@@ -222,3 +222,122 @@ test('C13-01 F4: candidate search and final replay can cook at the corrected foo
  assert(lunch(actual).cookedRecipeId,'corrected yield can cook Monday lunch');
  assert.equal(lunch(old).cookedRecipeId,null,'old yield cannot cook Monday lunch');
 });
+
+test('C13-03-01: all-food mean, standard/Present reference and invalid inputs',()=>{
+ const master=load('app/e7-master-v122.js');
+ // Independently summed the 20 current ordinary food values.
+ const mean=2863/20;
+ assert.equal(skillValues.averageIngredientEnergy(master),mean);
+ const profile={skillCode:'Ingredient Magnet S',selectedMainSkillLevel:7};
+ const present={...profile,skillCode:'Ingredient Magnet S (Present)'};
+ for(const [p,amount] of [[profile,24],[present,17]]){
+  for(const casts of [0,.5,1,2.5])
+   assert(Math.abs(skillValues.ingredientMagnetReference(p,casts,mean)-casts*amount*mean)<1e-9);
+  assert.equal(skillValues.ingredientMagnetReference(p,1,100),amount*100);
+  assert.equal(skillValues.ingredientMagnetReference(p,.5,100),amount*50);
+  for(const count of [NaN,Infinity,-1])assert.equal(skillValues.ingredientMagnetReference(p,count,mean),null);
+  for(const bad of [null,0,-1,NaN,Infinity])assert.equal(skillValues.ingredientMagnetReference(p,1,bad),null);
+  assert.equal(skillValues.ingredientMagnetReference({...p,selectedMainSkillLevel:8},1,mean),null);
+ }
+ for(const [skill,level,amount] of [['Ingredient Magnet S',1,6],['Ingredient Magnet S',4,14],
+  ['Ingredient Magnet S (Present)',1,4],['Ingredient Magnet S (Present)',4,10]])
+  assert.equal(skillValues.ingredientMagnetReference({skillCode:skill,selectedMainSkillLevel:level},2,100),amount*200);
+ assert.equal(skillValues.ingredientMagnetReference({...profile,skillCode:'Ingredient Draw S'},1,mean),null);
+ const small={ingredients:{apple:'A',milk:'M',unknown1:'?',dummy:'D'},
+  strength:{apple:90,milk:110,unknown1:0,dummy:100000,nonfood:100000}};
+ assert.equal(skillValues.averageIngredientEnergy(small),100);
+ assert.equal(skillValues.averageIngredientEnergy({...small,strength:{apple:90}}),null);
+ assert.equal(skillValues.averageIngredientEnergy({...small,strength:{apple:90,milk:NaN}}),null);
+ assert.equal(skillValues.averageIngredientEnergy({...small,ingredients:{apple:'A',milk:'A'}}),null);
+ assert.equal(skillValues.averageIngredientEnergy({ingredients:{unknown:'?'},strength:{unknown:0}}),null);
+ assert.equal(skillValues.averageIngredientEnergy({...small,ingredients:{...small.ingredients,newfood:'N'},
+  strength:{...small.strength,newfood:160}}),120);
+});
+
+test('C13-03-01 F4: collected magnet reference is separate from forecast, bag and meals',()=>{
+ const input=fixture(1);
+ Object.assign(input,{previousWeekCarryUnknown:true,previousWeekSleepTeam:[],initialInventory:{},fieldBonus:60,
+  nightTeams:Array.from({length:7},()=>['p2','p3','p4','p5','p6'])});
+ for(const p of input.profiles){
+  p.helpingBonus=false;p.carryLimit=100;p.skillCode=null;p.selectedMainSkillLevel=null;p.skillSpecialty='Ingredients';
+  for(const r of p.ratesByTeammateBonus)Object.assign(r,{helpSeconds:3600,skillProbabilityPerEligibleHelp:0});
+ }
+ const actor=input.profiles[4];actor.selectedMainSkillLevel=7;
+ for(const r of actor.ratesByTeammateBonus)r.skillProbabilityPerEligibleHelp=.1;
+ const timeline=clock.build(input.weekStart,input.asOf);
+ const slots=timeline.windows.map((w,i)=>({...w,recipeId:null,
+  team:i===0?[]:w.slot==='sleep'?['p2','p3','p4','p5','p6']:
+   w.slot==='morning'?['p2','p3','p4','p1','p0']:['p2','p3','p4','p5','p0']}));
+ const fixed={plan:()=>({status:'PROVISIONAL',slotCount:29,weeklyEnergyCertified:false,writesSavedData:false,finalists:[{slots}]})};
+ for(const [code,amount] of [['Ingredient Magnet S',24],['Ingredient Magnet S (Present)',17]]){
+  actor.skillCode=code;
+  const run=mean=>ranker.rank({...input,magnetMean:mean},{...deps,search:fixed});
+  const unpriced=run(null),priced=run(143.15);
+  for(const result of [unpriced,priced])assert.equal(result.status,'PROVISIONAL',result.reason);
+  // Each lunch/evening and Tue-Sun breakfast collects one stock.
+  // Monday's prior-week carry and the uncollected final night are excluded.
+  assert(Math.abs(priced.ingredientMagnetReferenceExpected-20*amount*143.15)<.001);
+  assert.equal(unpriced.ingredientMagnetUnpricedExpected,20);
+  assert.equal(priced.ingredientMagnetUnpricedExpected,0);
+  assert.equal(priced.energyExpected,unpriced.energyExpected);
+  assert.equal(priced.directSkillEnergyExpected,0);
+  assert.equal(priced.mealsExpected,0);
+  assert.deepEqual(JSON.parse(JSON.stringify(priced.slots)),JSON.parse(JSON.stringify(unpriced.slots)));
+  assert.equal(priced.endingBagExpected,unpriced.endingBagExpected);
+ }
+});
+
+test('C13-03-01 F4: real search, withoutExtras and auto sleep use magnet reference, not forecast energy',()=>{
+ const diversity=load('f4/f4-c-diverse-candidates-v125.js'),auto=load('f4/f4-c-auto-v112.js');
+ const master=load('app/e7-master-v122.js');
+ const input=fixture(1);
+ Object.assign(input,{candidateStrategy:'V125_DIVERSE',beamWidth:8,dayCandidateCount:8,
+  initialInventory:{},previousWeekCarryUnknown:true,previousWeekSleepTeam:[],potCapacity:7,
+  weeklyOptimization:true,extraFoodStrength:master.strength,
+  nightTeams:Array.from({length:7},()=>['p0','p1','p2','p3','p4'])});
+ for(const [i,p] of input.profiles.entries()){
+  p.helpingBonus=false;p.carryLimit=100;p.skillCode=i===7?'Ingredient Magnet S':null;
+  p.selectedMainSkillLevel=i===7?7:null;p.skillSpecialty='Ingredients';
+  for(const rate of p.ratesByTeammateBonus)Object.assign(rate,{helpSeconds:3600,
+   berryEnergyPerHelp:i===7?90:100,ingredientCountsPerHelp:{},skillProbabilityPerEligibleHelp:i===7?.5:0});
+ }
+ const run=mean=>ranker.rank({...input,magnetMean:mean},{...deps,diversity});
+ const old=run(null),priced=run(143.15);
+ for(const result of [old,priced])assert.equal(result.status,'PROVISIONAL',result.reason);
+ const count=result=>result.slots.filter(w=>w.slot!=='sleep'&&w.team.includes('p7')).length;
+ assert(count(priced)>count(old));
+ assert(priced.ingredientMagnetReferenceExpected>0);
+ assert(priced.withoutExtras.ingredientMagnetReferenceExpected>0);
+ assert.equal(priced.directSkillEnergyExpected,0);
+ assert.equal(priced.mealsExpected,0);
+ const ledger=load('f5/f5-midweek-v119.js').energySummary(priced.slots).weekly;
+ assert(Math.abs(ledger.berry+ledger.meal+ledger.skill-priced.energyExpected)<.001);
+ assert(priced.energyExpected+priced.ingredientMagnetReferenceExpected>old.energyExpected);
+ const profiles=input.profiles.slice(2);
+ assert(!auto.selectNight(profiles,skillValues,7.5,50).includes(7));
+ assert(auto.selectNight(profiles,skillValues,7.5,50,143.15).includes(7));
+});
+
+test('C13-03-01: regular and both EX use already-adjusted skill level/rate, no field or dish multiplier',()=>{
+ const master=load('app/e7-master-v122.js'),mean=143.15;
+ const p={...fixture(1).profiles[4],pokemonType:'water',skillSpecialty:'Ingredients',
+  skillCode:'Ingredient Magnet S',selectedMainSkillLevel:6,berryEnergyPerItem:100};
+ for(const r of p.ratesByTeammateBonus)r.skillProbabilityPerEligibleHelp=.1;
+ const weekStart='2026-12-07',eventId='pokesleep-tool:synthetic magnet:'+weekStart;
+ for(const field of ['シアンの砂浜','ワカクサ本島EX','シアンの砂浜EX']){
+  const event=lite.event({weekStart,eventId,fields:{field,source:{id:eventId,start:weekStart,
+   upstreamRevision:'fixed',verifiedEffects:{skillTrigger:1.5,skillLevel:1,dish:2},
+   verifiedTarget:{specialty:'Ingredients'},unknownEffects:false}},
+   savedBerrySetup:{types:['water','psychic','flying'],exEffect:'skill'}},master);
+  assert.equal(event.status,'EVENT_READY',event.reason);
+  const adjusted=lite.withEvent([p],event,skillValues);
+  assert.equal(adjusted.status,'ROSTER_READY',adjusted.reason);
+  const q=adjusted.profiles[0];
+  assert.equal(q.selectedMainSkillLevel,7);
+  assert(Math.abs(q.ratesByTeammateBonus[0].skillProbabilityPerEligibleHelp-.15)<1e-9);
+  assert(Math.abs(skillValues.ingredientMagnetReference(q,.6,mean)-.6*24*mean)<1e-9);
+ }
+ const bad=lite.event({weekStart,eventId,fields:{source:{id:eventId,start:weekStart,
+  upstreamRevision:'fixed',verifiedEffects:{ingredientMagnet:2},verifiedTarget:{},unknownEffects:false}}},master);
+ assert.equal(bad.status,'BLOCKED');
+});
