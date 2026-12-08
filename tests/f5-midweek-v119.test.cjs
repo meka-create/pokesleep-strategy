@@ -869,3 +869,39 @@ test('I01: F5 last tap and terminal remainder exclude priced/unpriced magnet, pr
  }
 
 });
+
+test('Maintenance 12-C: same-window stock is accepted through exactly 30 minutes and classified beyond',()=>{
+ const f=make(),stamp=Date.parse(anchor),root=f.storage.getItem(store.key('plan',W,ID));
+ for(const delta of [0,30*60000-1,30*60000]){
+  const ctx={...f.ctx,clock:clock.build(W,new Date(stamp+delta).toISOString())};
+  const result=build({...f,ctx});
+  assert.equal(result.status,'PROVISIONAL',result.reason);
+ }
+ const proposal=build(f);
+ for(const [savedAt,instant,detail] of [
+  [anchor,new Date(stamp+30*60000+1).toISOString(),'AGE_EXCEEDED'],
+  ['2026-11-18T11:55:00+09:00','2026-11-18T12:00:00+09:00','WINDOW_CHANGED'],
+  ['invalid',now,'TIMESTAMP_INVALID'],
+  ['2026-11-18T13:41:00+09:00',now,'TIMESTAMP_FUTURE'],
+  ['2026-11-15T13:35:00+09:00',now,'WEEK_MISMATCH']
+ ]){
+  const ctx={...f.ctx,inventorySavedAt:savedAt,clock:clock.build(W,instant)};
+  const blocked=build({...f,ctx});
+  assert.equal(blocked.status,'BLOCKED');
+  assert.equal(blocked.inventoryIssue,detail,blocked.reason);
+  assert.equal(f.storage.getItem(store.key('plan',W,ID)),root);
+  assert.equal(f.storage.getItem(mid.key(ctx)),null);
+ }
+ const expired={...f.ctx,clock:clock.build(W,new Date(stamp+30*60000+1).toISOString())};
+ const rejected=mid.adopt(f.storage,expired,proposal,identity,COMMIT,recipes,expired.clock,store);
+ assert.equal(rejected.inventoryIssue,'AGE_EXCEEDED');
+ assert.equal(f.storage.getItem(mid.key(f.ctx)),null);
+ const exact={...f.ctx,clock:clock.build(W,new Date(stamp+30*60000).toISOString())};
+ const atLimit=mid.adopt(f.storage,exact,proposal,identity,COMMIT,recipes,exact.clock,store);
+ assert.equal(atLimit.status,'ADOPTED',atLimit.reason);
+ assert.equal(f.storage.getItem(store.key('plan',W,ID)),root);
+ const refreshed={...expired,inventorySavedAt:expired.clock.asOf,inventoryRevision:'confirmed-again'};
+ const next=mid.reference(refreshed,atLimit,identity,{...deps,storage:f.storage});
+ assert.equal(next.status,'PROVISIONAL',next.reason);
+ assert.equal(mid.adopt(f.storage,refreshed,next,identity,COMMIT,recipes,refreshed.clock,store).status,'ADOPTED');
+});

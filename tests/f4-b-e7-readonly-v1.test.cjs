@@ -303,3 +303,24 @@ test('v154 same-week official/manual and next-week owners all resolve the same g
   assert.deepEqual(JSON.parse(JSON.stringify(c.privateBoxRows)),items);
  }
 });
+
+test('Maintenance 12-B: inventory context distinguishes missing, timestamp and owner errors without writes',()=>{
+ const id='manual:'+W,key=scope.scopedKey(W,id);
+ for(const [mutate,reason,phrase] of [
+  [r=>{r.currentInventory=null;r.preparationLatest=null;r.startInventory=null;},'EVENT_INVENTORY_MISSING','登録されていません'],
+  [r=>{r.currentInventory.savedAt='invalid';},'INVALID_SAVED_DATA','保存時刻が不正'],
+  [r=>{r.currentInventory.weekStart='2026-11-23';},'INVALID_SAVED_DATA','対象週が一致しません'],
+  [r=>{r.eventId='manual:foreign';},'INVALID_SAVED_DATA','対象イベント・週'],
+  [r=>{r.currentInventory.savedAt='2026-11-15T13:00:00+09:00';},'INVENTORY_FROM_FUTURE','未来']
+ ]){
+  const store=fixture(),record=JSON.parse(store.getItem(key));
+  mutate(record);put(store,key,record);store.writes.length=0;
+  const before=JSON.stringify([...store.snapshot()]);
+  const result=f4b.readContext(store,deps,instant);
+  assert.equal(result.reason,reason,result.message);
+  assert(result.message.includes(phrase),result.message);
+  assert(result.message.includes('準備タブ'));
+  assert.equal(JSON.stringify([...store.snapshot()]),before);
+  assert.equal(store.writes.length,0);
+ }
+});

@@ -220,6 +220,54 @@ const textNode=(tag,txt,cl)=>{
  const e=doc.createElement(tag);if(txt!==undefined)e.textContent=txt;
  if(cl)e.className=cl;return e;
 };
+function refusalMessage(result,action){
+ const recovery='準備タブで現在庫を確認・保存してから、再提案してください。';
+ const inventory={
+  AGE_EXCEEDED:'食材在庫の保存から30分を超えています。'+recovery,
+  WINDOW_CHANGED:'在庫保存後に時間帯が切り替わりました。'+recovery,
+  TIMESTAMP_INVALID:'在庫の保存時刻が不正です。'+recovery,
+  TIMESTAMP_FUTURE:'在庫の保存時刻が未来です。端末の日時を確認し、'+recovery,
+  WEEK_MISMATCH:'在庫の保存時刻が対象イベントの週に含まれていません。'+recovery,
+  CLOCK_INVALID_OR_OUTSIDE:'現在の時刻・イベント期間を確認してください。'
+ };
+ if(result.inventoryIssue&&Object.hasOwn(inventory,result.inventoryIssue))return inventory[result.inventoryIssue];
+ const reasons={
+  FRESH_MIDWEEK_INVENTORY_REQUIRED:'現在庫の保存時刻・対象週を確認できません。'+recovery,
+  F5_INVENTORY_WINDOW_CHANGED:inventory.WINDOW_CHANGED,
+  F5_INVENTORY_PREDATES_ADOPTION:'前回の採用より古い在庫です。'+recovery,
+  F5_STOCK_INVALID:'食材在庫の内容を確認できません。'+recovery,
+  F5_STOCK_OVER_CAPACITY:'食材在庫がバッグ容量を超えています。在庫とプレイヤー設定を確認してください。',
+  F5_SPECIAL_TEAM_LIMIT:'睡眠編成の特別なポケモンを1匹までにしてください。',
+  SLEEP_PARTIES_NOT_CONFIGURED:'睡眠編成の自動をONにするか、睡眠編成を設定してください。',
+  F5_TWO_QUALIFIED_HEALERS_REQUIRED:'回復性能を満たす主・副ヒーラーが不足しています。スキルLvと発動期待値を確認してください。',
+  F5_HEALER_PAIR_RECOVERY_INSUFFICIENT:'回復性能を満たす主・副ヒーラーが不足しています。スキルLvと発動期待値を確認してください。',
+  F5_HEALER_ROSTER_INSUFFICIENT:'編成に必要な個体が不足しています。ボックスを確認してください。',
+  F5_PLAYER_VALUES_REQUIRED:'プレイヤー設定の鍋・バッグ・フィールドボーナスを確認してください。',
+  F5_BERRY_OR_EX_MODEL_UNVERIFIED:'好物きのみやEXの週替わり効果を確認してください。',
+  F5_M2_EVENT_POT_UNVERIFIED:'イベントの鍋容量条件を確認してください。',
+  F5_PREP_SKILL_INPUT_INVALID:'準備スキルの入力を確認してください。',
+  F5_PROPOSAL_CONTEXT_CHANGED:'提案後に条件・在庫が変更されました。再提案してください。',
+  F5_ADOPTION_CHANGED_SINCE_REVIEW:'提案後に採用済み作戦が変更されました。再提案してください。',
+  F5_BOX_CHANGED_SINCE_REVIEW:'提案後にボックスが変更されました。再提案してください。',
+  F5_CONCURRENT_PLAN_CHANGE:'提案後に作戦が変更されました。再提案してください。',
+  F5_NO_REMAINING_WINDOWS:'対象イベントに提案できる残り時間がありません。',
+  BOX_CHANGED_BEFORE_ADOPTION:'提案後にボックスが変更されました。再提案してください。',
+  SAVED_PLAN_CHANGED_AFTER_REVIEW:'提案後に採用済み作戦が変更されました。再提案してください。',
+  CONCURRENT_PLAN_EDIT:'提案後に作戦が変更されました。再提案してください。'
+ };
+ if(Object.hasOwn(reasons,result.reason))return reasons[result.reason];
+ return action==='adopt'?'作戦を安全に採用できませんでした。保存条件を確認し、再提案してください。':
+  '残期間の作戦を提案できませんでした。現在庫・ボックス・睡眠編成・イベント条件を確認してください。';
+}
+function reviewError(msg=''){
+ const dialog=q('review-dialog'),old=q('review-refusal');
+ if(!msg){old?.remove();return;}
+ if(!dialog?.open)return;
+ const node=old||textNode('p','','modal-error');
+ node.id='review-refusal';node.setAttribute('role','alert');
+ node.textContent=msg+' 提案画面を閉じてから操作してください。';
+ if(!old)dialog.querySelector('.modal-footer').before(node);
+}
 function flash(msg,bad=false){
  const warning=q('e3-warning');if(!warning)return;
  warning.hidden=!msg;warning.textContent=msg||'';
@@ -741,7 +789,7 @@ async function preflight(allowDuring=false){
  if(!bound||data?.eventId!==c.eventId)return null;
  const now=ctx();
  if(now.status!=='CONTEXT_READY'||dataFingerprint(now)!==dataFingerprint(c)){
-  error='イベント・在庫・ボックスが変更されました。もう一度提案してください。';
+  error=now.status!=='CONTEXT_READY'?(now.message||'保存条件を確認してください。'):'イベント・在庫・ボックスが変更されました。もう一度提案してください。';
   renderEffective();return null;
  }
  return c;
@@ -799,11 +847,7 @@ async function proposeDuring(){
    auto,base:deps.baseCore,policy:deps.healerPolicy,store,storage:localStorage,
    initial:!plan,weeklyOptimization:true,manualNights:sleep,prepPreference:pref.status==='READY'?pref:null});
   if(result.status!=='PROVISIONAL'){
-   error=result.reason==='F5_SPECIAL_TEAM_LIMIT'?'睡眠編成の特別なポケモンを1匹までにしてください。':
-     ['F5_TWO_QUALIFIED_HEALERS_REQUIRED','F5_HEALER_PAIR_RECOVERY_INSUFFICIENT'].includes(result.reason)?
-    '回復性能を満たす主・副ヒーラーが不足しています。スキルLvと発動期待値を確認してください。':
-    '残期間の作戦を提案できません：'+result.reason+
-    '。現在庫・ボックス・睡眠編成を確認してください。';
+   error=refusalMessage(result,'propose');
    return;
   }
   draftFingerprint=fingerprint;draft=result;draftPlanRaw=null;
@@ -814,7 +858,7 @@ async function proposeDuring(){
 }
 async function adopt(){
  if(!draft||pending||!bound)return;
- pending=true;q('review-adopt').disabled=true;
+ pending=true;error='';reviewError();q('review-adopt').disabled=true;
  try{
   const partial=draft.stage==='F5_REMAINING_V119';
   let c=await preflight(partial);
@@ -831,14 +875,14 @@ async function adopt(){
   const latest=ctx();
   if(!draft||latest.status!=='CONTEXT_READY'||latest.clock.phase!==(partial?'DURING':'BEFORE')||
    draftFingerprint!==dataFingerprint(latest)){
-   error='提案後に保存内容が変わりました。作戦を再提案してください。';return;
+   error=latest.status!=='CONTEXT_READY'?(latest.message||'保存条件を確認してください。'):'提案後に保存内容が変わりました。作戦を再提案してください。';return;
   }
   c=latest;
   const adopted=partial?mid.adopt(localStorage,c,draft,refs,
    mods.snapshot.upstream.commit,deps.recipes,c.clock,store):
    store.adopt(localStorage,c,draft,refs,
     mods.snapshot.upstream.commit,deps.recipes,c.clock,draftPlanRaw);
-  if(adopted.status!=='ADOPTED'){error='採用保存できませんでした：'+adopted.reason;return;}
+  if(adopted.status!=='ADOPTED'){error=refusalMessage(adopted,'adopt');return;}
   data=c;bound=refs;plan=adopted;draft=null;draftPlanRaw=null;forecastExpanded=false;
   q('review-dialog').close();lastKey='';
   await synchronize(true);
@@ -847,7 +891,7 @@ async function adopt(){
    '現在庫を基準に残期間の作戦を更新しました':'作戦を採用しました');
  }catch(_){error='実個体作戦を安全に保存できませんでした。';}
  finally{pending=false;q('review-adopt').disabled=false;renderEffective();
-  if(error)flash(error,true);}
+  if(error){flash(error,true);reviewError(error);}}
 }
 // The sleep editor has its own fresh Box session, independent of planner readiness.
 const sleepAuto=()=>q('auto-sleep')?.getAttribute('aria-checked')==='true';
@@ -1073,6 +1117,7 @@ q('sleep-dialog')?.addEventListener('close',()=>{
 });
 const realDrop=q('review-dialog');
 if(realDrop)realDrop.addEventListener('close',()=>{
+  reviewError();
  if(!plan||plan.status!=='ADOPTED'){draft=null;draftPlanRaw=null;}
 });
 doc.addEventListener('click',e=>{

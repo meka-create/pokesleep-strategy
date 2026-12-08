@@ -64,14 +64,28 @@
     box.items.length>10000||box.items.some(x=>!plain(x)||
      typeof x.pokemon!=='string'||!Number.isSafeInteger(x.level)))
     return fail('BOX_INVALID','実ボックスの登録状態を確認してください。');
-   const original=deps.scope.read(storage,sel.weekStart,sel.id);
+   const stockRecovery='準備タブで対象イベントの現在庫を確認・保存してください。';
+   let original,timeline;
+   try{original=deps.scope.read(storage,sel.weekStart,sel.id);}
+   catch(e){
+    const owner=e?.message==='食材在庫の所有イベントを検証できません。';
+    return fail('INVALID_SAVED_DATA',(owner?'保存された在庫の対象イベント・週を確認できません。':
+     '保存された食材在庫を読み込めません。')+stockRecovery);
+   }
    if(!original||original.eventId!==sel.id)
-    return fail('EVENT_INVENTORY_MISSING','イベント別の食材在庫がありません。');
-   const timeline=deps.e1.validateInventoryTimeline(original,sel.weekStart);
+    return fail('EVENT_INVENTORY_MISSING','対象イベントの食材在庫が登録されていません。'+stockRecovery);
+   try{timeline=deps.e1.validateInventoryTimeline(original,sel.weekStart);}
+   catch(e){
+    const timestamp=['Timestamp requires an explicit UTC offset.','Invalid timestamp.'].includes(e?.message);
+    const owner=[original.currentInventory,original.preparationLatest,original.startInventory]
+     .some(x=>x&&typeof x==='object'&&x.weekStart!==sel.weekStart);
+    return fail('INVALID_SAVED_DATA',(owner?'在庫の対象週が一致しません。':
+     timestamp?'在庫の保存時刻が不正です。':'保存された食材在庫を検証できません。')+stockRecovery);
+   }
    const stock=timeline.currentInventory;
-   if(!stock)return fail('EVENT_INVENTORY_MISSING','確定済み食材在庫がありません。');
+   if(!stock)return fail('EVENT_INVENTORY_MISSING','確定済み食材在庫が登録されていません。'+stockRecovery);
    if(Date.parse(stock.savedAt)>Date.parse(clock.asOf))
-    return fail('INVENTORY_FROM_FUTURE','指定時刻より未来の在庫を使用できません。');
+    return fail('INVENTORY_FROM_FUTURE','在庫の保存時刻が未来になっています。端末の日時を確認し、'+stockRecovery);
    const player=readJson(storage,K.player);
    if(player!==null&&(player.version!==1||!plain(player.bonuses)))
     return fail('PLAYER_INVALID','プレイヤー情報が不正です。');
