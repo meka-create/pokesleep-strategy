@@ -2,7 +2,8 @@
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
 from playwright.sync_api import sync_playwright
-import functools, json, threading
+import functools, json, threading, subprocess
+from urllib.parse import quote
 
 ROOT=Path(__file__).resolve().parents[1]
 class Quiet(SimpleHTTPRequestHandler):
@@ -123,6 +124,99 @@ try:
         assert updated['confirmed']['fields']['source']['name']=='ごちそうウィーク・更新版'
         assert updated['confirmed']['fields']['source']['upstreamRevision']=='b'*40
         assert updated['confirmed']['fields']['source']['verifiedEffects']['ingredient']==1
+
+        # Maintenance 12-I: save a separate manual event on the same week.
+        page.locator('#event-details').evaluate('(el)=>el.open=true')
+        selection(page,'')
+        set_value(page,'#event-field','トープ洞窟')
+        set_value(page,'#event-food','dessert')
+        page.locator('#event-camp').click()
+        page.locator('#event-save').click()
+        manual='manual:'+WEEK
+        manual_key='pokesleep-strategy-u3-e3-v1:'+WEEK+':'+quote(manual,safe='')+':conditions'
+        saved_auto=page.evaluate('k=>localStorage.getItem(k)',CONDITION)
+        saved_manual=page.evaluate('k=>localStorage.getItem(k)',manual_key)
+        assert json.loads(saved_manual)['confirmed']['fields']['field']=='トープ洞窟'
+        assert json.loads(saved_manual)['confirmed']['fields']['camp'] is False
+
+        # Reproduce the reported defect against the exact v187 HTML, in a
+        # separate synthetic browser context. The rest of its runtime is unchanged.
+        old_html=subprocess.check_output(['git','show',
+            'bca979532c4ac172f9768039412bfea0639a4a90:app/U3_Strategy_UI_20261109_v50_E7.html'],
+            cwd=ROOT).decode('utf-8')
+        old_context=browser.new_context(timezone_id='Asia/Tokyo',viewport={'width':393,'height':852})
+        old_context.route('https://api.github.com/repos/nitoyon/pokesleep-tool/commits/main',remote)
+        old_context.route('https://raw.githubusercontent.com/nitoyon/pokesleep-tool/**',remote)
+        old_context.route('**/app/U3_Strategy_UI_20261109_v50_E7.html*',
+                          lambda route:route.fulfill(content_type='text/html',body=old_html))
+        old_page=old_context.new_page()
+        old_page.add_init_script('Object.entries('+json.dumps(page.evaluate(
+            '()=>Object.fromEntries(Object.entries(localStorage))'),ensure_ascii=False)+
+            ').forEach(([k,v])=>localStorage.setItem(k,v))')
+        old_page.goto(BASE+'app/U3_Strategy_UI_20261109_v50_E7.html?previewNow=2026-11-14T12:00')
+        old_page.locator('#event-details').evaluate('(el)=>el.open=true')
+        old_page.wait_for_function('id=>[...document.querySelector("#event-source-select").options].some(o=>o.value===id)',arg=EVENT_ID)
+        selection(old_page,EVENT_ID)
+        assert old_page.locator('#event-save').is_visible()
+        old_page.locator('#event-save').click()
+        assert record(old_page)['confirmed']['fields']['field']=='トープ洞窟'
+        assert record(old_page)['confirmed']['revision']!=json.loads(saved_auto)['confirmed']['revision']
+        old_context.close()
+
+        def wait_owner(owner,field):
+            page.wait_for_function("""args=>{
+              const p=JSON.parse(localStorage.getItem(args[0])||'null');
+              return p?.id===args[1]&&new URL(location.href).searchParams.get('eventId')===args[1]&&
+               document.querySelector('#event-field')?.value===args[2]&&document.readyState!=='loading';
+            }""",arg=[POINTER,owner,field],timeout=20000)
+            page.locator('#event-details').evaluate('(el)=>el.open=true')
+            assert page.locator('#event-save').is_hidden()
+
+        # Dirty selector cancellation preserves the old manual form and both ledgers.
+        set_value(page,'#event-food','salad')
+        selection(page,EVENT_ID)
+        page.locator('#e7-feedback-dialog').wait_for(state='visible')
+        page.locator('#e7-feedback-cancel').click()
+        assert page.locator('#event-source-select').input_value()==''
+        assert page.locator('#event-food').input_value()=='salad'
+        assert page.locator('#event-save').is_visible()
+        assert page.evaluate('k=>localStorage.getItem(k)',manual_key)==saved_manual
+        selection(page,EVENT_ID)
+        page.locator('#e7-feedback-ok').click()
+        wait_owner(EVENT_ID,'シアンの砂浜')
+        assert page.locator('#event-food').input_value()=='all'
+        assert page.locator('#event-camp').get_attribute('aria-checked')=='true'
+        assert page.evaluate('k=>localStorage.getItem(k)',CONDITION)==saved_auto
+
+        # Manual selection at the same date recalls a different owner.
+        selection(page,'')
+        wait_owner(manual,'トープ洞窟')
+        assert page.locator('#event-food').input_value()=='dessert'
+        assert page.evaluate('k=>localStorage.getItem(k)',manual_key)==saved_manual
+
+        # New manual week remains a draft, and a date change back recalls
+        # the saved manual event before any save (cancel preserves old input).
+        other_week='2026-11-23'
+        set_value(page,'#event-start',other_week)
+        set_value(page,'#event-field','ラピスラズリ湖畔')
+        set_value(page,'#event-food','curry')
+        page.locator('#event-save').click()
+        other='manual:'+other_week
+        wait_owner(other,'ラピスラズリ湖畔')
+        set_value(page,'#event-food','salad')
+        set_value(page,'#event-start',WEEK)
+        page.locator('#e7-feedback-dialog').wait_for(state='visible')
+        page.locator('#e7-feedback-cancel').click()
+        assert page.locator('#event-start').input_value()==other_week
+        assert page.locator('#event-food').input_value()=='salad'
+        set_value(page,'#event-start',WEEK)
+        page.locator('#e7-feedback-ok').click()
+        wait_owner(manual,'トープ洞窟')
+        assert page.evaluate('k=>localStorage.getItem(k)',manual_key)==saved_manual
+        selection(page,EVENT_ID)
+        wait_owner(EVENT_ID,'シアンの砂浜')
+        assert page.evaluate('k=>localStorage.getItem(k)',CONDITION)==saved_auto
+        print('Maintenance 12-I: reproduced v187 overwrite; auto/manual recall, same-week owners, dirty cancel, exact condition bytes PASS')
 
         STATE['offline']=True
         page.reload(wait_until='domcontentloaded')

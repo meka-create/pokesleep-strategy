@@ -778,6 +778,9 @@ const EVENT_UPSTREAM_URL='https://raw.githubusercontent.com/nitoyon/pokesleep-to
  // correction to the upcoming 11/16 event. Live and validated LKG take priority.
 const EVENT_EMBEDDED_SNAPSHOT=[{"name":"dream shard week 3","start":"2026-11-23T04:00:00","end":"2026-11-30T04:00:00","target":{},"effects":{"skillTrigger":1.25,"dreamShard":1.5}},{"name":"bountiful banquet week vol1","start":"2026-11-16T04:00:00","end":"2026-11-23T04:00:00","effects":{"extraIng":"nuts","ingredient":1,"carryLimitAdd":10},"target":{"specialty":"Ingredients"}},{"name":"meal prep week vol1","start":"2026-11-09T04:00:00","end":"2026-11-16T04:00:00","effects":{"dish":1.25},"target":{}},{"name":"halloween 2026","start":"2026-10-26T04:00:00","end":"2026-11-02T04:00:00","effects":{"ingredient":1,"skillTrigger":1.25,"skillLevel":3,"fixedBerries":["ghost",null,null],"fixedAreas":[0,7]},"target":{"type":["ghost"]}},{"name":"packed portion cooking week 3","start":"2026-10-05T04:00:00","end":"2026-10-12T04:00:00","effects":{"ingredient":1,"skillIngredient":1.5,"dish":1.25,"energyFromDish":5,"potSize":2},"target":{"specialty":"Ingredients"}},{"name":"pursue mewtwo 2nd week","start":"2026-09-21T04:00:00","end":"2026-09-28T04:00:00","effects":{"ingredient":1,"skillTrigger":1.5,"skillLevel":5,"globalCarryLimitAdd":15,"bigBerry":"mewtwo2","fixedBerries":["psychic",null,null],"fixedAreas":[0,7]},"target":{"type":["psychic"]}},{"name":"pursue mewtwo 1st week","start":"2026-09-14T04:00:00","end":"2026-09-21T04:00:00","effects":{"ingredient":1,"skillTrigger":1.5,"skillLevel":2,"globalCarryLimitAdd":8,"bigBerry":"mewtwo1","fixedBerries":["psychic",null,null],"fixedAreas":[0,7]},"target":{"type":["psychic"]}},{"name":"collaboration week","start":"2026-08-17T04:00:00","end":"2026-08-24T04:00:00","effects":{"dish":1.25,"skillTrigger":1.25},"target":{}},{"name":"summer festival 2026","start":"2026-08-10T04:00:00","end":"2026-08-17T04:00:00","effects":{"dish":1.5},"target":{}},{"name":"third anniversary fest week 2","start":"2026-07-20T04:00:00","end":"2026-07-27T04:00:00","effects":{"dish":1.5},"target":{}},{"name":"third anniversary fest week 1","start":"2026-07-13T04:00:00","end":"2026-07-20T04:00:00","effects":{"skillTrigger":1.5},"target":{}},{"name":"latios and the soul dew 2nd week","start":"2026-06-15T04:00:00","end":"2026-06-22T04:00:00","effects":{"ingredient":1,"skillTrigger":1.5,"skillLevel":5,"fixedBerries":["dragon",null,null],"fixedAreas":[0,4,6,7]},"target":{"type":["dragon"]}},{"name":"latios and the soul dew 1st week","start":"2026-06-08T04:00:00","end":"2026-06-15T04:00:00","effects":{"ingredient":1,"skillTrigger":1.5,"skillLevel":2,"fixedBerries":["dragon",null,null],"fixedAreas":[0,4,6,7]},"target":{"type":["dragon"]}},{"name":"buncha berries week part 2","start":"2026-05-11T04:00:00","end":"2026-05-18T04:00:00","effects":{"berry":1,"berryBurst":1.4,"carryLimitMul":1.5},"target":{"specialty":"Berries"}},{"name":"spring festival 2026","start":"2026-04-27T04:00:00","end":"2026-05-04T04:00:00","effects":{"dish":1.5},"target":{}},{"name":"latias research 2nd week","start":"2026-04-13T04:00:00","end":"2026-04-20T04:00:00","effects":{"berry":1,"skillTrigger":1.25,"skillLevel":5,"ingredient":1,"carryLimitAdd":15},"target":{"specialty":"Skills"}},{"name":"latias research 1st week","start":"2026-04-06T04:00:00","end":"2026-04-13T04:00:00","effects":{"skillTrigger":1.25,"skillLevel":2,"ingredient":1,"carryLimitAdd":8},"target":{"specialty":"Skills"}},{"name":"dream shard week 2","start":"2026-03-16T04:00:00","end":"2026-03-23T04:00:00","effects":{"skillTrigger":1.25,"dreamShard":1.5},"target":{}},{"name":"pokemon day celebration vol1","start":"2026-03-02T04:00:00","end":"2026-03-09T04:00:00","effects":{"dish":1.25,"skillTrigger":1.25,"skillLevel":1},"target":{}},{"name":"valentine 2026","start":"2026-02-09T04:00:00","end":"2026-02-16T04:00:00","effects":{"dish":1.5,"skillIngredient":1.25},"target":{}},{"name":"super skill week part 3","start":"2026-01-19T04:00:00","end":"2026-01-26T04:00:00","effects":{"skillTrigger":1.5,"skillLevel":3},"target":{"specialty":"Skills"}},{"name":"new year 2026 2nd week","start":"2026-01-05T04:00:00","end":"2026-01-12T04:00:00","effects":{"dish":1.25},"target":{}}];
 let eventCandidates=[],pendingEventSource=null,manualSourceRequested=false;
+ // Track the last committed date input, not transient input events. A recall
+ // must evaluate dirtiness against the form BEFORE the navigation gesture.
+ let eventStartBeforeChange=$('#event-start').value;
 function eventCandidateId(x){return 'pokesleep-tool:'+x.name+':'+x.start.slice(0,10);}
 function normalizeEventCandidates(data){
  if(!data||!Array.isArray(data.bonus)||data.bonus.length>1000)throw Error('Unexpected events payload');
@@ -959,7 +962,7 @@ function e6UpdateFieldArt(){
  else card.style.removeProperty('--field-art');
 }
 function syncEventControls(){
- $('#event-start').value=eventInfo.start;
+ $('#event-start').value=eventStartBeforeChange=eventInfo.start;
  $('#event-field').value=eventInfo.field;$('#event-food').value=eventInfo.food;
  setSwitch('event-camp',eventInfo.camp);
  applySavedBerryEntry();
@@ -990,6 +993,8 @@ function updateEventConditionSummary(){
 $('#event-source-select').addEventListener('change',()=>{
  const id=$('#event-source-select').value;
  if(!id){
+  const date=$('#event-start').value;
+  if(validWeek(date)&&e7TryRecall({weekStart:date,id:'manual:'+date},populateEventOptions))return;
   pendingEventSource=null;
   manualSourceRequested=Boolean(eventInfo.source);
   for(const id of ['#e6-berry-main','#e6-berry-sub1','#e6-berry-sub2','#e6-ex-effect'])$(id).value='';
@@ -998,13 +1003,16 @@ $('#event-source-select').addEventListener('change',()=>{
   const source=eventCandidates.find(x=>x.id===id)||
    (eventInfo.source?.id===id?eventInfo.source:null)||
    (pendingEventSource?.id===id?pendingEventSource:null);
-  if(!source)return;
+  if(!source){populateEventOptions();return;}
+  // A saved event is navigation, not a new draft or an implicit F2 update.
+  // Restore the native/custom selector before checking unsaved changes.
+  if(e7TryRecall({weekStart:source.start,id:source.id},populateEventOptions))return;
   const before=$('#event-start').value;
   const sameSaved=source.id===eventInfo.source?.id&&source.start===eventInfo.start;
    pendingEventSource=sameSaved&&source.upstreamRevision===eventInfo.source?.upstreamRevision?
     null:structuredClone(source);
   manualSourceRequested=false;
-  $('#event-start').value=source.start;
+  $('#event-start').value=eventStartBeforeChange=source.start;
   if(source.foodAll)$('#event-food').value='all';
   if(source.id!==eventInfo.source?.id){
    for(const id of ['#e6-berry-main','#e6-berry-sub1','#e6-berry-sub2','#e6-ex-effect'])$(id).value='';
@@ -1065,7 +1073,7 @@ $('#f2-update-source').addEventListener('click',()=>{
  updateEventConditionSummary();
  render(); // The existing Save button explicitly confirms updated metadata.
 });
-importPrepFromU2();syncEventControls();if(!e3Selected)$('#event-start').value='';updateU2Link();
+importPrepFromU2();syncEventControls();if(!e3Selected)$('#event-start').value=eventStartBeforeChange='';updateU2Link();
 refreshInventory();
 function getPlan(){return applied;}
 function currentRecipes(plan=getPlan()){return RECIPES[plan.foodMode];}
@@ -1458,6 +1466,15 @@ function eventBlockers(){
 // The E3/E4 state wrapper replaces render after listeners are registered.
  // Resolve render when the event fires, not while registering a stale reference.
  ['event-start','event-food','event-field'].forEach(id=>$('#'+id).addEventListener('change',()=>{
+  if(id==='event-start'){
+   const date=$('#event-start').value,previous=eventStartBeforeChange;
+   if(date!==previous&&!currentEventChoice()&&validWeek(date)&&
+      e7TryRecall({weekStart:date,id:'manual:'+date},()=>{
+       $('#event-start').value=previous;
+       e7RefreshEventActions();
+      }))return;
+   eventStartBeforeChange=date;
+  }
   const field=$('#event-field').value;
   if(field!==berryFormField&&(field.endsWith('EX')||berryFormField?.endsWith('EX'))){
    for(const id of ['e6-berry-main','e6-berry-sub1','e6-berry-sub2','e6-ex-effect']){
@@ -1481,11 +1498,14 @@ $('#event-save').onclick=()=>{
   control?.scrollIntoView({block:'center',behavior:'instant'});control?.focus({preventScroll:true});
   showToast('同じきのみは選択できません。異なるきのみを選んでください。',true);return;
  }
- importPrepFromU2();
  const source=manualSourceRequested?null:pendingEventSource?clone(pendingEventSource):
   (eventInfo.start===d?clone(eventInfo.source||null):null);
  const id=source?.id||'manual:'+d;
  const same=d===eventInfo.start&&e3Selected?.id===id;
+ // Defensive save gate: a missed/queued selection must never turn a recall
+ // into an overwrite. Only an already-open owner can edit saved conditions.
+ if(!same&&e7TryRecall({weekStart:d,id}))return;
+ importPrepFromU2();
  const prep=same?normalizePrep(eventInfo.prep):readEventPrep(source,d);
  const next={start:d,field:$('#event-field').value,food:$('#event-food').value,camp:switchOn('event-camp'),
   source,prep,berrySetup:readBerryEntry()};
@@ -1507,6 +1527,9 @@ $('#event-save').onclick=()=>{
    const r=E1.validateConditionLedger(JSON.parse(oldLedger));
    if(r.weekStart!==d||r.eventId!==id)throw Error('Corrupt ledger');
   }
+  // A partial/unreadable saved pair is not a new event. Do not overwrite
+  // orphaned data that the validated calendar deliberately cannot open.
+  if(switching&&(oldPlan!==null||oldLedger!==null))throw Error('Existing event is not open');
  }catch(e){showToast('保存済みイベントを読み取れません。上書きせず保護しました。',true);return;}
  if(switching&&e3Selected&&!storeState()){
   showToast('現在の作戦を保存できませんでした。イベント切替を中止しました。',true);return;
@@ -1711,6 +1734,16 @@ function e7MoveMonth(direction){
  const next=new Date(Date.UTC(y,m-1+direction,1,12));
  if(next.getUTCFullYear()<2020||next.getUTCFullYear()>2100)return;
  e7CalendarMonth=next.toISOString().slice(0,7);renderE7Calendar();
+}
+// Match the full existing owner, using the same validated index as the
+// calendar. Restore the initiating control before the shared confirmation;
+// cancellation then leaves the complete previous draft untouched.
+function e7TryRecall(selection,restoreControl){
+ if(!e7SavedEvents().some(e=>e.selection.weekStart===selection.weekStart&&
+    e.selection.id===selection.id))return false;
+ restoreControl?.();
+ void e7OpenSavedEvent(selection);
+ return true;
 }
 async function e7OpenSavedEvent(selection){
  // Revalidate immediately before switching: storage may have changed
