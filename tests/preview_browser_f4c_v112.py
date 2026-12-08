@@ -467,6 +467,46 @@ try:
         page.locator('#sleep-close').click()
         assert not errors,errors
         print('Maintenance 12-A: Monday manual edit, F5 adoption, exact midnight, scoped copy PASS')
+        # Maintenance 12-B/C: keep the existing plan untouched during failed re-proposals
+        # and during an expired adoption review. The synthetic fixture simulates an
+        # explicitly confirmed re-save; no clock or save timestamp is changed by the planner.
+        page.locator('#auto-sleep').click()
+        def confirm_stock_at(stamp,revision):
+            page.evaluate("""args=>{
+              const [key,at,rev]=args,record=JSON.parse(localStorage.getItem(key));
+              Object.assign(record.currentInventory,{savedAt:at,revision:rev});
+              localStorage.setItem(key,JSON.stringify(record));
+            }""",[stock_key,stamp,revision])
+        def replan_at(stamp):
+            page.goto(BASE.replace('2026-11-16T00:10',stamp),wait_until='domcontentloaded')
+            return page.locator('#e3-next[data-action="F5_REPROPOSE"]:not([disabled])')
+        protected=page.evaluate('(ks)=>ks.map(k=>localStorage.getItem(k))',[plan_key,partial_key])
+        confirm_stock_at('2026-11-17T11:09:00+09:00','maintenance12-c-old')
+        replan_at('2026-11-17T11:40').click()
+        page.wait_for_function("()=>document.getElementById('e3-warning').textContent.includes('30分を超えています')")
+        assert '準備タブ' in page.locator('#e3-warning').inner_text()
+        assert not page.locator('#review-dialog').is_visible()
+        confirm_stock_at('2026-11-17T11:55:00+09:00','maintenance12-c-window')
+        replan_at('2026-11-17T12:00').click()
+        page.wait_for_function("()=>document.getElementById('e3-warning').textContent.includes('時間帯が切り替わりました')")
+        assert '30分' not in page.locator('#e3-warning').inner_text()
+        confirm_stock_at('2026-11-17T12:00:00+09:00','maintenance12-c-confirmed')
+        replan_at('2026-11-17T12:01').click()
+        page.locator('#review-dialog').wait_for(state='visible',timeout=90000)
+        page.evaluate("""()=>{const u=new URL(location.href);u.searchParams.set('previewNow','2026-11-17T12:31');history.replaceState(null,'',u)}""")
+        page.locator('#review-adopt').click()
+        page.locator('#review-refusal').wait_for(state='visible')
+        assert '30分を超えています' in page.locator('#review-refusal').inner_text()
+        assert '準備タブ' in page.locator('#review-refusal').inner_text()
+        page.locator('#review-cancel').click()
+        confirm_stock_at('2026-11-17T12:31:00+09:00','maintenance12-c-reconfirmed')
+        replan_at('2026-11-17T12:32').click()
+        page.locator('#review-dialog').wait_for(state='visible',timeout=90000)
+        assert not page.locator('#review-refusal').count()
+        page.locator('#review-cancel').click()
+        assert page.evaluate('(ks)=>ks.map(k=>localStorage.getItem(k))',[plan_key,partial_key])==protected
+        assert not errors,errors
+        print('Maintenance 12-B/C: auto sleep, age/window notices, review refusal and re-confirmation PASS')
         # Use a separate Box to exercise display order independently of F1 eligibility.
         picker_context=browser.new_context(viewport={'width':393,'height':852},timezone_id='Asia/Tokyo')
         picker=picker_context.new_page()

@@ -11,7 +11,8 @@
 })(typeof globalThis!=='undefined'?globalThis:null,function(){
  'use strict';
  const PREFIX='pokesleep-strategy-f5-v119:partial:',HOUR=3600000;
- const fail=reason=>Object.freeze({status:'BLOCKED',reason,weeklyEnergyCertified:false});
+ const fail=(reason,inventoryIssue)=>Object.freeze({status:'BLOCKED',reason,weeklyEnergyCertified:false,
+  ...(inventoryIssue?{inventoryIssue}:{})});
  const plain=x=>!!x&&typeof x==='object'&&!Array.isArray(x);
  const finite=x=>typeof x==='number'&&Number.isFinite(x);
  const five=x=>Array.isArray(x)&&x.length===5&&new Set(x).size===5;
@@ -37,11 +38,16 @@
   Date.parse(w.startsAt)<=anchor?'ACTIVE_REMAINDER':'FUTURE_FORECAST';
  function anchorIssue(clock,anchor){
   const now=Date.parse(clock?.asOf);
-  if(clock?.phase!=='DURING'||!Number.isFinite(now)||!Number.isFinite(anchor)||
-   anchor<Date.parse(clock.startsAt)||anchor>=Date.parse(clock.endsAt)||
-   now<anchor||now-anchor>30*60000)return 'FRESH_MIDWEEK_INVENTORY_REQUIRED';
+  const fresh=inventoryIssue=>({reason:'FRESH_MIDWEEK_INVENTORY_REQUIRED',inventoryIssue});
+  // Original gates and precedence are unchanged; detail is diagnostic only.
+  if(clock?.phase!=='DURING'||!Number.isFinite(now))return fresh('CLOCK_INVALID_OR_OUTSIDE');
+  if(!Number.isFinite(anchor))return fresh('TIMESTAMP_INVALID');
+  if(anchor<Date.parse(clock.startsAt)||anchor>=Date.parse(clock.endsAt))return fresh('WEEK_MISMATCH');
+  if(now<anchor)return fresh('TIMESTAMP_FUTURE');
+  if(now-anchor>30*60000)return fresh('AGE_EXCEEDED');
   const active=clock.windows.find(w=>Date.parse(w.startsAt)<=anchor&&anchor<Date.parse(w.endsAt));
-  return !active||now>=Date.parse(active.endsAt)?'F5_INVENTORY_WINDOW_CHANGED':null;
+  return !active||now>=Date.parse(active.endsAt)?
+   {reason:'F5_INVENTORY_WINDOW_CHANGED',inventoryIssue:'WINDOW_CHANGED'}:null;
  }
  const idsOK=(ids,identity)=>Array.isArray(ids)&&ids.every(id=>identity.byId.has(id));
  const sameLine=(a,b)=>a.join('|')===b.join('|');
@@ -150,7 +156,7 @@
     return fail('F5_CONTEXT_OR_PREVIOUS_PLAN_REQUIRED');
    const anchor=Date.parse(ctx.inventorySavedAt);
    const issue=anchorIssue(ctx.clock,anchor);
-   if(issue)return fail(issue);
+   if(issue)return fail(issue.reason,issue.inventoryIssue);
    const clock=deps.weekClock.build(ctx.weekStart,ctx.inventorySavedAt);
    if(clock.status!=='TIMELINE_READY'||clock.windowCount!==29||
     (!initial&&(!Array.isArray(previous.slots)||previous.slots.length!==29)))
@@ -849,7 +855,7 @@
     proposal.sourceCommit!==sourceCommit)
     return fail('F5_PROPOSAL_CONTEXT_CHANGED');
    const freshness=anchorIssue(clock,Date.parse(proposal.inventorySavedAt));
-   if(freshness)return fail(freshness);
+   if(freshness)return fail(freshness.reason,freshness.inventoryIssue);
    const currentRoot=storage.getItem(oldKey(store,ctx));
    const currentPartial=storage.getItem(key(ctx));
    if(currentRoot!==proposal.rootPlanRaw||
