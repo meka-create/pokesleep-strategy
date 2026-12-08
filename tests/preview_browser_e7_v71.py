@@ -184,7 +184,18 @@ try:
         # Re-selecting a saved owner now uses the same dirty-discard confirmation
         # as the calendar. The unsaved manual-source draft must not be saved.
         f.locator('#e7-feedback-dialog').wait_for(state='visible')
+        # Same-owner recall replaces the document; the saved event's
+        # details card can be collapsed on load. Wait for the new document
+        # before opening it, rather than waiting on a hidden Delete button.
+        f.locator('body').evaluate('(el)=>el.dataset.beforeRecall="true"')
         f.locator('#e7-feedback-ok').click()
+        page.wait_for_function("""()=>{
+          const d=document.getElementById('view-plan')?.contentDocument;
+          return d?.readyState==='complete'&&d.body?.dataset.beforeRecall!== 'true'&&
+            d.querySelector('#event-source-select')?.value==='official-nov-event';
+        }""",timeout=20000)
+        f=plan(page)
+        f.locator('#event-details').evaluate('(el)=>el.open=true')
         f.locator('#e7-event-delete').wait_for(state='visible')
         assert not f.locator('#event-save').is_visible()
         assert f.locator('#e6-dev').count()==0
