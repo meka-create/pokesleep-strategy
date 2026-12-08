@@ -1468,7 +1468,10 @@ function eventBlockers(){
  ['event-start','event-food','event-field'].forEach(id=>$('#'+id).addEventListener('change',()=>{
   if(id==='event-start'){
    const date=$('#event-start').value,previous=eventStartBeforeChange;
-   if(date!==previous&&!currentEventChoice()&&validWeek(date)&&
+   // Returning the date field to the currently open manual owner is an
+   // ordinary edit reversal, not navigation or a request to discard other edits.
+   const sameManual=e3Selected?.weekStart===date&&e3Selected.id==='manual:'+date;
+   if(date!==previous&&!sameManual&&!currentEventChoice()&&validWeek(date)&&
       e7TryRecall({weekStart:date,id:'manual:'+date},()=>{
        $('#event-start').value=previous;
        e7RefreshEventActions();

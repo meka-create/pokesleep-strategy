@@ -181,6 +181,10 @@ try:
         f.locator('#event-source-select').evaluate("""(el,value)=>{
           el.value=value;el.dispatchEvent(new Event('change',{bubbles:true}));
         }""",official)
+        # Re-selecting a saved owner now uses the same dirty-discard confirmation
+        # as the calendar. The unsaved manual-source draft must not be saved.
+        f.locator('#e7-feedback-dialog').wait_for(state='visible')
+        f.locator('#e7-feedback-ok').click()
         f.locator('#e7-event-delete').wait_for(state='visible')
         assert not f.locator('#event-save').is_visible()
         assert f.locator('#e6-dev').count()==0
