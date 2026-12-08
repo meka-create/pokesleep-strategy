@@ -677,6 +677,79 @@ try:
                 assert zero_ex['slots'][1]['energyForecast']==after_ex['slots'][1]['energyForecast']
                 assert zero_ex['slots'][zero_ex['anchorIndex']]['teamIds']==after_ex['slots'][after_ex['anchorIndex']]['teamIds']
                 ex_next.wait_for(state='hidden')
+            # Maintenance 12-I: round trip through a different saved owner,
+            # preserving actual F4/F5 adoptions, inventory, prep skills and EX.
+            # Use a validated synthetic catalog independent of the live network.
+            if source:
+                ex_context.route('https://api.github.com/repos/nitoyon/pokesleep-tool/commits/main',
+                                 lambda route:route.abort())
+                ex_page.evaluate("""week=>{
+                  const f=PokeE7F2Catalog;
+                  const c=f.prepare({bonus:[{name:'synthetic skill week',
+                    start:week+'T04:00:00',end:'2026-11-23T04:00:00',
+                    effects:{skillTrigger:1.5,skillLevel:3},target:{specialty:'Skills'}}],drowsy:[]},
+                    {events:{'synthetic skill week':'検証用スキルウィーク更新版'}},
+                    {revision:'b'.repeat(40),checkedAt:'2026-11-18'});
+                  localStorage.setItem(f.KEY,JSON.stringify(c));
+                }""",week)
+                ex_page.reload(wait_until='domcontentloaded')
+                ex_page.locator('#week-plan-body').wait_for(state='visible')
+            other_week=week if source else '2026-11-23'
+            other_id='manual:'+other_week
+            other_cond=record(other_id,None)
+            other_cond['weekStart']=other_cond['confirmed']['weekStart']=other_week
+            other_plan=plan(other_id,None)
+            other_plan['weekStart']=other_plan['eventInfo']['start']=other_week
+            other_base='pokesleep-strategy-u3-e3-v1:'+other_week+':'+quote(other_id,safe="~!*'()-._")
+            ex_page.evaluate("""records=>{
+              for(const [k,v] of Object.entries(records))localStorage.setItem(k,JSON.stringify(v));
+            }""",{other_base+':conditions':other_cond,other_base+':plan':other_plan})
+            def owned_bytes():
+                owner=week+':'+quote(event_id,safe="~!*'()-._")
+                # The historical UI plan may update its display-only day cursor.
+                # Every real adoption and all other owner-scoped bytes must match.
+                return ex_page.evaluate("""args=>Object.fromEntries(Object.entries(localStorage)
+                  .filter(([k])=>k.includes(args[0])&&k!==args[1]))""",
+                  [owner,key('plan',event_id)])
+            def pick(selector,value):
+                ex_page.locator(selector).evaluate("""(el,value)=>{
+                  el.value=value;el.dispatchEvent(new Event('change',{bubbles:true}));
+                }""",value)
+            def wait_saved(owner,expected_field):
+                ex_page.wait_for_function("""args=>
+                  new URL(location.href).searchParams.get('eventId')===args[0]&&
+                  document.querySelector('#event-field')?.value===args[1]&&
+                  document.readyState!=='loading'""",arg=[owner,expected_field],timeout=20000)
+                ex_page.locator('#event-details').evaluate('(e)=>e.open=true')
+                assert ex_page.locator('#event-save').is_hidden()
+            bytes_before=owned_bytes()
+            info_before=ex_page.evaluate('k=>JSON.parse(localStorage.getItem(k)).eventInfo',key('plan',event_id))
+            assert adopted_key in bytes_before and partial_key in bytes_before and stock_key in bytes_before
+            ex_page.locator('#event-details').evaluate('(e)=>e.open=true')
+            if source:
+                pick('#event-source-select','')
+            else:
+                pick('#event-start',other_week)
+            wait_saved(other_id,'シアンの砂浜')
+            if source:
+                ex_page.wait_for_function("""id=>[...document.querySelector('#event-source-select').options]
+                  .some(o=>o.value===id)""",arg=event_id)
+                pick('#event-source-select',event_id)
+            else:
+                pick('#event-start',week)
+            wait_saved(event_id,field)
+            ex_page.locator('#week-plan-body').wait_for(state='visible')
+            ex_next.wait_for(state='hidden')
+            assert owned_bytes()==bytes_before
+            assert ex_page.evaluate('k=>JSON.parse(localStorage.getItem(k)).eventInfo',key('plan',event_id))==info_before
+            assert [ex_page.locator('#e6-berry-main').input_value(),
+                    ex_page.locator('#e6-berry-sub1').input_value(),
+                    ex_page.locator('#e6-berry-sub2').input_value()]==['フェアリー','エスパー','みず']
+            assert ex_page.locator('#e6-ex-effect').input_value()==('skill' if source else 'ingredient')
+            ex_page.reload(wait_until='domcontentloaded')
+            ex_page.locator('#week-plan-body').wait_for(state='visible')
+            assert owned_bytes()==bytes_before
+            print('Maintenance 12-I F4/F5 actual owner round trip + reload PASS: '+event_id)
             # A new inventory revision must not display or reuse the old extra.
             ex_page.evaluate("""k=>{
               const record=JSON.parse(localStorage.getItem(k));
