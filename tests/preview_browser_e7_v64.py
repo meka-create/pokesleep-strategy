@@ -142,7 +142,7 @@ try:
    # whether the specimen is selected or not. Checkmark lives above right, never
    # consuming nickname line width.
    plan.locator('#sleep-open').evaluate('(el)=>el.click()')
-   assert plan.locator('#sleep-dialog').is_visible()
+   assert plan.locator('#sleep-manual').is_visible()
    plan.locator('#sleep-change').click()
    assert plan.locator('#edit-dialog').is_visible()
    grid=plan.locator('#pick-grid')
@@ -185,7 +185,7 @@ try:
     else:
      assert not info['checkVisible'],(width,info)
    plan.locator('#edit-close').click()
-   plan.locator('#sleep-close').click()
+   plan.locator('#sleep-open').click()
   assert not errors,errors
   browser.close()
 finally:

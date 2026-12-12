@@ -935,6 +935,7 @@
     p.autoSleep!==ctx.autoSleep;
    return {status:stale?'STALE_ADOPTED':'ADOPTED',
     ...(stale?{reason:'F5_SAVED_INPUTS_CHANGED'}:{}),
+    displayRoot:original,
     plan:{...p,previousWeekCarryUnknown:original===null||original.previousWeekCarryUnknown===true},
     revision:raw,slots:p.slots.map(w=>({...w,
      teamIndices:w.teamIds.map(id=>identity.byId.get(id))}))};
@@ -1004,7 +1005,9 @@
     sourceMode:proposal.m1Reference?
     (proposal.eventSourceId?'VERIFIED_EVENT_LIGHTWEIGHT_REFERENCE':'M1_NEUTRAL_LIGHTWEIGHT'):
     proposal.officialEffectsExcluded?'UNBONUSED_EVENT_REFERENCE':'NEUTRAL',
-    weeklyEnergyCertified:false,slots,revision:rev()};
+    weeklyEnergyCertified:false,slots,revision:rev(),
+    ...(ctx.inputBasis?{inputBasis:ctx.inputBasis}:{}),
+    ...(identity.rows?store.displaySnapshot(slots,identity,baseline,proposal.anchorIndex,old):{})};
    const issue=shape(record,clock,recipes,currentPartial===null&&currentRoot===null);
    if(issue)return fail('PROPOSED_'+issue);
    if(!baseline&&breakfastSlot(record)&&!breakfastAdjustment(record,ctx,recipes,ingredients)?.same)
@@ -1043,10 +1046,11 @@
     storage.getItem(oldKey(store,ctx))!==currentRoot)
     return fail('F5_CONCURRENT_PLAN_CHANGE');
    const raw=JSON.stringify(record);
-   storage.setItem(key(ctx),raw);
+   if(ctx.undoWrites)store.commitLocal(storage,[[key(ctx),currentPartial,raw],...ctx.undoWrites(record.revision)]);
+   else storage.setItem(key(ctx),raw);
    if(storage.getItem(key(ctx))!==raw)return fail('F5_WRITE_NOT_CONFIRMED');
    return read(storage,ctx,identity,sourceCommit,recipes,clock,store);
   }catch(_){return fail('F5_ADOPTION_FAILED_WITHOUT_CONFIRMED_SAVE');}
  }
- return Object.freeze({key,reference,read,adopt,shape,energySummary,elapsedForecast,canConfirmBreakfast});
+ return Object.freeze({key,reference,read,adopt,shape,energySummary,elapsedForecast,canConfirmBreakfast,anchorIssue});
 });

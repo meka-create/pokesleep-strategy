@@ -116,5 +116,69 @@
    columns:[...index.keys()],header,delimiter:delimiter==='\t'?'tsv':'csv',
    upstreamCommit:UPSTREAM_COMMIT};
  }
- return Object.freeze({parseRows,parseBox,UPSTREAM_COMMIT});
+ const fixed=['nickname','pokemon','ing1','ing2','ing3','nature','lv10','lv25','lv50','lv70','lv80','shiny'];
+ const signature=(row,keys)=>JSON.stringify(keys.map(k=>row[k]));
+ function syncPlan(before,after){
+  if(before.length===after.length&&after.every((row,i)=>signature(row,fields)===signature(before[i],fields)))
+   return after.map((_,index)=>({kind:'same',index}));
+  const index=(rows,keys)=>{
+   const map=new Map();
+   rows.forEach((row,i)=>{
+    const key=signature(row,keys);
+    if(!map.has(key))map.set(key,[]);
+    map.get(key).push(i);
+   });
+   return map;
+  };
+  const oldFixed=index(before,fixed),newFixed=index(after,fixed);
+  // Independent anchors find renamed, evolved and skill-seeded candidates.
+  // They only offer a choice. Missing legacy fields never prove identity.
+  const anchors=[['nickname','nature'],['pokemon','nature','ing1','ing2','ing3'],
+   ['nature','ing1','ing2','ing3','lv10','lv25','lv50','lv70','lv80']];
+  const oldAnchors=anchors.map(keys=>index(before,keys));
+  const newNames=index(after,anchors[0]);
+  const anchored=new Map();
+  const claimed=new Set();
+  after.forEach((row,i)=>{
+   const fixedKey=signature(row,fixed),nameKey=signature(row,anchors[0]);
+   const candidates=oldFixed.get(fixedKey);
+   if(!row.nickname||!fixed.every(k=>row[k]!==null)||candidates?.length!==1||
+    newFixed.get(fixedKey).length!==1||newNames.get(nameKey)?.length!==1||
+    oldAnchors[0].get(nameKey)?.length!==1)return;
+   const j=candidates[0];
+   if(row.mainSkill!==before[j].mainSkill)return;
+   anchored.set(i,{kind:signature(row,fields)===signature(before[j],fields)?'same':'update',index:j});
+   claimed.add(j);
+  });
+  const grouped=new Map();
+  const decisions=after.map((row,i)=>{
+   const key=signature(row,fixed),old=oldFixed.get(key)||[];
+   let group=grouped.get(key);
+   if(!group){
+    const compatible=new Set(old);
+    for(const [a,keys] of anchors.entries()){
+     if(keys.some(k=>row[k]===null)||a===0&&!row.nickname)continue;
+     for(const j of oldAnchors[a].get(signature(row,keys))||[])compatible.add(j);
+    }
+    group={count:0,candidates:[...compatible].filter(j=>!claimed.has(j))};
+    grouped.set(key,group);
+   }
+   group.count++;
+   return {i,key,old,candidates:group.candidates};
+  });
+  const contenders=new Map();
+  for(const {count,candidates} of grouped.values())for(const j of candidates)
+   contenders.set(j,(contenders.get(j)||0)+count);
+  return decisions.map(({i,key,old,candidates})=>{
+   if(anchored.has(i))return anchored.get(i);
+   const row=after[i],j=old[0],duplicates=newFixed.get(key).length>1;
+   const exact=j!==undefined&&signature(row,fields)===signature(before[j],fields);
+   const complete=fixed.every(k=>row[k]!==null);
+   if(complete&&!duplicates&&candidates.length===1&&candidates[0]===j&&old.length===1&&
+    row.mainSkill===before[j].mainSkill&&contenders.get(j)===1&&
+    (exact||Boolean(row.nickname)))return {kind:exact?'same':'update',index:j};
+   return candidates.length||duplicates?{kind:'review',candidates}:{kind:'add',index:null};
+  });
+ }
+ return Object.freeze({parseRows,parseBox,syncPlan,UPSTREAM_COMMIT});
 });

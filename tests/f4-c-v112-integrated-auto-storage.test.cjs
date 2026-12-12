@@ -6,6 +6,7 @@ const load=p=>{const sandbox={module:{exports:{}},globalThis:{},TextEncoder};
  return sandbox.module.exports;};
 const auto=load('f4/f4-c-auto-v112.js');
 const safe=load('f4/f4-c-real-storage-v112.js');
+const ids=load('f4/f4-c-stable-box-ids-v1.js');
 const records=Array.from({length:29},(_,i)=>{
  const d=i===0?-1:Math.floor((i-1)/4),
   k=i===0?'sleep':['morning','noon','evening','sleep'][(i-1)%4];
@@ -14,6 +15,53 @@ const records=Array.from({length:29},(_,i)=>{
   startsAt:'win-'+i,endsAt:'end-'+i};
 });
 const player={pot:57,bag:600,bonuses:{'シアンの砂浜':60}};
+test('12-D shares identical display snapshots across windows and F4/F5, preserving an updated future individual',()=>{
+ const old=Array.from({length:5},(_,i)=>({
+  pokemon:'ピカチュウ',nickname:'試験'+i,level:50,skillLevel:5,shiny:false,nature:'てれや'
+ }));
+ const byId=new Map(old.map((_,i)=>['id'+i,i]));
+ const slots=records.map(w=>({...w,teamIds:[...byId.keys()]}));
+ const original={slots,...safe.displaySnapshot(slots,{rows:old,byId})};
+ const rows=[{...old[0],level:51},...old.slice(1)];
+ const partial={slots,...safe.displaySnapshot(slots,{rows,byId},original,12,original)};
+ assert.equal(original.displayIndividuals.length,5);
+ assert.equal(partial.displayIndividuals.length,1);
+ assert.equal(safe.displayAt(partial,12,0,original).level,50);
+ assert.equal(safe.displayAt(partial,13,0,original).level,51);
+ assert.equal(safe.displayAt(partial,13,4,original).nickname,'試験4');
+ assert.equal(safe.displayAt(partial,13,0,original).nature,undefined);
+ assert.ok(Buffer.byteLength(JSON.stringify(safe.displaySnapshot(slots,{rows,byId},original,12,original)))<1000);
+});
+test('12-E a failed Box transaction rolls back and a persisted commit marker recovers the intended IDs',async()=>{
+ const boxKey='pokesleep-strategy-e7-box-v1',ledgerKey=safe.LEDGER;
+ const row={nickname:'試験個体',pokemon:'ピカチュウ',level:50,skillLevel:5,ing1:'とくせんリンゴ',
+  ing2:'あったかジンジャー',ing3:'とくせんリンゴ',mainSkill:'エナジーチャージS',
+  nature:'てれや',mint:false,lv10:'きのみの数S',lv25:'おてつだいボーナス',
+  lv50:'おてつだいスピードS',lv70:'',lv80:'',ribbon:0,shiny:false,favorite:''};
+ const old=JSON.stringify({version:1,items:[row]}),values=new Map([[boxKey,old]]);
+ let failLedger=false;
+ const storage={get length(){return values.size;},key:i=>[...values.keys()][i],
+  getItem:k=>values.get(k)??null,removeItem:k=>values.delete(k),
+  setItem(k,v){if(failLedger&&k===ledgerKey)throw Error('QUOTA');values.set(k,v);}};
+ const deps={identity:ids,crypto:require('node:crypto').webcrypto};
+ const original=await safe.identities(storage,[row],deps);
+ assert.equal(original.status,'IDENTITIES_READY');
+ const newer={version:1,items:[{...row,level:51}]},before=storage.getItem(ledgerKey);
+ failLedger=true;
+ await assert.rejects(safe.replaceBox(storage,old,newer,[0],deps,()=>true),/QUOTA/);
+ assert.equal(storage.getItem(boxKey),old);assert.equal(storage.getItem(ledgerKey),before);
+ assert.equal(storage.getItem(safe.BOX_PENDING),null);
+ failLedger=false;
+ await assert.rejects(safe.replaceBox(storage,old,newer,[0],deps,()=>false),/BOX_CHANGED/);
+ assert.equal(await safe.replaceBox(storage,old,newer,[0],deps,()=>true),true);
+ const box=JSON.parse(storage.getItem(boxKey)),ledger=storage.getItem(ledgerKey);
+ assert.equal(JSON.parse(ledger).ledger.entries[0].id,original.ids[0]);
+ storage.setItem(ledgerKey,before);
+ storage.setItem(safe.BOX_PENDING,JSON.stringify({revision:box.syncRevision,ledger:JSON.parse(ledger)}));
+ safe.recoverBox(storage,ids);
+ assert.equal(storage.getItem(ledgerKey),ledger);
+ assert.equal(storage.getItem(safe.BOX_PENDING),null);
+});
 const getCtx=()=>({
  status:'CONTEXT_READY',weekStart:'2026-11-16',
  eventId:'manual:2026-11-16',conditionRevision:'cond-a',

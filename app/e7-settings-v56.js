@@ -55,6 +55,9 @@ function readPlayer(){
  return value;
 }
 function readStore(){
+ const store=window.PokeF4CRealStoreV112;
+ if(store&&localStorage.getItem(store.BOX_PENDING)!==null)
+  throw Error('ボックスの同期処理中です。同期が完了してからバックアップを操作してください。');
  const arr=[];
  for(let i=0;i<localStorage.length;i++){
   const key=localStorage.key(i);
@@ -194,7 +197,11 @@ function build(){
   }
   try{
    readPlayer(); // fail closed on corrupted data
-   localStorage.setItem(PLAYER,JSON.stringify(next));
+   const before=localStorage.getItem(PLAYER),after=JSON.stringify(next);
+   if(before!==after){
+    const store=window.PokeF4CRealStoreV112;
+    store.commitLocal(localStorage,[[PLAYER,before,after],...store.sharedUndoGuard(localStorage,'player')]);
+   }
    setStatus('e7-player-status','プレイヤー情報を保存しました。');
    window.dispatchEvent(new Event('e7-player-saved'));
   }catch{
@@ -293,6 +300,9 @@ function build(){
   if(!['view-plan','view-prep','view-box'].some(id=>$(id)?.contentWindow===event.source))return;
   open(event.data.section==='backup'?'backup':'player');
  });
+ const store=window.PokeF4CRealStoreV112;
+ if(store&&localStorage.getItem(store.BOX_PENDING)!==null)
+  void Promise.resolve(store.boxLock(()=>store.recoverBox(localStorage,window.PokeF4CStableBoxIDs))).catch(()=>{});
  window.E7Settings=Object.freeze({open,parseBackup,validateRecords,readStore});
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',build,{once:true});

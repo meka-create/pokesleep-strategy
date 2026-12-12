@@ -115,7 +115,7 @@ test('v112 E7 uses ONLY existing proposal-review-adoption and sleep UI',()=>{
  const sw=read('e7-sw-v50.js');
  const viewer=read('app/e7-f4c-integrated-v112.js');
  for(const id of ['e3-primary','e3-next','review-dialog','review-adopt',
-  'sleep-open','auto-sleep','sleep-dialog','edit-dialog','week-content'])
+  'sleep-open','auto-sleep','sleep-manual','edit-dialog','week-content'])
   assert(html.includes('id="'+id+'"'));
  assert(!html.includes('id="f4c-real-card"'));
  assert(!html.includes('id="f4c-real-consent"'));
@@ -130,12 +130,14 @@ test('v112 E7 uses ONLY existing proposal-review-adoption and sleep UI',()=>{
   'e7-f4c-integrated-v112.js'])assert(sw.includes("'"+p+"'"));
  assert.match(viewer,/hijack\('e3-next',async/);
  assert.match(viewer,/hijack\('review-adopt',adopt/);
- assert.match(viewer,/hijack\('sleep-open',openSleep/);
+ assert.match(viewer,/hijack\('sleep-open',\(\)=>/);
  assert.doesNotMatch(viewer,/localStorage\.setItem/);
  new vm.Script(viewer);
 });
-test('v112 real Box E7 Chromium: propose, adopt, restore without fake plan', {timeout:180000},()=>{
+test('v112 real Box E7 Chromium: propose, adopt, restore without fake plan', {timeout:180000},t=>{
  const cp=require('node:child_process');
- cp.execFileSync('python3',[path.resolve(__dirname,'preview_browser_f4c_v112.py')],{
-  cwd:path.resolve(__dirname,'..'),stdio:'pipe',timeout:175000});
+ const output=cp.execFileSync('python3',[path.resolve(__dirname,'preview_browser_f4c_v112.py')],{
+  cwd:path.resolve(__dirname,'..'),stdio:'pipe',encoding:'utf8',timeout:175000});
+ for(const line of output.split(/\r?\n/).filter(s=>s.startsWith('Maintenance 12 stage 2')||
+  s.startsWith('Maintenance 12-D bytes')))t.diagnostic(line);
 });

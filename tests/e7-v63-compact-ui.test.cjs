@@ -27,17 +27,17 @@ test('E7 v63 calendar footer artwork uses the same geometry as PWA icon',()=>{
 });
 test('E7 v63 strategy compacts closed panels and preserves accessible controls',()=>{
  const s=read('U3_Strategy_UI_20261109_v50_E7.html');
- assert.match(s,/<section class="card sleep-settings" aria-label="睡眠編成の設定"><div class="section-head"><h2>睡眠編成<\/h2>/);
+ assert.match(s,/<section class="card sleep-settings" aria-labelledby="sleep-title">\s*<div class="section-head">\s*<h2 id="sleep-title">睡眠編成<\/h2>/);
  assert.doesNotMatch(s,/<details class="card sleep-settings"/);
  assert.match(s,/#event-details>summary\{min-height:0;padding:5px 0;font-size:13px/);
  assert.match(s,/\.sleep-settings\.card\{padding:4px 10px\}/);
  assert.match(s,/\.sleep-settings \.section-head\{margin:0;gap:6px;min-height:44px\}/);
  assert.match(s,/id="auto-sleep"/);
  assert.match(s,/id="sleep-open"/);
- assert.match(s,/className='pick-meta'/);
- assert.match(s,/className='pick-level'/);
- assert.match(s,/MOCK_STATUS\[p\.id\]\?\.\[0\]/);
- assert.match(s,/meta\.append\(level,name\)/);
+ const real=read('e7-f4c-integrated-v112.js');
+ assert.match(real,/textNode\('span',undefined,'pick-meta'\)/);
+ assert.match(real,/textNode\('span','Lv\.'\+item\.level,'pick-level'\)/);
+ assert.match(real,/textNode\('span',label\(i,s\.c\.privateBoxRows\),'pick-name'\)/);
  assert.match(s,/\.pick-select \.pick-meta\{display:flex;flex:1 1 auto/);
  for(const x of s.matchAll(/<script(?:[^>]*)>([\s\S]*?)<\/script>/g))assert.doesNotThrow(()=>new vm.Script(x[1]));
 });

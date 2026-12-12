@@ -1,6 +1,5 @@
 /* F4-C v112 local real-individual persistence, event-scoped.
- * Only opaque stable IDs, selected recipe IDs and owner revisions enter plans.
- * No private rows/nicknames, logs, URL data, network or automatic adoption.
+ * Adopted display snapshots and stable IDs stay in local storage.
  * A Box canonical-row change or ambiguous duplicates fail closed.
  */
 (function(root,factory){'use strict';
@@ -11,6 +10,8 @@
  'use strict';
  const PREFIX='pokesleep-strategy-f4c-v112:',BOX='pokesleep-strategy-e7-box-v1';
  const LEDGER=PREFIX+'box-ledger';
+ const SHARED_UNDO=PREFIX+'shared-undo';
+ const BOX_PENDING=PREFIX+'box-sync-pending';
  const SLEEP_GLOBAL=PREFIX+'sleep-template-global-v126';
  const FIELDS=['nickname','pokemon','level','skillLevel','ing1','ing2','ing3',
   'mainSkill','nature','mint','lv10','lv25','lv50','lv70','lv80',
@@ -155,6 +156,17 @@
    typeof v==='string'&&v.length>400))return null;
   return JSON.stringify(['f4c-real-identity-v112',...vals]);
  };
+ const abilityFields=FIELDS.filter(k=>!['nickname','shiny','favorite'].includes(k));
+ const ability=(row,rates)=>JSON.stringify(abilityFields.map(k=>{
+  if(k==='ribbon'&&rates?.ribbonTier)return rates.ribbonTier(row.ribbon??0);
+  if(k==='mint')return row.mint??false;
+  return row[k]??null;
+ }));
+ async function boxBasis(refs,crypto,rates){
+  const rows=refs.rows.map((row,i)=>[refs.ids[i],ability(row,rates)]);
+  rows.sort(([a],[b])=>a.localeCompare(b));
+  return hex(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(rows)))));
+ }
  const hex=bytes=>[...bytes].map(b=>b.toString(16).padStart(2,'0')).join('');
  async function hashes(rows,salt,crypto){
   if(!Array.isArray(rows)||rows.length<1||rows.length>10000||
@@ -176,8 +188,12 @@
  }
  // Called before proposal, save or restore. A ledger write changes NO
  // registered Pokemon / event / inventory. Revoked if concurrent update.
- async function identities(storage,rows,deps={}){
+ function identities(storage,rows,deps={}){
+  return boxLock(()=>establishIdentities(storage,rows,deps));
+ }
+ async function establishIdentities(storage,rows,deps){
   try{
+   recoverBox(storage,deps.identity);
    if(!deps.identity?.reconcile||!deps.identity?.validate||
     !deps.crypto?.subtle||!deps.crypto?.randomUUID||
     !deps.crypto?.getRandomValues||!storage?.getItem)
@@ -208,7 +224,7 @@
     if(storage.getItem(LEDGER)!==encoded)continue;
     const byId=new Map(mapped.ledger.entries.map((e,i)=>[e.id,i]));
     return {status:'IDENTITIES_READY',ids:mapped.ledger.entries.map(x=>x.id),
-     byId,digests,boxRaw,ledgerRevision:encoded};
+     byId,digests,boxRaw,ledgerRevision:encoded,rows};
    }
    return fail('IDENTITY_LEDGER_CONTENTION_EXCEEDED');
   }catch(_){return fail('IDENTITY_READ_OR_SAVE_FAILED');}
@@ -235,7 +251,7 @@
    const ids=record.ledger.entries.map(e=>e.id);
    return {status:'IDENTITIES_READY',ids,
     byId:new Map(ids.map((id,i)=>[id,i])),
-    digests,boxRaw,ledgerRevision:ledgerRaw,readOnly:true};
+    digests,boxRaw,ledgerRevision:ledgerRaw,readOnly:true,rows};
   }catch(_){return fail('READONLY_IDENTITY_VERIFICATION_FAILED');}
  }
  function uniqueUsed(ids,identity){
@@ -244,6 +260,147 @@
   const count=new Map();
   for(const d of identity.digests)count.set(d,(count.get(d)||0)+1);
   return used.every(i=>count.get(identity.digests[i])===1);
+ }
+ const displayFields=['pokemon','level','skillLevel','nickname','shiny'];
+ const displayRow=(row)=>row&&typeof row.pokemon==='string'&&
+  Number.isInteger(row.level)&&Number.isInteger(row.skillLevel)?
+  Object.fromEntries(displayFields.map(k=>[k,row[k]??null])):null;
+ function displayAt(plan,slot,position,original=null){
+  const index=plan?.displayTeams?.[slot]?.[position];
+  if(!Number.isInteger(index))return null;
+  return displayRow(index<0?original?.displayIndividuals?.[-index-1]:plan?.displayIndividuals?.[index]);
+ }
+ // Each slot references the representation at its own adoption. F5 carries
+ // the display of protected slots forward while dropping unused entries.
+ function displaySnapshot(slots,identity,prior=null,protectedThrough=-1,original=null){
+  const displayIndividuals=[],indices=new Map();
+  for(const [index,row] of (original?.displayIndividuals??[]).entries()){
+   const display=displayRow(row);
+   if(display)indices.set(JSON.stringify(display),-index-1);
+  }
+  const displayTeams=slots.map((slot,s)=>slot.teamIds.map((id,i)=>{
+   const old=prior?.slots?.[s];
+   const preserve=s<=protectedThrough&&old?.teamIds?.[i]===id;
+   const row=preserve&&Object.hasOwn(prior,'displayTeams')?
+    displayAt(prior,s,i,original):displayRow(identity?.rows?.[identity.byId.get(id)]);
+   if(!row)return null;
+   const signature=JSON.stringify(row);
+   if(!indices.has(signature)){
+    indices.set(signature,displayIndividuals.length);displayIndividuals.push(row);
+   }
+   return indices.get(signature);
+  }));
+  return {displayIndividuals,displayTeams};
+ }
+ function historicalIdentity(identity){
+  if(identity?.status!=='IDENTITIES_READY')return null;
+  const counts=new Map();
+  for(const d of identity.digests)counts.set(d,(counts.get(d)||0)+1);
+  const byId=new Map([...identity.byId].filter(([,i])=>counts.get(identity.digests[i])===1));
+  return {...identity,byId};
+ }
+ function protectLegacyDisplays(storage,identity,legacyBoxBasis){
+  const verified=historicalIdentity(identity),writes=[];
+  if(!verified)return writes;
+  const keys=Array.from({length:storage.length},(_,i)=>storage.key(i)).filter(Boolean).sort();
+  const updated=new Map();
+  for(const k of keys){
+   if(!k.startsWith(PREFIX+'plan:')&&!k.startsWith('pokesleep-strategy-f5-v119:partial:'))continue;
+   let before,p;
+   try{({raw:before,value:p}=entry(storage,k));}catch(_){continue;}
+   if(!p||p.inputBasis||p.legacyBoxBasis||!Array.isArray(p.slots)||p.slots.length!==29||
+    !p.slots.every(w=>Array.isArray(w?.teamIds)&&w.teamIds.length<=5))continue;
+   const rootKey=key('plan',p.weekStart,p.eventId);
+   const original=k===rootKey?null:updated.get(rootKey)??entry(storage,rootKey).value;
+   const display=Object.hasOwn(p,'displayTeams')?{}:displaySnapshot(p.slots,verified,null,-1,original);
+   if(display.displayTeams?.some(ids=>ids.some(Number.isInteger))||legacyBoxBasis){
+    const next={...p,...display,...(legacyBoxBasis?{legacyBoxBasis}:{})};
+    updated.set(k,next);writes.push([k,before,JSON.stringify(next)]);
+   }
+  }
+  return writes;
+ }
+ function commitLocal(storage,writes){
+  if(writes.some(([k,before])=>storage.getItem(k)!==before))throw Error('STORAGE_CHANGED');
+  const set=(k,v)=>v===null?storage.removeItem(k):storage.setItem(k,v);
+  const done=[];
+  try{
+   for(const [k,before,after] of writes){
+    if(before===after)continue;
+    set(k,after);done.push([k,before,after]);
+    if(storage.getItem(k)!==after)throw Error('WRITE_NOT_CONFIRMED');
+   }
+  }catch(error){
+   for(const [k,before,after] of done.reverse()){
+    if(storage.getItem(k)===after)set(k,before);
+   }
+   throw error;
+  }
+ }
+ function boxLock(task){
+  const locks=globalThis.navigator?.locks;
+  return locks?locks.request(LEDGER,task):task();
+ }
+ function recoverBox(storage,identity){
+  const pending=entry(storage,BOX_PENDING);
+  if(!pending.value)return;
+  const box=entry(storage,BOX);
+  const {revision,ledger}=pending.value;
+  if(typeof revision!=='string'||!identity?.validate(ledger?.ledger)||
+   !/^[a-f0-9]{32}$/.test(ledger.salt))throw Error('INVALID_PENDING_BOX_SYNC');
+  const before=storage.getItem(LEDGER);
+  const writes=[];
+  if(box.value?.syncRevision===revision){
+   if(box.value.items?.length!==ledger.ledger.entries.length)throw Error('PENDING_BOX_MISMATCH');
+   writes.push([LEDGER,before,JSON.stringify(ledger)]);
+  }
+  writes.push([BOX_PENDING,pending.raw,null]);
+  commitLocal(storage,writes);
+ }
+ function sharedUndoGuard(storage,group,box=null){
+  const undo=entry(storage,SHARED_UNDO);
+  if(undo.value?.version!==1||undo.value.blocked.includes(group))return [];
+  const selected=entry(storage,'pokesleep-strategy-u3-e3-v1:selected').value;
+  const own=selected?.id===undo.value.eventId&&selected?.weekStart===undo.value.weekStart;
+  if(own&&(!box||undo.value.boxCaptured))return [];
+  const next=own?{...undo.value,...box,boxCaptured:true}:
+   {...undo.value,blocked:[...undo.value.blocked,group]};
+  return [[SHARED_UNDO,undo.raw,JSON.stringify(next)]];
+ }
+ async function replaceBox(storage,expected,next,oldIndices,deps,isCurrent){
+  return boxLock(async()=>{
+   const {crypto,identity}=deps;
+   recoverBox(storage,identity);
+   if(storage.getItem(BOX)!==expected||!isCurrent())throw Error('BOX_CHANGED');
+   const old=entry(storage,LEDGER);
+   const rows=JSON.parse(expected)?.items??[];
+   const verified=rows.length?await verifyExistingIdentities(storage,rows,deps):null;
+   const salt=old.value?.salt||hex(crypto.getRandomValues(new Uint8Array(16)));
+   const before=rows.length?await hashes(rows,salt,crypto):[];
+   const mapped=identity.reconcile(before,old.value?.ledger??null,()=> 'f4c_'+crypto.randomUUID());
+   if(mapped.status!=='IDENTITY_READY'&&oldIndices.some(i=>i!==null))throw Error(mapped.reason);
+   const digests=next.items.length?await hashes(next.items,salt,crypto):[];
+   if(!digests||oldIndices.length!==digests.length||oldIndices.some(i=>i!==null&&(!Number.isInteger(i)||i<0||i>=rows.length)))
+    throw Error('INVALID_BOX_REPLACEMENT');
+   const ledger={version:1,entries:digests.map((digest,i)=>({
+    digest,id:oldIndices[i]===null?'f4c_'+crypto.randomUUID():mapped.ledger.entries[oldIndices[i]].id
+   }))};
+   if(!identity.validate(ledger)||!isCurrent())throw Error('BOX_CHANGED');
+   if(rows.length===next.items.length&&rows.every((row,i)=>canonical(row)===canonical(next.items[i]))&&old.value?.ledger&&
+    JSON.stringify(ledger)===JSON.stringify(old.value.ledger))return false;
+   const priorBasis=verified?.status==='IDENTITIES_READY'?await boxBasis(verified,crypto,deps.rates):null;
+   if(!isCurrent())throw Error('BOX_CHANGED');
+   const history=protectLegacyDisplays(storage,verified,priorBasis),syncRevision=crypto.randomUUID();
+   const currentLedger={version:1,salt,ledger};
+   const marker=JSON.stringify({revision:syncRevision,ledger:currentLedger});
+   const nextBox=JSON.stringify({...next,syncRevision});
+   // The Box revision is the commit marker. If the page stops before writing
+   // its ledger, the next locked reader can finish the same association.
+   commitLocal(storage,[...history,...sharedUndoGuard(storage,'box',{box:expected,ledger:old.raw}),
+    [BOX_PENDING,null,marker],[BOX,expected,nextBox],[LEDGER,old.raw,JSON.stringify(currentLedger)]]);
+   try{storage.removeItem(BOX_PENDING);}catch(_){/* Recovered by the next locked reader. */}
+   return true;
+  });
  }
  function planShape(p){
   if(!isObj(p)||p.kind!=='REAL_BOX_PLAN_V112'||
@@ -337,6 +494,7 @@
    scoreModel:proposal.m1Reference?'M1_LV70_TASTY_EVENT_ENERGY':'BOUND_HEALER_RECOVERY_PROXY',candidatePairsChecked:proposal.candidatePairsChecked,
    expectedEnergy:proposal.expectedEnergy,rankingEnergyProxy:proposal.rankingEnergyProxy,
    autoSleep:proposal.autoSleep===true,
+   ...(identity.rows?displaySnapshot(slots,identity):{}),
    slots:slots.map(s=>({day:s.day,slot:s.slot,source:s.source,
     startsAt:s.startsAt,endsAt:s.endsAt,
     teamIds:s.teamIds,recipeId:s.recipeId,
@@ -391,10 +549,13 @@
     return fail('SAVED_PLAN_CHANGED_AFTER_REVIEW');
    if(check.value&&(!planShape(check.value)||
     check.value.eventId!==ctx.eventId))return fail('FOREIGN_OR_CORRUPT_OLD_PLAN');
-   const now=JSON.stringify({...made.plan,revision:depsRevision()});
+   const adopted={...made.plan,revision:depsRevision(),...(ctx.inputBasis?{inputBasis:ctx.inputBasis}:{})};
+   const now=JSON.stringify(adopted);
    if(storage.getItem(key('plan',ctx.weekStart,ctx.eventId))!==check.raw)
     return fail('CONCURRENT_PLAN_EDIT');
-   storage.setItem(key('plan',ctx.weekStart,ctx.eventId),now);
+   const writes=[[key('plan',ctx.weekStart,ctx.eventId),check.raw,now]];
+   if(ctx.undoWrites)writes.push(...ctx.undoWrites(adopted.revision));
+   commitLocal(storage,writes);
    if(storage.getItem(key('plan',ctx.weekStart,ctx.eventId))!==now)
     return fail('PLAN_WRITE_NOT_CONFIRMED');
    return readPlan(storage,ctx,identity,sourceCommit,recipes,clock);
@@ -506,11 +667,13 @@
     }
     next=prior.map((row,d)=>days.includes(d)?ids[d]:row);
    }
+   if(before.raw!==null&&JSON.stringify(next)===JSON.stringify(before.value.teams))
+    return {status:'SLEEP_SAVED',scope:'GLOBAL',unchanged:true};
    const raw=JSON.stringify({version:1,kind:'GLOBAL_MANUAL_SLEEP_V126',
      teams:next,revision:depsRevision()});
    if(storage.getItem(SLEEP_GLOBAL)!==before.raw)
     return fail('SLEEP_CONCURRENT_UPDATE');
-   storage.setItem(SLEEP_GLOBAL,raw);
+   commitLocal(storage,[[SLEEP_GLOBAL,before.raw,raw],...sharedUndoGuard(storage,'sleep')]);
    return storage.getItem(SLEEP_GLOBAL)===raw?
     {status:'SLEEP_SAVED',scope:'GLOBAL'}:fail('SLEEP_SAVE_FAILED');
   }catch(_){return fail('SLEEP_SAVE_FAILED');}
@@ -574,5 +737,7 @@
   }catch(_){return fail('PREVIOUS_SUNDAY_SAVE_FAILED');}
  }
  return Object.freeze({PREFIX,LEDGER,SLEEP_GLOBAL,PREPARATION_SKILLS,readSkills,readSkillOrigins,saveSkills,preparationSkillBasis,key,identities,verifyExistingIdentities,createRecord,
-  readPlan,adopt,readPot,savePot,readSleep,saveSleep,migrateSleep,readCarry,saveCarry,planShape});
+  readPlan,adopt,readPot,savePot,readSleep,saveSleep,migrateSleep,readCarry,saveCarry,planShape,
+  planSourcesReason,displaySnapshot,displayAt,historicalIdentity,protectLegacyDisplays,replaceBox,commitLocal,boxLock,
+  SHARED_UNDO,boxBasis,ability,sharedUndoGuard,recoverBox,BOX_PENDING});
 });

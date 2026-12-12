@@ -7,8 +7,8 @@ const read=name=>fs.readFileSync(path.join(base,name),'utf8');
 const names=['U2_Prep_Local_Ingredients_20261109_v50_E7.html',
  'U3_Strategy_UI_20261109_v50_E7.html',
  'U4_Box_Preview_20261109_v50_E7.html'];
-// v188 reviews saved-event recall in U3 only; preserve Prep and Box pins.
-const auditedSHA=['694990ad1b4b97a14d936e9f8f1e53aa0a454fa0', '74d0216c4d7a0a80f57b78a1c545976409289809', '0ddb97205289026c1d719c3094fcdebff2651d42'];
+// Maintenance 12 stage 2 updates the U3 and U4 contracts; preserve the Prep pin.
+const auditedSHA=['694990ad1b4b97a14d936e9f8f1e53aa0a454fa0', '97ee2c8f635cacdc06455ea915b3f3cd127b272c', 'd9417ea3c72ce4bdeddc632572c02f21889188ce'];
 const gitBlobSHA=text=>{
  const bytes=Buffer.from(text,'utf8');
  return crypto.createHash('sha1').update(Buffer.from('blob '+bytes.length+'\0','utf8')).update(bytes).digest('hex');
@@ -68,7 +68,8 @@ test('E7 v51 bridge navigates only trusted internal child pages; hides duplicate
  assert.match(s,/window\.parent\.postMessage\(\{protocol:'pokesleep-e7-v51'/);
  assert.match(s,/window\.addEventListener\('message'/);
  assert.match(s,/e\.origin!==location\.origin\|\|e\.source!==window\.parent/);
- assert.match(s,/new MutationObserver/);
+ assert.match(read('../index.html'),/action==='adopted-difference'&&originTab==='plan'/);
+ assert.match(read('e7-f4c-integrated-v112.js'),/function publishDifference\(/);
  assert.match(s,/window\.dispatchEvent\(new Event\('pageshow'\)\)/);
  new vm.Script(s);
 });

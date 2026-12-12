@@ -31,12 +31,6 @@ dialog.modal:not(.pokemon-detail-modal){inset:auto auto 0 50%;margin:0;transform
 
 
 /* U3 v14: 睡眠のみ手動設定・在庫入力から未来の編成を再提案 */
-.sleep-settings .section-head{margin:0;gap:6px;min-height:44px}
-.sleep-settings .section-head h2{font-size:15px;flex:0 1 auto;white-space:nowrap}
-.sleep-settings .sleep-controls{display:flex;align-items:center;justify-content:flex-end;gap:10px;min-width:0;margin-left:auto}
-.sleep-settings .sleep-controls #sleep-open{flex:0 0 auto;min-width:54px}
-.sleep-settings .sleep-auto-toggle{width:auto;min-height:44px;padding:5px 0;gap:7px;font-size:13px;white-space:nowrap}
-@media(max-width:350px){.sleep-settings .sleep-controls{gap:6px}.sleep-settings .sleep-auto-toggle{gap:5px;font-size:12px}.sleep-settings .section-head{gap:4px}}
 .plan-actions{display:grid;gap:8px}
 /* Maintenance 02 v172: move the existing prep-skills overlay to the weekly heading. */
 #m5-pot-control{position:relative;flex:0 0 36px;display:flex;justify-content:center;align-items:center}
@@ -67,7 +61,6 @@ dialog.modal:not(.pokemon-detail-modal){inset:auto auto 0 50%;margin:0;transform
 .forecast-toggle{display:grid;place-items:center;flex:0 0 36px;width:36px;height:36px;padding:0;border:1px solid #526b81;border-radius:9px;background:#21384c;color:#b8cbd9}
 .forecast-toggle svg{display:block;width:21px;height:21px;pointer-events:none}
 .forecast-toggle[aria-expanded="true"]{background:#554a39;border-color:#d8ad69;color:var(--gold)}
-.review-modal .daynav,.sleep-modal .daynav{margin-top:10px}
 .review-modal .slot{margin-top:8px;padding:9px}
 .review-modal .avatar{width:39px;height:39px}
 .review-modal .mon-name{font-size:8px}
@@ -138,6 +131,21 @@ main:not([data-has-proposed="true"]) #event-details .e6-conditions-label{display
 .e6-berry-choices select,#e6-ex-effect{min-width:0;width:100%;height:42px;background:var(--panel2);border:1px solid var(--line);border-radius:9px;color:var(--text);padding:5px}
 #e6-ex-effect-field{margin-top:7px}
 #e6-ex-effect-field label{display:flex;flex-direction:column;gap:5px}
+ .sleep-settings .section-head{margin:0;gap:6px;min-height:44px}
+.sleep-settings .section-head h2{margin:0;font-size:16px;font-weight:700;white-space:nowrap}
+.sleep-modes{display:flex;gap:4px;margin-left:auto;min-width:0}
+.sleep-modes .btn{min-width:44px;padding:5px 8px}
+.sleep-modes .btn[aria-pressed="true"]{background:var(--gold);color:#282319;border-color:#c79a55}
+.sleep-arrow{border:0;background:transparent;width:44px;height:44px;flex:0 0 44px;display:grid;place-items:center end;padding:0}
+.event-details>summary::after,.sleep-arrow::after{content:"";display:block;width:9px;height:9px;flex:0 0 9px;margin-right:5px;border-right:2px solid #cbd9e7;border-bottom:2px solid #cbd9e7;transform:rotate(45deg) translateY(-2px);transition:transform .15s}
+.event-details[open]>summary::after,.sleep-arrow[aria-expanded="true"]::after{transform:rotate(225deg) translate(-2px,-1px)}
+.sleep-arrow:disabled{opacity:.4}
+#sleep-manual{padding-block:5px 8px}
+.sleep-actions,#e3-primary:not([hidden]){display:flex;gap:7px;align-items:stretch}
+.sleep-actions #sleep-change,#e3-primary #e3-next{flex:1;min-width:0;width:auto}
+.square-action{width:44px;height:44px;min-height:44px;flex:0 0 44px;display:grid;place-items:center;padding:0}
+.square-action[hidden]{display:none}
+.square-action svg{width:20px;height:20px}
 </style>
 <style id="e6-v35-foot-style">
 html{scroll-padding-bottom:90px}
@@ -198,12 +206,6 @@ body{padding-bottom:calc(86px + env(safe-area-inset-bottom,0px))!important}
 #event-details.card{padding:9px 13px}
 #event-details>summary{min-height:0;padding:5px 0;font-size:13px;line-height:1.35;font-weight:700;color:#d9e5ef;cursor:pointer}
 .sleep-settings.card{padding:4px 10px}
-.sleep-settings .section-head{margin:0;gap:6px;min-height:44px}
-.sleep-settings .section-head h2{font-size:13px;line-height:1.35;font-weight:700;flex:0 1 auto;white-space:nowrap}
-.sleep-settings .sleep-controls{display:flex;align-items:center;justify-content:flex-end;gap:7px;min-width:0;margin-left:auto}
-.sleep-settings .sleep-auto-toggle{min-height:44px;width:auto;padding:4px 0;gap:5px;font-size:12px}
-.sleep-settings .sleep-controls #sleep-open{min-height:36px;padding:6px 9px;font-size:12px}
-@media(max-width:350px){.sleep-settings.card{padding:4px 8px}.sleep-settings .sleep-controls{gap:5px}.sleep-settings .section-head{gap:4px}.sleep-settings .sleep-auto-toggle{gap:4px;font-size:12px}}
 .pick-select .pick-meta{display:flex;flex:1 1 auto;min-width:0;flex-direction:column;align-items:flex-start;justify-content:center;gap:2px;text-align:left}
 .pick-select .pick-level{display:block;color:#d6e6f6;font-size:10px;line-height:1.2;font-weight:800;text-align:left;white-space:nowrap}
 .pick-select .pick-name{display:block;width:100%;text-align:left}
@@ -295,7 +297,6 @@ body{padding-bottom:calc(86px + env(safe-area-inset-bottom,0px))!important}
 #e3-warning[data-error="true"]{color:#f5b7a8}
 #review-slots .slot .mon-name,#slots .slot .mon-name{overflow-wrap:anywhere}
 #pick-grid .pick-select .pick-name{overflow-wrap:anywhere}
-@media(max-width:370px){.sleep-settings .sleep-controls{gap:4px}}
 </style>
 <link rel="stylesheet" href="e7-select.css"><script src="e7-select.js"></script></head>
 <body><div class="shell"><header class="header"><div><div class="smallcap">POKÉMON SLEEP</div><div class="brand">✦ ポケスリ作戦室</div></div><span class="mock-tag">U3 v51 / E7</span></header>
@@ -335,14 +336,33 @@ body{padding-bottom:calc(86px + env(safe-area-inset-bottom,0px))!important}
  <div id="e7-cal-board"><div id="e7-cal-weekdays" aria-hidden="true"><span>月</span><span>火</span><span>水</span><span>木</span><span>金</span><span>土</span><span>日</span></div><div id="e7-cal-weeks"></div></div>
  <p id="e7-cal-empty" hidden>この月に保存済みのイベントはありません。</p>
 </section>
-<section class="card sleep-settings" aria-label="睡眠編成の設定"><div class="section-head"><h2>睡眠編成</h2><div class="sleep-controls"><button type="button" class="control-toggle sleep-auto-toggle" id="auto-sleep" role="switch" aria-checked="false" aria-label="睡眠編成を自動提案"><span>自動</span><span class="switch-track" aria-hidden="true"></span></button><button type="button" id="sleep-open" class="btn small secondary">設定</button></div></div></section>
+<section class="card sleep-settings" aria-labelledby="sleep-title">
+ <div class="section-head">
+  <h2 id="sleep-title">睡眠編成</h2>
+  <div class="sleep-modes" role="group" aria-label="睡眠編成モード">
+   <button type="button" class="btn secondary" id="auto-sleep" aria-pressed="false">自動</button>
+   <button type="button" class="btn secondary" id="manual-sleep" aria-pressed="true">手動</button>
+  </div>
+  <button type="button" class="sleep-arrow" id="sleep-open" aria-label="睡眠編成の詳細" aria-controls="sleep-manual" aria-expanded="false"></button>
+ </div>
+ <div id="sleep-manual" hidden>
+  <div id="sleep-day-nav" class="daynav" role="tablist" aria-label="睡眠編成の曜日"></div>
+  <div id="sleep-team-preview" class="sleep-team-preview"></div>
+  <div class="sleep-actions">
+   <button type="button" class="btn secondary" id="sleep-change">編成を変更</button>
+   <button type="button" class="btn secondary square-action" id="sleep-copy" aria-label="未開始の夜にコピー">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2"/></svg>
+   </button>
+  </div>
+ </div>
+</section>
 <section class="card plan-actions" aria-label="週間作戦の操作"><button type="button" id="generate" class="btn full">7日間の作戦を提案</button><button type="button" id="repropose" class="btn secondary full" hidden>作戦を再提案</button><button type="button" id="resume-draft" class="btn secondary full" hidden>未採用の提案を確認</button><p class="hint" id="event-gate" role="status" aria-live="polite" hidden></p><p class="hint" id="stock-gate" hidden>食材在庫を保存すると提案できます。<a class="u2-nav" href="U2_Prep_Local_Ingredients_20261109_v50_E7.html">食材在庫へ</a></p><p class="hint" id="inventory-notice" hidden></p><a class="hint u2-nav" href="U2_Prep_Local_Ingredients_20261109_v50_E7.html">準備で在庫を編集</a><p class="hint" id="mock-note">このプレビューの編成と料理は操作確認用の例です。</p><div id="status" class="status-message" role="status" aria-live="polite"></div></section>
-<section class="card" id="week-content" hidden><div class="section-head"><h2 id="current-state-title">週間編成</h2><span class="energy" id="e4-result-energy" hidden aria-hidden="true">週間エナジー <b>—</b></span><button type="button" class="forecast-toggle" id="e161-energy-toggle" aria-controls="e159-adopted-energy" aria-expanded="false" aria-label="予測エナジーを表示" hidden disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 18 9 12l4 4 8-10M17 6h4v4"/><path d="M3 22v-5m6 5v-6m6 6v-4m6 4V12"/></svg></button></div><div id="e3-primary" hidden><button type="button" id="e3-next" class="btn full" hidden></button></div><div class="forecast-panel" id="e159-adopted-energy" hidden></div><div id="week-plan-body" hidden><a class="hint u2-nav" id="e3-update-stock" href="U2_Prep_Local_Ingredients_20261109_v50_E7.html" hidden>食材在庫を更新</a><div class="week-head"><div class="day-title"><span id="day-label">月曜日</span><small id="day-date">11/9</small></div></div><div class="daynav" id="day-nav" role="tablist" aria-label="曜日を選択"></div><div id="slots"></div></div></section></main></div><nav id="e6-footer" aria-label="メインナビゲーション">
+<section class="card" id="week-content" hidden><div class="section-head"><h2 id="current-state-title">週間編成</h2><span class="energy" id="e4-result-energy" hidden aria-hidden="true">週間エナジー <b>—</b></span><button type="button" class="forecast-toggle" id="e161-energy-toggle" aria-controls="e159-adopted-energy" aria-expanded="false" aria-label="予測エナジーを表示" hidden disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 18 9 12l4 4 8-10M17 6h4v4"/><path d="M3 22v-5m6 5v-6m6 6v-4m6 4V12"/></svg></button></div><div id="e3-primary" hidden><button type="button" class="btn secondary square-action" id="e3-undo" aria-label="変更を元に戻す" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 5 4 10l5 5M4 10h10a5 5 0 0 1 0 10h-3" stroke-linejoin="round" stroke-linecap="round"/></svg></button><button type="button" id="e3-next" class="btn full" hidden></button></div><div class="forecast-panel" id="e159-adopted-energy" hidden></div><div id="week-plan-body" hidden><a class="hint u2-nav" id="e3-update-stock" href="U2_Prep_Local_Ingredients_20261109_v50_E7.html" hidden>食材在庫を更新</a><div class="week-head"><div class="day-title"><span id="day-label">月曜日</span><small id="day-date">11/9</small></div></div><div class="daynav" id="day-nav" role="tablist" aria-label="曜日を選択"></div><div id="slots"></div></div></section></main></div><nav id="e6-footer" aria-label="メインナビゲーション">
 <a id="e6-footer-plan" href="U3_Strategy_UI_20261109_v50_E7.html" aria-current="page"><svg class="e6-ico" viewBox="60 60 392 392" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="23" stroke-linejoin="round" stroke-linecap="round"><rect x="103" y="125" width="306" height="272" rx="34"/><path d="M170 92v62m172-62v62M107 200h301"/></g><g fill="currentColor" stroke="none"><circle cx="178" cy="270" r="19"/><circle cx="257" cy="270" r="19"/><circle cx="335" cy="270" r="19"/><circle cx="178" cy="337" r="19"/><circle cx="257" cy="337" r="19"/></g></svg><span>作戦</span></a>
 <a id="e6-footer-prep" href="U2_Prep_Local_Ingredients_20261109_v50_E7.html"><svg class="e6-ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M3.3 2.8v5.7c0 1.8 1.1 3 2.7 3s2.7-1.2 2.7-3V2.8M6 2.8v5.7M6 11.5v9.6" stroke-width="2.05"/><path d="M17 2c-2.25 0-3.55 2.3-3.55 5.2 0 2.5 1.06 4.48 2.55 5.1v8.65a1 1 0 0 0 2 0v-8.65c1.49-.62 2.55-2.6 2.55-5.1C20.55 4.3 19.25 2 17 2Z" fill="currentColor" stroke="none"/></svg><span>準備</span></a>
 <a id="e6-footer-box" href="U4_Box_Preview_20261109_v50_E7.html"><svg class="e6-ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.8 3.5 7.4v9.2L12 21.3l8.5-4.7V7.4L12 2.8z"/><path d="M3.5 7.4 12 12l8.5-4.6M12 12v9.3"/></svg><span>ボックス</span></a>
 </nav><div id="ui-toast" class="ui-toast" role="status" aria-live="polite" aria-atomic="true" hidden></div>
-<dialog class="modal sleep-modal" id="sleep-dialog" aria-labelledby="sleep-title"><div class="modal-head"><h2 id="sleep-title">睡眠編成</h2><button type="button" class="btn small ghost" id="sleep-close">閉じる</button></div><div id="sleep-manual"><div id="sleep-day-nav" class="daynav" role="tablist" aria-label="睡眠設定の曜日"></div><div id="sleep-team-preview" class="sleep-team-preview"></div><div class="sleep-actions"><button type="button" class="btn secondary full" id="sleep-change">この夜の5匹を変更</button><button type="button" class="btn ghost full" id="sleep-copy">この5匹を全7晩に設定</button></div></div></dialog>
+
 
 <dialog class="modal review-modal" id="review-dialog" aria-labelledby="review-title"><div class="modal-head"><h2 id="review-title">作戦の提案</h2><button type="button" class="btn small ghost" id="review-close">閉じる</button></div><div class="review-note">この画面の編成は表示用の仮提案です。実ゲームの最適化計算は未接続です。採用するまで現在の作戦は変わりません。</div><div class="daynav" id="review-day-nav" role="tablist" aria-label="提案を確認する曜日"></div><div id="review-slots"></div><div class="modal-footer"><button type="button" class="btn ghost" id="review-cancel">キャンセル</button><button type="button" class="btn" id="review-adopt">この作戦を採用</button></div></dialog>
 <dialog class="modal" id="edit-dialog" aria-labelledby="edit-title"><div class="modal-head"><h2 id="edit-title">睡眠編成</h2><button type="button" class="btn small ghost" id="edit-close" aria-label="編集を閉じる">閉じる</button></div><div class="section-head"><h3>パーティ</h3><span class="select-count" id="select-count">5 / 5</span></div><div class="pick-grid" id="pick-grid"></div><p id="edit-error" class="modal-error" role="alert"></p><div class="modal-footer"><button type="button" class="btn ghost" id="edit-cancel">キャンセル</button><button type="button" class="btn" id="edit-save">この夜を保存</button></div></dialog>
@@ -489,8 +509,9 @@ const {buildSelect,refreshSelect,closeSelect,customMenus}=PokeSelect;
 
 
 const DAY=['月','火','水','木','金','土','日'];
-const switchOn=id=>$('#'+id).getAttribute('aria-checked')==='true';
-function setSwitch(id,on){$('#'+id).setAttribute('aria-checked',String(!!on));}
+const switchStateAttribute=id=>id==='auto-sleep'?'aria-pressed':'aria-checked';
+const switchOn=id=>$('#'+id).getAttribute(switchStateAttribute(id))==='true';
+function setSwitch(id,on){$('#'+id).setAttribute(switchStateAttribute(id),String(!!on));}
 function toggleSwitch(id){setSwitch(id,!switchOn(id));}
 const FULL=['月曜日','火曜日','水曜日','木曜日','金曜日','土曜日','日曜日'];
 const SLOT_KEYS=['morning','noon','evening','sleep'];
@@ -532,7 +553,7 @@ function arrangeHealers(team){
 }
 function makeBase(){return {days:Array.from({length:7},()=>({morning:arrangeHealers(BASE_DAY),noon:arrangeHealers(BASE_DAY),evening:arrangeHealers(BASE_DAY),sleep:arrangeHealers(BASE_SLEEP),recipes:[0,0,0]})),edited:[],autoSleep:false,foodMode:'curry'};}
 let applied=makeBase(),draft=null,view='active',selectedDay=0,edit=null,hasApplied=false,hasProposed=false;
-let selectedSleepDay=0,reviewDay=0,stockConfirmed=null,stockPending=null;
+let reviewDay=0,stockConfirmed=null,stockPending=null;
 // Player-wide illustrative manual setting. The real-Box setting uses stable IDs
 // in F4-C's independent global key and is never overwritten by these mock IDs.
 const MANUAL_SLEEP_GLOBAL='pokesleep-strategy-u3-e3-v1:manual-sleep-template-v126';
@@ -693,6 +714,7 @@ updateU2Link();
 persistEventWeek();
 // Versioned local-only preview persistence. Corrupt/incompatible records fail closed.
 const strategyKey=week=>'pokesleep-strategy-u3-e3-v1:'+week+':'+encodeURIComponent(e3Selected?.id||'unselected')+':plan';
+let storedStateKey=null,storedStateRaw=null;
 function validTeam(team){return Array.isArray(team)&&team.length===5&&new Set(team).size===5&&team.every(id=>POOL[id]);}
 function validPlan(plan){
  return plan&&Array.isArray(plan.days)&&plan.days.length===7&&
@@ -708,28 +730,11 @@ function validStoredState(entry,week,id){
   (entry.eventInfo.source?.id||'manual:'+week)===id&&
   (!entry.hasApplied||validPlan(entry.applied))&&(!entry.draft||validPlan(entry.draft));
 }
-function storeSleepPreference(){
- // Save only on an explicit manual choice, never during event auto-save.
- const before=localStorage.getItem(MANUAL_SLEEP_GLOBAL);
- try{
-  const raw=JSON.stringify({version:1,kind:'E7_MANUAL_SLEEP_TEMPLATE_V126',
-   teams:manualSleep});
-  if(!validTeams(manualSleep))return false;
-  localStorage.setItem(MANUAL_SLEEP_GLOBAL,raw);
-  if(localStorage.getItem(MANUAL_SLEEP_GLOBAL)!==raw||!storeState())
-   throw Error('SLEEP_PREF_OR_EVENT_SAVE_FAILED');
-  return true;
- }catch(_){
-  try{
-   if(before===null)localStorage.removeItem(MANUAL_SLEEP_GLOBAL);
-   else localStorage.setItem(MANUAL_SLEEP_GLOBAL,before);
-  }catch(e){}
-  return false;
- }
-}
-function storeState(){
+function storeState(event){
  // Event deletion, switching and backup restore must not be undone by stale beforeunload saves.
  if(window.__pokesleepE7ResetRevoked)return false;
+ const key=strategyKey(eventInfo.start);
+ if(event?.type==='beforeunload'&&storedStateKey===key&&localStorage.getItem(key)!==storedStateRaw)return false;
  if(!e3Selected)return false;
  try{
   const record={version:1,weekStart:eventInfo.start,eventInfo:clone(eventInfo),hasApplied,hasProposed,
@@ -737,7 +742,8 @@ function storeState(){
    draft:draft?clone(draft):null,manualSleep:clone(manualSleep),autoSleep:switchOn('auto-sleep'),
    stockConfirmed:stockConfirmed?clone(stockConfirmed):null,stockPending:stockPending?clone(stockPending):null,
    appliedInventoryAt,selectedDay,reviewDay};
-  localStorage.setItem(strategyKey(eventInfo.start),JSON.stringify(record));return true;
+  const raw=JSON.stringify(record);
+  localStorage.setItem(key,raw);storedStateKey=key;storedStateRaw=raw;return true;
  }catch(e){return false;}
 }
 function restoreState(week,resetIfMissing=false){
@@ -746,7 +752,8 @@ function restoreState(week,resetIfMissing=false){
    draft=null;stockConfirmed=null;stockPending=null;appliedInventoryAt=null;
    manualSleep=readGlobalManualSleep()||Array.from({length:7},()=>arrangeHealers(BASE_SLEEP));setSwitch('auto-sleep',false);selectedDay=0;reviewDay=0;}
  try{
-  const entry=JSON.parse(localStorage.getItem(strategyKey(week))||'null');
+  storedStateKey=strategyKey(week);storedStateRaw=localStorage.getItem(storedStateKey);
+  const entry=JSON.parse(storedStateRaw||'null');
   if(!validStoredState(entry,week,e3Selected?.id))return false;
   eventInfo=clone(entry.eventInfo);hasApplied=!!entry.hasApplied;applied=hasApplied?clone(entry.applied):makeBase();
   appliedEventStart=hasApplied?week:null;appliedEventInfo=hasApplied&&entry.appliedEventInfo?clone(entry.appliedEventInfo):null;
@@ -1219,6 +1226,8 @@ function render(){
  $('#resume-draft').disabled=!canPropose;
  const autoSleep=switchOn('auto-sleep');
  $('#sleep-open').disabled=autoSleep;
+ $('#auto-sleep').setAttribute('aria-pressed',String(autoSleep));
+ $('#manual-sleep').setAttribute('aria-pressed',String(!autoSleep));
  const changes=e6ChangeSignals();
  const pendingCondition=activePlan&&(changes.conditions||changes.sleep);
  const stateMsg=$('#status');
@@ -1268,14 +1277,6 @@ function renderSlots(container,plan,dayIndex){
   }
   container.append(section);
  });
-}
-function renderSleepSettings(){
- const nav=$('#sleep-day-nav');nav.textContent='';
- for(let d=0;d<7;d++)nav.append(makeDayButton(d,selectedSleepDay,day=>{selectedSleepDay=day;renderSleepSettings();},'睡眠編成の'));
- const group=$('#sleep-team-preview');group.textContent='';for(const id of manualSleep[selectedSleepDay])group.append(avatar(id));
- const unavailable=isPastSlot(selectedSleepDay,'sleep');
- $('#sleep-change').disabled=unavailable;$('#sleep-copy').disabled=remainingSlots()===0;
- SpritePreview.enhance(group);
 }
 function renderReview(){
  if(!draft)return;
@@ -1332,53 +1333,24 @@ function showProposal(stock=null){
  }
  renderReview();$('#review-dialog').showModal();
 }
-async function copySleepNights(day){
- if(switchOn('auto-sleep'))return;
- const eligible=Array.from({length:7},(_,i)=>i).filter(i=>!isPastSlot(i,'sleep'));
- if(!eligible.length)return;
- const team=[...manualSleep[day]];
- if(eligible.some(i=>JSON.stringify(manualSleep[i])!==JSON.stringify(team))&&!(await PokeUI.confirm('未開始の睡眠編成を、この5匹にそろえますか？',{title:'睡眠編成を一括設定',okText:'設定する'})))return;
- const before=clone(manualSleep);
- eligible.forEach(i=>{manualSleep[i]=[...team];});
- if(!storeSleepPreference()){
-  manualSleep=before;
-  showToast('睡眠編成を保存できませんでした。変更前の設定を保持しました。',true);
-  renderSleepSettings();render();return;
- }
- renderSleepSettings();render();showToast('睡眠編成を設定しました');
-}
-function openEdit(day,slot){
- if(slot!=='sleep'||isPastSlot(day,'sleep')||switchOn('auto-sleep'))return;
- edit={day,slot:'sleep',picks:[...manualSleep[day]],recipe:null};
- $('#edit-title').textContent=FULL[day]+' · 睡眠編成';
- $('#edit-error').textContent='';drawPicker();$('#edit-dialog').showModal();
-}
-function drawPicker(focusId=null){const grid=$('#pick-grid');grid.textContent='';$('#select-count').textContent=edit.picks.length+' / 5';$('#edit-save').disabled=edit.picks.length!==5;for(const p of POKE){const on=edit.picks.includes(p.id);const row=document.createElement('div');row.className='pick';row.dataset.selected=String(on);const statusButton=document.createElement('button');statusButton.type='button';statusButton.className='pick-status sprite-stage';statusButton.setAttribute('aria-label',p.name+'のステータス');appendSprite(statusButton,p);statusButton.addEventListener('click',()=>showPokemon(p.id));const choose=document.createElement('button');choose.type='button';choose.className='pick-select';choose.dataset.id=p.id;choose.setAttribute('aria-pressed',String(on));choose.setAttribute('aria-label',p.name+(on?'を選択解除':'を選択'));if(!on&&edit.picks.length===5)choose.disabled=true;const meta=document.createElement('span');meta.className='pick-meta';const level=document.createElement('span');level.className='pick-level';level.textContent='Lv.'+(MOCK_STATUS[p.id]?.[0]??'—');const name=document.createElement('span');name.className='pick-name';name.textContent=p.name;meta.append(level,name);const mark=document.createElement('span');mark.className='selected-check';mark.textContent=on?'✓':'';choose.append(meta,mark);choose.addEventListener('click',()=>{if(edit.picks.includes(p.id))edit.picks=edit.picks.filter(id=>id!==p.id);else if(edit.picks.length<5)edit.picks.push(p.id);drawPicker(p.id);});row.append(statusButton,choose);grid.append(row);}SpritePreview.enhance(grid);if(focusId){const b=[...grid.querySelectorAll('.pick-select')].find(x=>x.dataset.id===focusId);if(b&&!b.disabled)b.focus();}}
-function saveEdit(){
- if(!edit||edit.slot!=='sleep'||edit.picks.length!==5)return;
- if(isPastSlot(edit.day,'sleep')){$('#edit-error').textContent='この夜は開始済みです。';return;}
- const day=edit.day,before=clone(manualSleep);manualSleep[day]=arrangeHealers(edit.picks);
- if(!storeSleepPreference()){
-  manualSleep=before;
-  $('#edit-error').textContent='保存できませんでした。設定は変更されていません。';
-  showToast('睡眠編成を保存できませんでした。',true);render();return;
- }
- $('#edit-dialog').close();edit=null;renderSleepSettings();render();showToast('睡眠編成を設定しました');
-}
 $('#edit-close').onclick=$('#edit-cancel').onclick=()=>$('#edit-dialog').close();
 $('#edit-dialog').addEventListener('close',()=>{edit=null;});
 // No legacy demo fallback if the real sleep module cannot load.
 $('#edit-save').onclick=$('#sleep-open').onclick=()=>showToast('実ボックスの読込機能を確認できません。再読み込みしてください。',true);
-$('#sleep-close').onclick=()=>$('#sleep-dialog').close();
-$('#auto-sleep').onclick=()=>{
+function setSleepMode(automatic){
  const was=switchOn('auto-sleep');
- toggleSwitch('auto-sleep');
+ if(was===automatic)return;
+ setSwitch('auto-sleep',automatic);
  if(!storeState()){
   setSwitch('auto-sleep',was);
   showToast('自動設定を保存できませんでした。変更を取り消しました。',true);
+  render();return;
  }
  render();
-};
+ window.dispatchEvent(new CustomEvent('e7-sleep-mode-saved',{detail:automatic}));
+}
+$('#auto-sleep').onclick=()=>setSleepMode(true);
+$('#manual-sleep').onclick=()=>setSleepMode(false);
 $('#sleep-change').onclick=$('#sleep-copy').onclick=()=>showToast('実ボックスの読込機能を確認できません。再読み込みしてください。',true);
 $('#generate').onclick=()=>showProposal();
 $('#repropose').onclick=()=>showProposal();
@@ -2021,7 +1993,7 @@ render=function(){
   adopted,conditionsReady:ready,hasFuture,nonStockChanged:changes.conditions||changes.sleep,
   stockConfirmed:adopted?stockConfirmed:null,draftReady,needsReproposal:action==='REPROPOSE'}:null;
  const footerPlan=$('#e6-footer-plan');
- footerPlan.dataset.reproposal=String(action==='REPROPOSE');
+ if(!window.PokeF4CIntegratedUI)footerPlan.dataset.reproposal=String(action==='REPROPOSE');
  footerPlan.dataset.planWatch=watch?JSON.stringify(watch):'';
  footerPlan.setAttribute('aria-label',action==='REPROPOSE'?'作戦（再提案が必要）':'作戦');
  e6RefreshIssuesIfVisible();
