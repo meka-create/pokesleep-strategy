@@ -28,21 +28,32 @@ let forecastOwner='',forecastExpanded=false;
 const val=(storageKey)=>{try{return JSON.parse(localStorage.getItem(storageKey)||'null');}catch(_){return null;}};
 const selected=()=>val('pokesleep-strategy-u3-e3-v1:selected');
  const skillField=buildSkillField();
- const breakfastControl=doc.createElement('label'),breakfastSelect=doc.createElement('select');
- let breakfastScope=null;
+ const breakfastControl=doc.createElement('div'),breakfastGroup=doc.createElement('div');
+ const breakfastButtons=new Map();
+ let breakfastScope=null,breakfastChoice='UNCOOKED';
+ breakfastControl.id='f5-breakfast-control';
  breakfastControl.hidden=true;
- breakfastControl.append('月曜の朝食 ',breakfastSelect);
- for(const [value,label] of [['','不明'],['UNCOOKED','未調理'],['COOKED','調理済み']]){
-  const option=doc.createElement('option');option.value=value;option.textContent=label;
-  breakfastSelect.append(option);
+ breakfastGroup.id='f5-breakfast-status';
+ breakfastGroup.setAttribute('role','group');breakfastGroup.setAttribute('aria-label','月曜の朝食');
+ breakfastControl.append('月曜の朝食',breakfastGroup);
+ for(const [value,label] of [['UNCOOKED','未調理'],['COOKED','調理済']]){
+  const button=doc.createElement('button');button.type='button';button.textContent=label;
+  button.addEventListener('click',()=>{
+   breakfastChoice=value;renderBreakfastButtons();
+  });
+  breakfastButtons.set(value,button);breakfastGroup.append(button);
  }
- breakfastSelect.id='f5-breakfast-status';
  q('e3-next')?.before(breakfastControl);
+ function renderBreakfastButtons(){
+  for(const [value,button] of breakfastButtons){
+   button.setAttribute('aria-pressed',String(value===breakfastChoice));button.disabled=pending;
+  }
+ }
  function showBreakfast(c,visible){
-  const scope=visible&&mid.canConfirmBreakfast(c.clock,c.inventorySavedAt)?skillScope(c):null;
-  if(scope!==breakfastScope)breakfastSelect.value='';
-  breakfastScope=scope;breakfastControl.hidden=!scope;
-  breakfastSelect.disabled=pending;
+  const scope=mid.canConfirmBreakfast(c?.clock,c?.inventorySavedAt)?skillScope(c):null;
+  if(scope!==breakfastScope)breakfastChoice='UNCOOKED';
+  breakfastScope=scope;breakfastControl.hidden=!visible||!scope;
+  renderBreakfastButtons();
  }
  function skillScope(c){
   return c?.status==='CONTEXT_READY'&&['BEFORE','DURING'].includes(c.clock?.phase)?JSON.stringify([c.weekStart,c.eventId,
@@ -255,7 +266,7 @@ const ctx=()=>{
   openingPotExtra:opening.potExtra,
   openingTastyExtra:opening.tastyExtra,
   actualSkillOrigins:store.readSkillOrigins(localStorage,c),
-  breakfastStatus:breakfastScope&&breakfastScope===skillScope(c)?breakfastSelect.value:null,
+  breakfastStatus:!breakfastControl.hidden&&breakfastScope===skillScope(c)?breakfastChoice:null,
   prepPreferenceRevision:localStorage.getItem(prepKey(c))||null};
 };
 const textNode=(tag,txt,cl)=>{
@@ -277,6 +288,7 @@ function refusalMessage(result,action){
   FRESH_MIDWEEK_INVENTORY_REQUIRED:'現在庫の保存時刻・対象週を確認できません。'+recovery,
   F5_INVENTORY_WINDOW_CHANGED:inventory.WINDOW_CHANGED,
   F5_INVENTORY_PREDATES_ADOPTION:'前回の採用より古い在庫です。'+recovery,
+  F5_BREAKFAST_STOCK_RECONFIRM_REQUIRED:'採用済みの朝食分を在庫から差し引けません。'+recovery,
   F5_STOCK_INVALID:'食材在庫の内容を確認できません。'+recovery,
   F5_STOCK_OVER_CAPACITY:'食材在庫がバッグ容量を超えています。在庫とプレイヤー設定を確認してください。',
   F5_SPECIAL_TEAM_LIMIT:'睡眠編成の特別なポケモンを1匹までにしてください。',
@@ -923,7 +935,7 @@ async function adopt(){
   }
   c=latest;
   const adopted=partial?mid.adopt(localStorage,c,draft,refs,
-   mods.snapshot.upstream.commit,deps.recipes,c.clock,store):
+   mods.snapshot.upstream.commit,deps.recipes,c.clock,store,deps.master.ingredients):
    store.adopt(localStorage,c,draft,refs,
     mods.snapshot.upstream.commit,deps.recipes,c.clock,draftPlanRaw);
   if(adopted.status!=='ADOPTED'){error=refusalMessage(adopted,'adopt');return;}

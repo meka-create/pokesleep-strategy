@@ -863,17 +863,38 @@ try:
         breakfast_seed[timeline_key]=json.dumps(start_inventory)
         morning.evaluate('entries=>Object.entries(entries).forEach(([k,v])=>localStorage.setItem(k,v))',breakfast_seed)
         morning.reload(wait_until='domcontentloaded')
-        option=morning.get_by_label('月曜の朝食')
+        option=morning.get_by_role('group',name='月曜の朝食')
         option.wait_for(state='visible')
-        assert option.input_value()==''
+        propose=morning.locator('#e3-next[data-action="F4C_PROPOSE"]:not([disabled])')
+        uncooked=option.get_by_role('button',name='未調理')
+        cooked=option.get_by_role('button',name='調理済')
+        expect(uncooked).to_have_attribute('aria-pressed','true')
+        expect(propose).to_be_enabled()
+        for width in (320,393):
+            morning.set_viewport_size({'width':width,'height':852})
+            outer=option.bounding_box()
+            first,last=uncooked.bounding_box(),cooked.bounding_box()
+            assert first['width']==last['width'] and first['height']==last['height']>=44
+            assert first['y']==last['y'] and outer['x']>=0 and outer['x']+outer['width']<=width
+            assert morning.locator('#f5-breakfast-control + #e3-next').is_visible()
+        cooked.click()
         morning.locator('#m5-prep-skills-open').click()
         morning.locator('#m5-current-pot-extra').fill('0')
         morning.locator('#m5-current-pot-extra').press('Enter')
         morning.locator('#m5-prep-skills-open').click()
         morning.locator('#m5-current-tasty-extra').fill('20')
         morning.locator('#m5-current-tasty-extra').press('Enter')
-        option.select_option('UNCOOKED')
-        morning.locator('#e3-next[data-action="F4C_PROPOSE"]:not([disabled])').click()
+        expect(cooked).to_have_attribute('aria-pressed','true')
+        propose.click()
+        morning.locator('#review-dialog').wait_for(state='visible',timeout=30000)
+        slot=morning.locator('#review-slots [data-slot="morning"]')
+        expect(slot.locator('.meal')).to_have_text('料理なし')
+        assert slot.locator('.mini-roster img').count()>=5
+        morning.locator('#review-cancel').click()
+        expect(cooked).to_have_attribute('aria-pressed','true')
+        morning.reload(wait_until='domcontentloaded')
+        expect(uncooked).to_have_attribute('aria-pressed','true')
+        propose.click()
         morning.locator('#review-dialog').wait_for(state='visible',timeout=30000)
         morning.locator('#review-adopt').click()
         breakfast_key='pokesleep-strategy-f5-v119:partial:'+week+':'+quote(event,safe="~!*'()-._")
@@ -881,14 +902,46 @@ try:
         first_breakfast=morning.evaluate('k=>JSON.parse(localStorage.getItem(k))',breakfast_key)
         assert first_breakfast['slots'][1]['mealAt']=='2026-11-15T22:40:00.000Z'
         assert first_breakfast['slots'][1]['energyForecast']['instant']['meal']>0
+        assert first_breakfast['breakfastUse']['used']['とくせんリンゴ']>=7
         assert not first_breakfast['slots'][0]['teamIds']
         assert ['ACTUAL_PREP_SKILLS',0,20] in json.loads(first_breakfast['planningBasis'])
         morning.reload(wait_until='domcontentloaded')
         morning.locator('#week-plan-body').wait_for(state='visible')
         assert not option.is_visible()
         assert morning.evaluate('k=>JSON.parse(localStorage.getItem(k))',breakfast_key)==first_breakfast
+        morning.locator('#m5-prep-skills-open').click()
+        morning.locator('#m5-current-pot-extra').fill('')
+        morning.locator('#m5-current-pot-extra').press('Enter')
+        morning.locator('#m5-prep-skills-open').click()
+        morning.locator('#m5-current-tasty-extra').fill('')
+        morning.locator('#m5-current-tasty-extra').press('Enter')
+        morning.locator('#e3-next[data-action="F5_REPROPOSE"]:not([disabled])').click()
+        morning.locator('#review-dialog').wait_for(state='visible',timeout=30000)
+        morning.locator('#review-adopt').click()
+        morning.wait_for_function('args=>JSON.parse(localStorage.getItem(args[0])).revision!==args[1]',
+                                  arg=[breakfast_key,first_breakfast['revision']])
+        updated=morning.evaluate('k=>JSON.parse(localStorage.getItem(k))',breakfast_key)
+        assert updated['breakfastUse']==first_breakfast['breakfastUse']
+        assert updated['slots'][1]['energyForecast']['instant']['meal']==0
+        assert updated['slots'][1]['energyForecast']['knownBefore']['meal']==first_breakfast['slots'][1]['energyForecast']['instant']['meal']
+        assert morning.evaluate('k=>JSON.parse(localStorage.getItem(k))',timeline_key)['currentInventory']==start_inventory['currentInventory']
+        morning.evaluate('k=>localStorage.removeItem(k)',breakfast_key)
+        for stamp,should_show in [('2026-11-16T07:29',False),('2026-11-16T07:30',True),
+                                  ('2026-11-16T12:00',False),('2026-11-17T07:40',False)]:
+            morning.evaluate('''([key,stamp])=>{
+              const record=JSON.parse(localStorage.getItem(key));
+              record.currentInventory.savedAt=stamp+':00+09:00';
+              record.currentInventory.revision=stamp;
+              localStorage.setItem(key,JSON.stringify(record));
+            }''',[timeline_key,stamp])
+            morning.goto(BASE.replace('2026-11-16T00:10',stamp),wait_until='domcontentloaded')
+            propose.wait_for(state='visible')
+            if should_show:
+                expect(uncooked).to_have_attribute('aria-pressed','true')
+            else:
+                expect(option).to_be_hidden()
         breakfast_context.close()
-        print('Maintenance 12-J Monday 07:40 confirmation + actual skills + reload PASS')
+        print('Maintenance 12-J Monday segment, preview choices, same-stock replan, reload and boundaries PASS')
         browser.close()
 finally:
     server.shutdown()
