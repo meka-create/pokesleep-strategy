@@ -416,7 +416,8 @@ test('M5 v165: first midweek snapshot at the exact lunch boundary may plan that 
 test('12-J: initial Monday breakfast is enabled by default and uses stock and prep skills once',()=>{
  const f=make();
  f.storage.removeItem(store.key('plan',W,ID));
- const catalog=recipes.map((r,i)=>({...r,type:i===80?'salad':r.type,strength70:1000,requirements:{apple:8}}));
+ const catalog=recipes.map((r,i)=>({...r,type:i===80?'salad':r.type,strength70:1000,
+  requirements:i===80?{milk:3}:{apple:8}}));
  const roster=profiles.map(p=>({...p,ratesByTeammateBonus:p.ratesByTeammateBonus.map(r=>
   ({...r,ingredientCountsPerHelp:{}}))}));
  const d={...deps,storage:f.storage,initial:true,recipes:catalog,weeklyOptimization:true,
@@ -525,17 +526,54 @@ test('12-J: initial Monday breakfast is enabled by default and uses stock and pr
  // The extra-food replay chooses its final fillers once. Include them in
  // the persisted difference and retain that difference through replans.
  f.storage.removeItem(planKey);
- const fullPot={...c,openingPotExtra:3,inventoryValues:{...c.inventoryValues,[dict.milk]:2}};
+ const fullPot={...c,openingPotExtra:4,inventoryValues:{...c.inventoryValues,[dict.milk]:3}};
  const extraDeps={...d,extraFoodRerank:true,master:{...d.master,
   strength:Object.fromEntries(core.FOOD.map(k=>[k,100]))}};
  const withExtra=mid.reference(fullPot,null,identity,extraDeps);
  assert.equal(withExtra.status,'PROVISIONAL',withExtra.reason);
- assert.deepEqual({...withExtra.breakfastUse.used},{[dict.apple]:8,[dict.milk]:2});
+ assert.deepEqual({...withExtra.breakfastUse.used},{[dict.apple]:8,[dict.milk]:3});
  assert(withExtra.slots[1].energyForecast.instant.meal>1300);
  const extraSaved=mid.adopt(f.storage,fullPot,withExtra,identity,COMMIT,catalog,c.clock,store,dict);
  assert.equal(extraSaved.status,'ADOPTED',extraSaved.reason);
- assert.deepEqual({...extraSaved.plan.breakfastUse.used},{[dict.apple]:8,[dict.milk]:2});
- assert.equal(confirm(fullPot,extraSaved,extraDeps).slots[2].energyForecast.instant.meal,0);
+ const usage=extraSaved.plan.breakfastUse;
+ assert.deepEqual({...usage.used},{[dict.apple]:8,[dict.milk]:3});
+ const intact=confirm(fullPot,extraSaved,extraDeps);
+ assert.equal(intact.status,'PROVISIONAL',intact.reason);
+ assert.equal(intact.slots[2].energyForecast.instant.meal,0);
+ const readopted=mid.adopt(f.storage,fullPot,intact,identity,COMMIT,catalog,c.clock,store,dict);
+ assert.equal(readopted.status,'ADOPTED',readopted.reason);
+ const reloaded=mid.read(f.storage,fullPot,identity,COMMIT,catalog,c.clock,store);
+ assert.deepEqual(reloaded.plan.breakfastUse,usage);
+ const salad={...fullPot,fields:{...c.fields,food:'salad'},conditionRevision:'salad'};
+ const noMilk=confirm(salad,reloaded,extraDeps);
+ assert.equal(noMilk.status,'PROVISIONAL',noMilk.reason);
+ assert(noMilk.slots.slice(2).every(w=>w.recipeId===null));
+ const review=confirm(fullPot,reloaded,extraDeps);
+ assert.equal(review.status,'PROVISIONAL',review.reason);
+ const fresh={...newReal,inventoryValues:{...newReal.inventoryValues,[dict.milk]:3}};
+ const freshIntact=confirm(fresh,reloaded,extraDeps);
+ assert.equal(freshIntact.status,'PROVISIONAL',freshIntact.reason);
+ const newMilk=confirm({...fresh,fields:salad.fields,conditionRevision:salad.conditionRevision},reloaded,extraDeps);
+ assert.equal(newMilk.status,'PROVISIONAL',newMilk.reason);
+ assert(newMilk.slots.slice(2).some(w=>w.recipeId==='recipe_80'));
+ for(const damaged of [{...usage,used:{[dict.apple]:8}},
+  {...usage,used:{...usage.used,[dict.milk]:2}},{...usage,checksum:undefined}]){
+  const raw=JSON.stringify({...reloaded.plan,breakfastUse:damaged});
+  f.storage.setItem(planKey,raw);
+  const preserved=mid.read(f.storage,fullPot,identity,COMMIT,catalog,c.clock,store);
+  assert.equal(preserved.status,'ADOPTED',preserved.reason);
+  assert.deepEqual(preserved.slots[1].teamIds,reloaded.slots[1].teamIds);
+  assert.equal(confirm(fullPot,preserved,extraDeps).reason,'F5_BREAKFAST_STOCK_RECONFIRM_REQUIRED');
+  const staleReview={...review,expectedPartialRaw:raw,baseRaw:raw};
+  assert.equal(mid.adopt(f.storage,fullPot,staleReview,identity,COMMIT,catalog,c.clock,store,dict).reason,
+   'F5_BREAKFAST_STOCK_RECONFIRM_REQUIRED');
+  assert.equal(f.storage.getItem(planKey),raw);
+  const recovered=confirm(fresh,preserved,extraDeps);
+  assert.equal(recovered.status,'PROVISIONAL',recovered.reason);
+  assert.equal(recovered.expectedRemainingEnergy,freshIntact.expectedRemainingEnergy);
+  assert.equal(mid.adopt(f.storage,fresh,recovered,identity,COMMIT,catalog,fresh.clock,store,dict).status,'ADOPTED');
+  assert.equal(fullPot.inventoryValues[dict.milk],3);
+ }
 
  // A restored conditional breakfast retains the original meal odds. Stock
  // follows the existing conservative ingredient reservation for the path.

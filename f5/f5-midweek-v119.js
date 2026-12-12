@@ -60,6 +60,14 @@
   (c.breakfastStatus==='COOKED'?'COOKED':'UNCOOKED'):null;
  // Both the catalog and the inventory labels are pinned by the caller.
  const stockSignature=stock=>JSON.stringify(Object.keys(stock).sort().map(label=>stock[label]));
+ // FNV-1a over canonical label/quantity pairs detects damaged saved breakdowns.
+ function breakfastChecksum(used){
+  const entries=JSON.stringify(Object.keys(used).sort().map(label=>[label,used[label]]));
+  let hash=0xcbf29ce484222325n;
+  for(let i=0;i<entries.length;i++)
+   hash=BigInt.asUintN(64,(hash^BigInt(entries.charCodeAt(i)))*0x100000001b3n);
+  return hash.toString(16).padStart(16,'0');
+ }
  const breakfastSlot=plan=>plan?.firstAnchorIndex===1&&plan.slots?.[1]?.recipeId?plan.slots[1]:null;
  // The original stock timestamp and contents identify the pre-meal snapshot.
  // A revision change or a later clock reading alone says nothing about stock.
@@ -78,7 +86,8 @@
   if(!amounts.length||amounts.some(([label,n])=>!Object.hasOwn(stock,label)||
    !Number.isSafeInteger(n)||n<=0||!Number.isSafeInteger(stock[label])||n>stock[label])||
    amounts.reduce((n,[,qty])=>n+qty,0)<required.reduce((n,[,qty])=>n+qty,0)||
-   dict&&required.some(([food,n])=>(usage.used[dict[food]]??0)<n))return null;
+   dict&&required.some(([food,n])=>(usage.used[dict[food]]??0)<n)||
+   usage.checksum!==breakfastChecksum(usage.used))return null;
   return {same:true,used:usage.used};
  }
  const idsOK=(ids,identity)=>Array.isArray(ids)&&ids.every(id=>identity.byId.has(id));
@@ -820,7 +829,8 @@
     expectedPartialRaw:partialRaw,baseRaw:previous?.revision??null,
     ...(initial?{initial:true,firstAnchorIndex:anchorIndex,breakfastStatus:breakfast}:
      Number.isInteger(unplanned)?{firstAnchorIndex:unplanned}:{}),
-    ...(breakfastUsed?{breakfastUse:{snapshot:stockSignature(ctx.inventoryValues),used:breakfastUsed}}:{}),
+    ...(breakfastUsed?{breakfastUse:{snapshot:stockSignature(ctx.inventoryValues),used:breakfastUsed,
+     checksum:breakfastChecksum(breakfastUsed)}}:{}),
     selectedPrimary:best.primary,selectedSecondary:best.secondary,
     ...(preferredIds.size?{preferredMealsExpected:best.preferredAchieved}:{}),
     expectedRemainingEnergy:Math.round(best.winner.energy*1000)/1000,
