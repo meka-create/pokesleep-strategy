@@ -291,7 +291,9 @@ test('v154 when planning becomes ready the exact seven real manual nights feed t
 test('Maintenance 02 keeps planned and observed skill values in separate event and revision scopes',()=>{
  const rows=new Map();
  const storage={getItem:key=>rows.get(key)??null,setItem:(key,value)=>rows.set(key,value)};
- const before=getCtx(),during={...before,clock:{...before.clock,phase:'DURING'}};
+ const before=getCtx(),at='2026-11-18T14:00:00+09:00';
+ const week=load('f4/f4-b-game-week-v1.js');
+ const during={...before,clock:week.build(before.weekStart,at),inventorySavedAt:at};
  const pair=c=>Object.values(safe.readSkills(storage,c));
  assert.deepEqual(pair(before),[200,70]);
  assert.deepEqual(pair(during),[null,null]);
@@ -326,7 +328,7 @@ test('Maintenance 02 keeps planned and observed skill values in separate event a
  assert.deepEqual(pair(during),[7,null]);
  rows.set(actualKey,JSON.stringify({...legacy,tastyExtra:0}));
  assert.deepEqual(pair(during),[null,null]);
- const anchored={...during,inventorySavedAt:'2026-11-18T14:00:00+09:00'};
+ const anchored={...during,inventorySavedAt:at};
  assert.equal(safe.saveSkills(storage,anchored,{potExtra:0,tastyExtra:null}).status,'SAVED');
  assert.deepEqual(pair(anchored),[0,null]);
  assert.deepEqual(pair({...anchored,inventorySavedAt:'2026-11-18T14:10:00+09:00'}),[null,null]);
@@ -334,5 +336,31 @@ test('Maintenance 02 keeps planned and observed skill values in separate event a
  assert.deepEqual(pair(anchored),[null,0]);
  assert.equal(safe.saveSkills(storage,anchored,{potExtra:null,tastyExtra:null}).status,'SAVED');
  assert.deepEqual(pair(anchored),[null,null]);
+ const later='2026-11-18T14:10:00+09:00';
+ const refreshed={...during,clock:week.build(before.weekStart,later),
+  inventorySavedAt:later,inventoryRevision:'stock-b'};
+ assert.equal(safe.readSkillOrigins(storage,refreshed).potExtra.value,0);
+ assert.equal(safe.saveSkills(storage,refreshed,{potExtra:null,tastyExtra:20},['tastyExtra']).status,'SAVED');
+ assert.deepEqual(pair(refreshed),[null,20]);
+ const raw=rows.get(actualKey);
+ assert.equal(safe.saveSkills(storage,refreshed,{potExtra:null,tastyExtra:20},['tastyExtra']).status,'SAVED');
+ assert.equal(rows.get(actualKey),raw);
+ const origins=safe.readSkillOrigins(storage,refreshed);
+ assert.equal(origins.potExtra.at,at);
+ assert.equal(origins.tastyExtra.at,later);
+ assert.equal(safe.saveSkills(storage,during,{potExtra:null,tastyExtra:25},['tastyExtra']).reason,
+  'PREP_SKILLS_OBSERVATION_NEWER');
+ assert.equal(rows.get(actualKey),raw);
+ assert.equal(safe.readSkillOrigins(storage,{...refreshed,conditionRevision:'new'}).tastyExtra,undefined);
+ assert.equal(safe.readSkillOrigins(storage,{...refreshed,inventorySavedAt:'invalid'}).tastyExtra,undefined);
+ assert.equal(safe.saveSkills(storage,refreshed,{potExtra:null,tastyExtra:20},['potExtra'],true).status,'SAVED');
+ assert.equal(safe.readSkillOrigins(storage,refreshed).potExtra,undefined);
+ assert.equal(safe.readSkillOrigins(storage,refreshed).tastyExtra.at,later);
+ const stale={...refreshed,clock:week.build(before.weekStart,'2026-11-18T14:41:00+09:00')};
+ assert.equal(safe.saveSkills(storage,stale,{potExtra:null,tastyExtra:25},['tastyExtra']).reason,
+  'PREP_SKILLS_INVENTORY_REQUIRED');
+ assert.equal(safe.saveSkills(storage,stale,{potExtra:null,tastyExtra:null},['tastyExtra']).status,'SAVED');
+ assert.deepEqual(pair(stale),[null,null]);
+ assert.equal(safe.readSkillOrigins(storage,stale).tastyExtra.at,later);
  assert.equal(safe.readPot(storage,during),30);
 });

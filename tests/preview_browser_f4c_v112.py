@@ -651,8 +651,8 @@ try:
                 assert abs(popup_rect['y']-button_rect['y']-button_rect['height']-5)<1
                 assert popup_rect['x']>=0 and popup_rect['x']+popup_rect['width']<=width
                 assert 23<=num['height']<=25 and num['width']==50
-                assert popup_rect['width']<220 and popup_rect['height']<95
-                assert ex_pop.locator('button').count()==0
+                assert popup_rect['width']<220 and popup_rect['height']<116, popup_rect
+                assert ex_pop.locator('button:visible').count()==0
                 assert ex_input.input_value()==ex_tasty.input_value()==''
                 assert abs(num['x']-ex_tasty.bounding_box()['x'])<1
                 ex_open.click()
@@ -685,6 +685,12 @@ try:
             ex_input.press('Enter')
             ex_open.click()
             assert ex_input.input_value()==ex_tasty.input_value()==''
+            origins_key='pokesleep-strategy-f4c-v112:actual-skills:'+week+':'+quote(event_id,safe="~!*'()-._")
+            observed=ex_page.evaluate('k=>JSON.parse(localStorage.getItem(k)).origins.potExtra',origins_key)
+            assert observed['value']==0 and observed['auto'] is True
+            assert observed['at']=='2026-11-18T13:35:00+09:00'
+            ex_pop.get_by_role('button',name='鍋拡張の実績を消去').click()
+            assert ex_page.evaluate('k=>JSON.parse(localStorage.getItem(k)).origins.potExtra===undefined',origins_key)
             ex_tasty.fill('35')
             ex_tasty.press('Enter')
             ex_open.click()
@@ -846,6 +852,43 @@ try:
             assert ex_page.locator('#e6-ex-effect').input_value()==''
         assert not ex_errors,ex_errors
         ex_context.close()
+        breakfast_context=browser.new_context(viewport={'width':393,'height':852},timezone_id='Asia/Tokyo')
+        morning=breakfast_context.new_page()
+        morning.goto(BASE.replace('2026-11-16T00:10','2026-11-16T07:40'),wait_until='domcontentloaded')
+        start_inventory=inventory(event)
+        start_inventory['currentInventory']['savedAt']='2026-11-16T07:40:00+09:00'
+        start_inventory['currentInventory']['values']={**stocks,'とくせんリンゴ':200}
+        breakfast_seed={**seed}
+        timeline_key=next(k for k in breakfast_seed if k.endswith(':timeline'))
+        breakfast_seed[timeline_key]=json.dumps(start_inventory)
+        morning.evaluate('entries=>Object.entries(entries).forEach(([k,v])=>localStorage.setItem(k,v))',breakfast_seed)
+        morning.reload(wait_until='domcontentloaded')
+        option=morning.get_by_label('月曜の朝食')
+        option.wait_for(state='visible')
+        assert option.input_value()==''
+        morning.locator('#m5-prep-skills-open').click()
+        morning.locator('#m5-current-pot-extra').fill('0')
+        morning.locator('#m5-current-pot-extra').press('Enter')
+        morning.locator('#m5-prep-skills-open').click()
+        morning.locator('#m5-current-tasty-extra').fill('20')
+        morning.locator('#m5-current-tasty-extra').press('Enter')
+        option.select_option('UNCOOKED')
+        morning.locator('#e3-next[data-action="F4C_PROPOSE"]:not([disabled])').click()
+        morning.locator('#review-dialog').wait_for(state='visible',timeout=30000)
+        morning.locator('#review-adopt').click()
+        breakfast_key='pokesleep-strategy-f5-v119:partial:'+week+':'+quote(event,safe="~!*'()-._")
+        morning.wait_for_function('k=>Boolean(localStorage.getItem(k))',arg=breakfast_key)
+        first_breakfast=morning.evaluate('k=>JSON.parse(localStorage.getItem(k))',breakfast_key)
+        assert first_breakfast['slots'][1]['mealAt']=='2026-11-15T22:40:00.000Z'
+        assert first_breakfast['slots'][1]['energyForecast']['instant']['meal']>0
+        assert not first_breakfast['slots'][0]['teamIds']
+        assert ['ACTUAL_PREP_SKILLS',0,20] in json.loads(first_breakfast['planningBasis'])
+        morning.reload(wait_until='domcontentloaded')
+        morning.locator('#week-plan-body').wait_for(state='visible')
+        assert not option.is_visible()
+        assert morning.evaluate('k=>JSON.parse(localStorage.getItem(k))',breakfast_key)==first_breakfast
+        breakfast_context.close()
+        print('Maintenance 12-J Monday 07:40 confirmation + actual skills + reload PASS')
         browser.close()
 finally:
     server.shutdown()

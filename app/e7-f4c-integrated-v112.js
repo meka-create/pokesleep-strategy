@@ -28,6 +28,22 @@ let forecastOwner='',forecastExpanded=false;
 const val=(storageKey)=>{try{return JSON.parse(localStorage.getItem(storageKey)||'null');}catch(_){return null;}};
 const selected=()=>val('pokesleep-strategy-u3-e3-v1:selected');
  const skillField=buildSkillField();
+ const breakfastControl=doc.createElement('label'),breakfastSelect=doc.createElement('select');
+ let breakfastScope=null;
+ breakfastControl.hidden=true;
+ breakfastControl.append('月曜の朝食 ',breakfastSelect);
+ for(const [value,label] of [['','不明'],['UNCOOKED','未調理'],['COOKED','調理済み']]){
+  const option=doc.createElement('option');option.value=value;option.textContent=label;
+  breakfastSelect.append(option);
+ }
+ breakfastSelect.id='f5-breakfast-status';
+ q('e3-next')?.before(breakfastControl);
+ function showBreakfast(c,visible){
+  const scope=visible&&mid.canConfirmBreakfast(c.clock,c.inventorySavedAt)?skillScope(c):null;
+  if(scope!==breakfastScope)breakfastSelect.value='';
+  breakfastScope=scope;breakfastControl.hidden=!scope;
+  breakfastSelect.disabled=pending;
+ }
  function skillScope(c){
   return c?.status==='CONTEXT_READY'&&['BEFORE','DURING'].includes(c.clock?.phase)?JSON.stringify([c.weekStart,c.eventId,
    c.inventoryRevision,c.inventorySavedAt,c.conditionRevision,c.clock?.phase]):null;
@@ -43,7 +59,11 @@ const selected=()=>val('pokesleep-strategy-u3-e3-v1:selected');
   button.setAttribute('aria-haspopup','dialog');
   popup.id='m5-pot-popover';popup.hidden=true;popup.setAttribute('role','dialog');
   popup.setAttribute('aria-label','準備スキル');
-  const inputs={};
+  const inputs={},discardButtons={};
+  const actualHint=doc.createElement('p');
+  actualHint.textContent='在庫確定時点の値';
+  actualHint.style.margin='0 0 3px';actualHint.style.fontSize='11px';
+  popup.append(actualHint);
   for(const [key,labelText,max,suffix,id] of [
    ['potExtra','鍋拡張',200,'個','m5-current-pot-extra'],
    ['tastyExtra','料理チャンス',70,'%','m5-current-tasty-extra']
@@ -56,10 +76,14 @@ const selected=()=>val('pokesleep-strategy-u3-e3-v1:selected');
    input.type='number';input.min='0';input.max=String(max);input.step='1';input.required=true;
    input.id=id;input.inputMode='numeric';
    amount.append(input,unit);label.append(title,amount);popup.append(label);
+   const discard=doc.createElement('button');
+   discard.type='button';discard.textContent=labelText+'の実績を消去';discard.hidden=true;
+   discard.style.fontSize='11px';
+   popup.append(discard);discardButtons[key]=discard;
    inputs[key]=input;
   }
   wrap.append(button,popup);q('e161-energy-toggle')?.before(wrap);
-  const field={wrap,button,popup,inputs,scope:null};
+  const field={wrap,button,popup,inputs,discardButtons,actualHint,scope:null};
   // Preserve the pointer gesture's close intent across input blur/change.
   // A stale edit can close the popup before the button's click is dispatched.
   let pointerWasOpen=false;
@@ -78,6 +102,15 @@ const selected=()=>val('pokesleep-strategy-u3-e3-v1:selected');
   });
   for(const key of Object.keys(inputs)){
    inputs[key].addEventListener('change',()=>{if(!popup.hidden)commitSkills(field,[key]);});
+   discardButtons[key].addEventListener('click',()=>{
+    const c=ctx();
+    if(field.scope!==skillScope(c)||c.clock?.phase!=='DURING')return;
+    const saved=store.readSkills(localStorage,c);
+    if(store.saveSkills(localStorage,c,saved,[key],true).status!=='SAVED'){
+     flash('実績を消去できませんでした。',true);return;
+    }
+    fillSkills(field,ctx());void synchronize(true);
+   });
   }
   doc.addEventListener('pointerdown',e=>{
    if(popup.hidden||wrap.contains(e.target))return;
@@ -100,10 +133,13 @@ const selected=()=>val('pokesleep-strategy-u3-e3-v1:selected');
  function fillSkills(field,c){
   const values=store.readSkills(localStorage,c);
   const actual=c.clock.phase==='DURING';
+  const origins=actual?store.readSkillOrigins(localStorage,c):{};
+  field.actualHint.hidden=!actual;
   for(const [key,input] of Object.entries(field.inputs)){
    input.required=!actual;
    input.placeholder=actual?'自動':'';
    input.value=values[key]===null?'':String(values[key]);
+   field.discardButtons[key].hidden=!actual||!origins[key]&&values[key]===null;
   }
  }
  const validSkillInput=input=>input.validity.valid&&
@@ -125,10 +161,14 @@ const selected=()=>val('pokesleep-strategy-u3-e3-v1:selected');
    next[key]=input.value===''?null:input.valueAsNumber;
   }
   if(keys.every(key=>saved[key]===next[key]))return true;
-  if(store.saveSkills(localStorage,c,next).status!=='SAVED'){
-   fillSkills(field,c);flash('準備スキルを保存できませんでした。',true);
+  const result=store.saveSkills(localStorage,c,next,keys);
+  if(result.status!=='SAVED'){
+   fillSkills(field,c);flash(result.reason==='PREP_SKILLS_INVENTORY_REQUIRED'?
+    '現在庫を確認・保存してから、準備スキルの実績を入力してください。':
+    '準備スキルを保存できませんでした。',true);
    return false;
   }
+  fillSkills(field,c);
   void synchronize(true);return true;
  }
  function finishSkills(field){
@@ -214,6 +254,8 @@ const ctx=()=>{
   preparationSkillBasis:store.preparationSkillBasis(prep),
   openingPotExtra:opening.potExtra,
   openingTastyExtra:opening.tastyExtra,
+  actualSkillOrigins:store.readSkillOrigins(localStorage,c),
+  breakfastStatus:breakfastScope&&breakfastScope===skillScope(c)?breakfastSelect.value:null,
   prepPreferenceRevision:localStorage.getItem(prepKey(c))||null};
 };
 const textNode=(tag,txt,cl)=>{
@@ -638,6 +680,7 @@ function drawAdopted(){
  const button=q('e3-next'),card=q('e3-primary');
  const showSkillControl=Boolean(bound&&skillScope(data));
  card.hidden=!stale;button.hidden=!stale;
+ showBreakfast(data,false);
  showSkills(data,showSkillControl);
  if(stale){
   button.textContent='作戦を再提案';
@@ -660,7 +703,7 @@ function renderEffective(){
  syncTargetDay(sel);
  if(!sel||!data||sel.weekStart!==data.weekStart||sel.id!==data.eventId){
   placeWeekControls(false,false);card.hidden=true;button.hidden=true;
-  showSkills(data,false);drawAdoptedEnergy();
+  showBreakfast(data,false);showSkills(data,false);drawAdoptedEnergy();
   flash(sel&&data?.status==='BLOCKED'?(data.message||error):'',true);
   return;
  }
@@ -674,7 +717,7 @@ function renderEffective(){
  const visible=can&&!setup;
  placeWeekControls(visible,false);
  card.hidden=!visible;button.hidden=!visible;
- showSkills(data,visible);drawAdoptedEnergy();
+ showBreakfast(data,visible);showSkills(data,visible);drawAdoptedEnergy();
  if(!visible){
   if(data.clock?.phase==='ENDED')flash('');
   else if(error)flash(error,true);
@@ -691,7 +734,8 @@ function renderEffective(){
 }
 function dataFingerprint(c){
  return JSON.stringify([c?.status,c?.eventId,c?.weekStart,c?.prepPreferenceRevision,c?.conditionRevision,
-  c?.inventoryRevision,c?.clock?.phase,c?.openingPotExtra,c?.openingTastyExtra,c?.preparationSkillBasis,c?.autoSleep,c?.fields,c?.player,c?.savedBerrySetup,c?.previousCarryRevision,
+  c?.inventoryRevision,c?.clock?.phase,c?.openingPotExtra,c?.openingTastyExtra,c?.actualSkillOrigins,c?.breakfastStatus,
+  c?.preparationSkillBasis,c?.autoSleep,c?.fields,c?.player,c?.savedBerrySetup,c?.previousCarryRevision,
   c?.privateBoxRows,localStorage.getItem(store.LEDGER),
   c?.autoSleep?null:localStorage.getItem(store.SLEEP_GLOBAL),
   localStorage.getItem(c?.eventId?store.key('plan',c.weekStart,c.eventId):'invalid'),

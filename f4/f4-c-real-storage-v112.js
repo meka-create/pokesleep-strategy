@@ -37,6 +37,30 @@
  const preparationSkillBasis=v=>['PREP_SKILLS',v.potExtra,v.tastyExtra];
  const skillPhase=c=>['BEFORE','DURING'].includes(c?.clock?.phase)?c.clock.phase:null;
  const skillKey=c=>key(skillPhase(c)==='BEFORE'?'prep-skills':'actual-skills',c.weekStart,c.eventId);
+ const skillLimits={potExtra:200,tastyExtra:70};
+ function storedSkillOrigins(storage,c,start,latest){
+  const origins={};
+  try{
+   const v=entry(storage,skillKey(c)).value;
+   if(v?.version!==3||v.weekStart!==c.weekStart||v.eventId!==c.eventId||
+    v.conditionRevision!==c.conditionRevision)return origins;
+   for(const [k,max] of Object.entries(skillLimits)){
+    const r=v.origins?.[k],at=Date.parse(r?.at);
+    if(skillNumber(r?.value,max)&&typeof r.at==='string'&&start<=at&&at<start+7*86400000&&at<=latest&&
+     typeof r.inventoryRevision==='string'&&typeof r.auto==='boolean')
+     origins[k]={value:r.value,at:r.at,inventoryRevision:r.inventoryRevision,auto:r.auto,
+      ...(r.legacy===true?{legacy:true}:{})};
+   }
+  }catch(_){}
+  return origins;
+ }
+ function readSkillOrigins(storage,c){
+  if(!ownerOK(c)||skillPhase(c)!=='DURING')return {};
+  const anchor=Date.parse(c.inventorySavedAt),now=Date.parse(c.clock.asOf);
+  const start=Date.parse(c.weekStart+'T04:00:00+09:00');
+  return start<=anchor&&anchor<start+7*86400000&&anchor<=now?
+   storedSkillOrigins(storage,c,start,anchor):{};
+ }
  function readSkills(storage,c){
   const before=skillPhase(c)==='BEFORE',defaults=before?PREPARATION_SKILLS:ACTUAL_SKILLS;
   if(!ownerOK(c)||!skillPhase(c))return defaults;
@@ -44,6 +68,12 @@
    const v=entry(storage,skillKey(c)).value;
    if(v?.weekStart!==c.weekStart||v.eventId!==c.eventId)return defaults;
    if(before)return v.version===1&&validSkills(v)?{potExtra:v.potExtra,tastyExtra:v.tastyExtra}:defaults;
+   if(v.version===3){
+    const origins=readSkillOrigins(storage,c),values={...defaults};
+    for(const [k,r] of Object.entries(origins))
+     if(!r.auto&&r.at===c.inventorySavedAt&&r.inventoryRevision===c.inventoryRevision)values[k]=r.value;
+    return values;
+   }
    if(v.conditionRevision!==c.conditionRevision||v.inventoryRevision!==c.inventoryRevision)return defaults;
    if(v.version===2&&v.inventorySavedAt===(c.inventorySavedAt??null)&&validSkills(v,true))
     return {potExtra:v.potExtra,tastyExtra:v.tastyExtra};
@@ -54,15 +84,41 @@
   }catch(_){}
   return defaults;
  }
- function saveSkills(storage,c,values){
+ function saveSkills(storage,c,values,keys=Object.keys(skillLimits),discard=false){
   const phase=skillPhase(c);
-  if(!ownerOK(c)||!phase||!validSkills(values,phase==='DURING'))return fail('PREP_SKILLS_INVALID');
+  if(!ownerOK(c)||!phase||!validSkills(values,phase==='DURING')||
+   !keys.every(k=>Object.hasOwn(skillLimits,k)))return fail('PREP_SKILLS_INVALID');
   try{
-   const revisions=phase==='DURING'?{version:2,conditionRevision:c.conditionRevision,
-    inventoryRevision:c.inventoryRevision,inventorySavedAt:c.inventorySavedAt??null}:{version:1};
-   const raw=JSON.stringify({weekStart:c.weekStart,eventId:c.eventId,...revisions,
-    potExtra:values.potExtra,tastyExtra:values.tastyExtra});
    const k=skillKey(c);
+   let record={weekStart:c.weekStart,eventId:c.eventId,version:1,
+    potExtra:values.potExtra,tastyExtra:values.tastyExtra};
+   if(phase==='DURING'){
+    const anchor=Date.parse(c.inventorySavedAt),now=Date.parse(c.clock.asOf);
+    const start=Date.parse(c.weekStart+'T04:00:00+09:00');
+    const active=c.clock.windows?.find(w=>Date.parse(w.startsAt)<=anchor&&anchor<Date.parse(w.endsAt));
+    const current=readSkills(storage,c);
+    const observes=!discard&&keys.some(key=>values[key]!==null&&current[key]!==values[key]);
+    if(observes&&!(start<=anchor&&anchor<start+7*86400000&&now>=anchor&&now-anchor<=30*60000&&
+     active&&now<Date.parse(active.endsAt)))return fail('PREP_SKILLS_INVENTORY_REQUIRED');
+    const origins=storedSkillOrigins(storage,c,start,Infinity);
+    if(!discard&&keys.some(key=>Date.parse(origins[key]?.at)>anchor))return fail('PREP_SKILLS_OBSERVATION_NEWER');
+    for(const key of keys){
+     if(discard)delete origins[key];
+     else if(values[key]!==null&&current[key]!==values[key])origins[key]={value:values[key],
+      at:c.inventorySavedAt,inventoryRevision:c.inventoryRevision,auto:false};
+     else if(values[key]===null&&origins[key])origins[key]={...origins[key],auto:true};
+    }
+    // A same-snapshot legacy value can still be shown, but has no verified
+    // item-specific origin and must never become a replay seed implicitly.
+    for(const key of Object.keys(skillLimits)){
+     if(origins[key]||current[key]===null||keys.includes(key)&&(discard||values[key]===null))continue;
+     origins[key]={value:current[key],at:c.inventorySavedAt,inventoryRevision:c.inventoryRevision,
+      auto:false,legacy:true};
+    }
+    record={weekStart:c.weekStart,eventId:c.eventId,version:3,conditionRevision:c.conditionRevision,origins};
+   }
+   const raw=JSON.stringify(record);
+   if(storage.getItem(k)===raw)return {status:'SAVED'};
    storage.setItem(k,raw);
    return storage.getItem(k)===raw?{status:'SAVED'}:fail('PREP_SKILLS_WRITE_NOT_CONFIRMED');
   }catch(_){return fail('PREP_SKILLS_WRITE_FAILED');}
@@ -208,6 +264,8 @@
        Array.isArray(w.teamIds)&&w.teamIds.length===0))||
     (w.potChance!==undefined&&(w.recipeId===null||!Number.isFinite(w.potChance)||
      w.potChance<=0||w.potChance>1))||
+    (w.foodChance!==undefined&&(w.recipeId===null||!Number.isFinite(w.foodChance)||
+     w.foodChance<=0||w.foodChance>1))||
     !(w.recipeId===null||typeof w.recipeId==='string'&&
        /^[a-z][a-z0-9_]{0,79}$/.test(w.recipeId)))return false;
    if(i===0&&w.source!=='PREVIOUS_WEEK_SLEEP')return false;
@@ -283,6 +341,7 @@
     startsAt:s.startsAt,endsAt:s.endsAt,
     teamIds:s.teamIds,recipeId:s.recipeId,
     ...(s.potChance!==undefined?{potChance:s.potChance}:{}),
+    ...(s.foodChance!==undefined?{foodChance:s.foodChance}:{}),
     ...(s.energyForecast?{energyForecast:s.energyForecast}:{})}))};
   return planShape(out)?{status:'PLAN_READY',plan:out}:fail('PLAN_SHAPE_INVALID');
  }
@@ -514,6 +573,6 @@
     fail('PREVIOUS_SUNDAY_WRITE_FAILED');
   }catch(_){return fail('PREVIOUS_SUNDAY_SAVE_FAILED');}
  }
- return Object.freeze({PREFIX,LEDGER,SLEEP_GLOBAL,PREPARATION_SKILLS,readSkills,saveSkills,preparationSkillBasis,key,identities,verifyExistingIdentities,createRecord,
+ return Object.freeze({PREFIX,LEDGER,SLEEP_GLOBAL,PREPARATION_SKILLS,readSkills,readSkillOrigins,saveSkills,preparationSkillBasis,key,identities,verifyExistingIdentities,createRecord,
   readPlan,adopt,readPot,savePot,readSleep,saveSleep,migrateSleep,readCarry,saveCarry,planShape});
 });
