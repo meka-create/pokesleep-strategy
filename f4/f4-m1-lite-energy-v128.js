@@ -67,7 +67,8 @@
  function inspectEvent({weekStart,eventId,fields}){
   const {field,source}=fields??{};
   if(typeof weekStart!=='string'||typeof eventId!=='string')return fail('M1_EVENT_OWNER_MISSING');
-  if(field&&!AREA_FIELDS.includes(field))return fail('M1_EVENT_FIELD_INVALID');
+  if(field&&!AREA_FIELDS.includes(field))return fail(typeof field==='string'&&field.endsWith('EX')?
+   'EX_EVENT_CONDITIONS_UNVERIFIED':'M1_EVENT_FIELD_INVALID');
   if(source==null){
    const prefix='manual:'+weekStart,suffix=eventId.slice(prefix.length);
    return eventId===prefix||eventId.startsWith(prefix)&&/^-[1-9][0-9]*$/.test(suffix)?
@@ -149,7 +150,7 @@
    M1_EVENT_EFFECT_UNMODELED:'安全に分離できない補正があります。イベントの最新データを確認してください。',
    M1_EVENT_FAVORITES_CONFLICT:'イベントの確定きのみとフィールドの条件が競合しています。',
    EVENT_FAVORITE_BERRIES_UNKNOWN:'好物きのみ3種を確認し、イベント条件を保存してください。',
-   EX_EVENT_CONDITIONS_UNVERIFIED:'EXの好物きのみと週替わり効果を確認し、保存してください。'
+   EX_EVENT_CONDITIONS_UNVERIFIED:'EXのフィールド・好物きのみ・週替わり効果を確認し、保存してください。'
   };
   return reasons[result?.reason]||'';
  }
