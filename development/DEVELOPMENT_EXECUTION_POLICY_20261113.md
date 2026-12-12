@@ -1,12 +1,14 @@
 # 開発実行方針 — 完成速度優先（2026-11-13 ユーザー指定）
 
+**第3工程内部完了（2026-12-12 JST）**：PR #347をintegrationへ統合済み。詳細・検証証跡・最新進捗は ROADMAP_CURRENT.md と ROADMAP_LIGHTWEIGHT_MIDLEVEL_20261120.md の冒頭記録を参照。第4工程F13-01の新規Local Astra 6.3／Medium実装試行を次の個別指示で開始する。以下の検証前記載は履歴。承認済みモデル配分・安全契約・公開順序は不変。
+
 **モデル配分再改定・第3工程実装候補受領（2026-12-12 JST、ユーザー承認・最新優先）**：第3工程の実装候補提出後に本方針を反映するようユーザーから指示あり。従来の「Sol実装、Astra独立検証」の固定的な担当分けを改める。GPT-6.3 Astra／Mediumは複雑な設計・数理計算・実装にも第一候補とし、第4工程で工程完了までの総合効率を実運用評価する。公式[Codex利用量の目安](https://developers.openai.com/codex/pricing/)と第三者評価を踏まえた管理判断であり、Plus共有利用枠におけるSol 6.2比の実消費が同等以下と確定したわけではない。Astra 6.2比約3倍という情報をSol比に転用しない。購入クレジット単価、出力トークン量、利用可能メッセージ推定、実際の共有枠消費を区別する。従来のSol実装優先・Astra原則実装なし等の記述は履歴とし、本改定を優先する。
 
 | 工程 | 主担当（改定後） | 検証・補助 |
 | --- | --- | --- |
 | 1 保守12第1残存（内部完了／#345） | Local Sol 6.2／Medium（実績） | 別Local Astra 6.3／Medium、管理Chat（完了） |
 | 2 保守12第2（内部完了／#346） | Local Sol 6.2／Medium（実績） | 別Local Astra 6.3／Medium、管理Chat（完了） |
-| 3 保守14（#347実装候補受領・独立検証前） | 既存Local Sol 6.2／Mediumを継続、必要時の指摘修正も同セッション | 新規別Local Astra 6.3／Medium、管理Chat |
+| 3 保守14（内部完了／#347） | Local Sol 6.2／Medium（実績） | 別Local Astra 6.3／Medium、管理Chat（完了） |
 | 4 F13-01 | **新規Local Astra 6.3／Medium（実装・効率試行）** | 別Chat数学的独立期待値、重要横断検証は別Local Astra 6.3／Medium |
 | 5 F13-02 | **Local Astra 6.3／Mediumを第一候補（第4工程終了時の実績で確定）** | 別Chat限定独立数値検証、重要複合計算は別Local Astra 6.3／Medium |
 | 6 F13-03 | Chat・Local Astra 6.3／Medium中心（難度・第4工程実績で配分）、定型実装はSol 6.2／Mediumも可、Work外部実出力 | 外部比較はWork Sol系／Medium、難しい外部根拠・重要差異は必要時別Astra 6.3／Medium（選択可能環境） |
