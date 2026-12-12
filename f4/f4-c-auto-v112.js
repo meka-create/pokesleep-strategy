@@ -149,7 +149,7 @@
    const food=sum(Object.values(rate.ingredientCountsPerHelp),x=>x);
    const items=helps*(food+rate.berryItemsPerHelp);
    const accepted=items>0&&Number.isFinite(p.carryLimit)?Math.min(1,p.carryLimit/items):1;
-   const cap=['Skills','All'].includes(p.skillSpecialty)?2:1;
+   const casts=skillValues?.windowStock?.(p,rate,helps)?.mean;
    const berryUnit=rate.berryItemsPerHelp>0?rate.berryEnergyPerHelp/rate.berryItemsPerHelp:0;
    const berries=helps*(accepted*rate.berryEnergyPerHelp+
     (accepted<1?(1-accepted)*rate.berryCountPerBerryHelp*berryUnit:0));
@@ -160,13 +160,10 @@
     (effect?.status==='BASE_VALUE_ONLY'||p.skillCode==='Charge Strength M (Bad Dreams)'&&effect?.status==='PARTIAL_SIDE_EFFECT_UNMODELED')&&
     ['ENERGY_PER_ACTIVATION','ENERGY_PER_ACTIVATION_EXPECTED'].includes(effect.unit)&&
     Number.isFinite(effect.value)&&
-    Number.isFinite(rate.skillProbabilityPerEligibleHelp)?
-    effect.value*Math.min(cap,rate.skillProbabilityPerEligibleHelp*helps*accepted):0;
-   const burstCasts=p.skillCode==='Berry Burst'&&Number.isFinite(rate.skillProbabilityPerEligibleHelp)?
-    Math.min(cap,rate.skillProbabilityPerEligibleHelp*helps*accepted):0;
-   const teamCasts=skillValues?.usesTeamHelps?.(p)?skillValues.teamHelpCastCount(p,rate,helps):0;
-   const magnet=skillValues?.ingredientMagnetReference?.(p,
-    Math.min(cap,(rate.skillProbabilityPerEligibleHelp||0)*helps*accepted),magnetMean)??0;
+    casts!=null?effect.value*casts:0;
+   const burstCasts=p.skillCode==='Berry Burst'?(casts??0):0;
+   const teamCasts=skillValues?.usesTeamHelps?.(p)?casts:0;
+   const magnet=skillValues?.ingredientMagnetReference?.(p,casts,magnetMean)??0;
    return {id:p.id,direct,magnet,burstCasts,teamCasts,score:(berries+food*helps*accepted*100+direct+magnet)/hours};
   }
   const holders=profiles.filter(p=>p.helpingBonus),others=profiles.filter(p=>!p.helpingBonus);

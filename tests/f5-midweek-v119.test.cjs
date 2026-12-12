@@ -1,4 +1,5 @@
 'use strict';
+const oracle=require('./f13-oracle.cjs');
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const load=p=>{
@@ -40,7 +41,7 @@ const deps={weekClock:clock,roster:{adapt:()=>({
  auto:{favorites:()=>['water','fairy','flying'],
  rankingScore:(r,p)=>({score:r.energyExpected*(p[0]==='p0'?0.95:1),recoveryProxyPoints:20}),
   assessHealer:()=>({qualified:true}),healerPairQuality:()=>({qualified:true})},
- skillValues:{skillValue:()=>({status:'BASE_VALUE_ONLY'})},
+ skillValues:{...load('f1/f1-c-skill-values-v1.js'),skillValue:()=>({status:'BASE_VALUE_ONLY'})},
  snapshot:{upstream:{commit:COMMIT}},traits:{},legal:{},rates:{},store};
 function make(){
  const raw=new Map([['pokesleep-strategy-e7-box-v1',identity.boxRaw],
@@ -350,7 +351,7 @@ test('M5: F5 counts Burst in skill energy and retains the previously adopted ela
  assert.equal(active.slot,'noon');
  // From 13:35 to 18:00, 1 help/h at zero energy, then the model's .45 multiplier.
  // Actor berry 120, allies 130 + 140 + 150 + 100.
- const activeExpected=(53/12)/.45*.10*(30*120+5*520);
+ const activeExpected=oracle((53/12)/.45,.10).mean*(30*120+5*520);
  assert(Math.abs(active.energyForecast.spread.skill-activeExpected)<1e-6);
  assert.deepEqual(JSON.parse(JSON.stringify(burst.slots[1].energyForecast)),historical);
  assert(burst.expectedRemainingEnergy>zero.expectedRemainingEnergy);
@@ -602,7 +603,7 @@ test('E12-02: 40 helps, carry room through sleep, and stock for the next meal',(
    ingredientCountsPerHelp:{apple:i===2?1:0},skillProbabilityPerEligibleHelp:i===2?.04:0}))}));
  const d={...deps,storage:f.storage,recipes:catalog,
   roster:{adapt:()=>({status:'READY',sourceCommit:COMMIT,profiles:roster})},
-  skillValues:{skillValue:()=>({status:'BASE_VALUE_ONLY',unit:'ENERGY_PER_ACTIVATION',value:100})}};
+  skillValues:{...deps.skillValues,skillValue:()=>({status:'BASE_VALUE_ONLY',unit:'ENERGY_PER_ACTIVATION',value:100})}};
  function run(at,options=d){
   const c={...f.ctx,clock:clock.build(W,at),inventorySavedAt:at,
    inventoryValues:{...f.ctx.inventoryValues,[dict.apple]:0}};
@@ -612,17 +613,18 @@ test('E12-02: 40 helps, carry room through sleep, and stock for the next meal',(
  }
  const [evening,sleep]=run('2026-11-22T18:00:00+09:00');
  assert.equal(evening.energyForecast.spread.berry,7000);
- assert.equal(evening.energyForecast.spread.skill,80);
+ assert.equal(evening.energyForecast.spread.skill,0,'no remaining tap this week');
  assert.equal(sleep.energyForecast.spread.berry,2400);
  assert.equal(sleep.energyForecast.spread.skill,0);
  const [exact]=run('2026-11-22T21:00:00+09:00');
  assert.equal(exact.energyForecast.spread.berry,3000);
- assert.equal(exact.energyForecast.spread.skill,80);
+ assert.equal(exact.energyForecast.spread.skill,0);
  const [before]=run('2026-11-22T21:09:00+09:00');
  assert(Math.abs(before.energyForecast.spread.berry-2850)<1e-8);
- assert(Math.abs(before.energyForecast.spread.skill-76)<1e-8);
- const [,night,morning]=run('2026-11-21T18:00:00+09:00');
- assert.equal(night.energyForecast.spread.skill,0);
+ assert.equal(before.energyForecast.spread.skill,0);
+ const [sat,night,morning]=run('2026-11-21T18:00:00+09:00');
+ assert.equal(sat.energyForecast.spread.skill,0);
+ assert(Math.abs(night.energyForecast.spread.skill-100*oracle(20,.04).mean)<1e-9);
  assert(morning.recipeId);
  assert(morning.energyForecast.spread.skill>0,'the morning collection clears the capacity');
  const [, , tooLarge]=run('2026-11-21T18:00:00+09:00',
@@ -718,10 +720,9 @@ test('M5 v165: a pot specialist wins only when its expected Sunday meal gain exc
  assert.equal(result.status,'PROVISIONAL',result.reason);
  assert(result.slots[result.anchorIndex].team.includes('p6'));
  const next=result.slots[result.anchorIndex+1];
- // One hour at 3600 s/0.45 means 2.222 helps. Mean = 0.20.
- // Two slots at probability 0.10 each imply P(at least one)=0.19.
- assert(Math.abs(next.potChance-.19)<1e-10);
- assert(Math.abs(mid.energySummary(result.slots).remaining.meal-912)<1e-9);
+ const chance=1-oracle(1/.45,.09).mass[0];
+ assert(Math.abs(next.potChance-chance)<1e-10);
+ assert(Math.abs(mid.energySummary(result.slots).remaining.meal-4800*chance)<1e-9);
  for(const extra of [6,7,8]){
   const opening={...c,openingPotExtra:extra};
   const plan=mid.reference(opening,null,identity,d);
@@ -843,57 +844,58 @@ test('Maintenance 11: adopted casts seed each automatic field and manual values 
  const auto=run(),potZero=run({openingPotExtra:0}),tastyZero=run({openingTastyExtra:0});
  const both=run({openingPotExtra:7,openingTastyExtra:35});
  const potOnly=run({openingPotExtra:7}),tastyOnly=run({openingTastyExtra:35});
- // The active team forecasts two stock opportunities at p=.1 each per hour.
- // In the elapsed hour, E[pot]=2*.1*7 and E[tasty]=2*.1*4.
- near(auto.openingSkills.pot.expected,1.4);
- near(auto.openingSkills.tasty.expected,.8);
+ const hour=oracle(1/.45,.09),bothHours=oracle(2/.45,.09);
+ const odds=1-bothHours.mass[0],halfOdds=1-hour.mass[0];
+ near(auto.openingSkills.pot.expected,hour.mean*7);
+ near(auto.openingSkills.tasty.expected,hour.mean*4);
  assert.equal(auto.openingSkills.pot.mode,'AUTO_PROJECTED');
  assert.equal(auto.openingSkills.tasty.mode,'AUTO_PROJECTED');
  assert.equal(potZero.openingSkills.pot.expected,0);
  assert.equal(tastyZero.openingSkills.tasty.expected,0);
- near(potZero.openingSkills.tasty.expected,.8);
- near(tastyZero.openingSkills.pot.expected,1.4);
+ near(potZero.openingSkills.tasty.expected,hour.mean*4);
+ near(tastyZero.openingSkills.pot.expected,hour.mean*7);
  assert.equal(both.openingSkills.pot.expected,7);
  assert.equal(both.openingSkills.tasty.expected,35);
- near(potOnly.openingSkills.tasty.expected,.8);
- near(tastyOnly.openingSkills.pot.expected,1.4);
+ near(potOnly.openingSkills.tasty.expected,hour.mean*4);
+ near(tastyOnly.openingSkills.pot.expected,hour.mean*7);
  assert.equal(auto.planningBasis,run({openingPotExtra:null,openingTastyExtra:null}).planningBasis);
  assert.notEqual(auto.planningBasis,potZero.planningBasis);
  const meals=p=>mid.energySummary(p.slots).remaining.meal;
  assert(meals(both)>meals(potOnly));
  assert(meals(tastyOnly)>meals(tastyZero));
- // At dinner: two elapsed and two future opportunities, each at p=.1.
- near(auto.slots[auto.anchorIndex+1].potChance,1-.9**4);
- near(potZero.slots[potZero.anchorIndex+1].potChance,1-.9**2);
- near(meals(auto),(1-.9**4)*(3000+6000*.316));
- near(meals(potZero),(1-.9**2)*(3000+6000*.316));
- near(meals(both),3000+6000*.658);
+ // Elapsed and remaining projections share one collection.
+ near(auto.slots[auto.anchorIndex+1].potChance,odds);
+ near(potZero.slots[potZero.anchorIndex+1].potChance,halfOdds);
+ const roundedMeal=Math.round((3000+6000*(.3+.04*bothHours.mean))*1e6)/1e6;
+ near(meals(auto),odds*roundedMeal);
+ near(meals(potZero),halfOdds*roundedMeal);
+ near(meals(both),3000+6000*(.65+.04*hour.mean));
  const preference={selectedRecipes:{curry:'recipe_0'},targetCounts:{curry:1}};
  const goalHistory={...before,slots:before.slots.map(w=>({...w,recipeId:null}))};
  const goalDeps={...d,prepPreference:preference};
  const goal=run({},goalHistory,goalDeps);
- near(goal.preferredMealsExpected,1-.9**4);
+ near(goal.preferredMealsExpected,odds);
  assert.equal(run({openingPotExtra:7},goalHistory,goalDeps).preferredMealsExpected,1);
  assert.equal(run({inventoryValues:{...c.inventoryValues,[dict.apple]:0}},goalHistory,goalDeps).preferredMealsExpected,0);
  assert.equal(run({},goalHistory).preferredMealsExpected,undefined);
  const drawn=run({},goalHistory,{...goalDeps,m1Lite:{...d.m1Lite,
   collectDraws:()=>[{}],mealFoodChance:()=>.8}});
- near(drawn.preferredMealsExpected,(1-.9**4)*.8);
+ near(drawn.preferredMealsExpected,(odds)*.8);
  const guaranteedPot=run({openingPotExtra:7},goalHistory,{...goalDeps,m1Lite:{...d.m1Lite,
   collectDraws:()=>[{}],mealFoodChance:()=>.8}});
  near(guaranteedPot.preferredMealsExpected,.8);
  const adopted=mid.adopt(f.storage,c,auto,identity,COMMIT,catalog,c.clock,store);
  assert.equal(adopted.status,'ADOPTED',adopted.reason);
  const replay=run({},adopted);
- near(replay.openingSkills.pot.expected,1.4);
- near(replay.openingSkills.tasty.expected,.8);
+ near(replay.openingSkills.pot.expected,hour.mean*7);
+ near(replay.openingSkills.tasty.expected,hour.mean*4);
  const changed=run({conditionRevision:'changed'},adopted);
  assert.equal(changed.openingSkills.pot.mode,'AUTO_BASELINE');
  assert.equal(changed.openingSkills.tasty.expected,0);
  assert.deepEqual([...replay.slots[replay.anchorIndex].team],[...auto.slots[auto.anchorIndex].team]);
 
  // Fixture has the active team cook a base-pot Sunday dish right at 18:00.
- // Two hours give p=.2 per opportunity. All pot stock is consumed.
+ // Two hours share a capped stock. All pot stock is consumed.
  // Retained tasty expectation is E[B*(.7-B/100)].
  f.storage.removeItem(mid.key(c));
  const next='2026-11-22T18:00:00+09:00';
@@ -902,7 +904,7 @@ test('Maintenance 11: adopted casts seed each automatic field and manual values 
  const after=run({clock:clock.build(W,next),inventorySavedAt:next},cooked,
   {...d,recipes:catalog.map((r,i)=>i===0?{...r,requirements:{apple:7}}:r)});
  assert.equal(after.openingSkills.pot.expected,0);
- near(after.openingSkills.tasty.expected,1.6*.7-16*.48/100);
+ near(after.openingSkills.tasty.expected,bothHours.mean*4*.7-16*(bothHours.mass[1]+4*bothHours.mass[2])/100);
  // Independent item-specific observation times in a single adopted window.
  const timed=run({actualSkillOrigins:{potExtra:{at:'2026-11-22T16:15:00+09:00',value:20},
   tastyExtra:{at:'2026-11-22T16:30:00+09:00',value:0}}});
@@ -1044,8 +1046,8 @@ test('I01: F5 last tap and terminal remainder exclude priced/unpriced magnet, pr
   ['2026-11-22T23:00:00+09:00',27,0],
   ['2026-11-23T00:30:00+09:00',28,0],
   ['2026-11-22T17:30:00+09:00',26,5/9],
-  ['2026-11-22T12:00:00+09:00',26,2],
-  ['2026-11-22T00:30:00+09:00',24,2]
+  ['2026-11-22T12:00:00+09:00',26,oracle(6/.45,.5).mean],
+  ['2026-11-22T00:30:00+09:00',24,oracle(7,.5).mean]
  ];
  for(const [instant,index,casts] of cases){
   const ctx={...f.ctx,inventorySavedAt:instant,
@@ -1081,8 +1083,8 @@ test('I01: F5 last tap and terminal remainder exclude priced/unpriced magnet, pr
  assert(auto.selectNight(nightProfiles,skills,4,50,143.15).includes(6));
  // Present, cap 1, normal collectible remainder and final night.
  raw[6].skillCode='Ingredient Magnet S (Present)';raw[6].skillSpecialty='Ingredients';
- for(const [instant,casts] of [['2026-11-22T17:30:00+09:00',5/9],
-  ['2026-11-22T12:00:00+09:00',1],['2026-11-23T00:30:00+09:00',0]]){
+ for(const [instant,casts] of [['2026-11-22T17:30:00+09:00',oracle(.5/.45,.5,1).mean],
+  ['2026-11-22T12:00:00+09:00',oracle(6/.45,.5,1).mean],['2026-11-23T00:30:00+09:00',0]]){
   const ctx={...f.ctx,inventorySavedAt:instant,
    clock:clock.build(W,new Date(Date.parse(instant)+5*60000).toISOString()),
    inventoryValues:Object.fromEntries(core.FOOD.map(k=>[dict[k],0]))};
@@ -1150,4 +1152,20 @@ test('Maintenance 12-C: same-window stock is accepted through exactly 30 minutes
  const next=mid.reference(refreshed,atLimit,identity,{...deps,storage:f.storage});
  assert.equal(next.status,'PROVISIONAL',next.reason);
  assert.equal(mid.adopt(f.storage,refreshed,next,identity,COMMIT,recipes,refreshed.clock,store).status,'ADOPTED');
+});
+
+test('F13 F5 Sunday active direct skill matches F4 ten-help collection and excludes the final overnight stock',()=>{
+ const f=make(),at='2026-11-22T13:30:00+09:00';
+ f.ctx.player.bonuses[f.ctx.fields.field]=0;
+ const roster=profiles.map((p,i)=>({...p,carryLimit:40,berryEnergyPerItem:100,
+  skillSpecialty:'Skills',skillCode:i===2?'Charge Strength S':null,selectedMainSkillLevel:i===2?1:null,
+  ratesByTeammateBonus:p.ratesByTeammateBonus.map(r=>({...r,berryItemsPerHelp:.5,
+   berryCountPerBerryHelp:1,ingredientCountsPerHelp:{},skillProbabilityPerEligibleHelp:i===2 ? .1 : 0}))}));
+ const result=mid.reference({...f.ctx,clock:clock.build(W,at),inventorySavedAt:at},f.previous,identity,
+  {...deps,storage:f.storage,skillValues:load('f1/f1-c-skill-values-v1.js'),
+   roster:{adapt:()=>({status:'READY',sourceCommit:COMMIT,profiles:roster})}});
+ assert.equal(result.status,'PROVISIONAL',result.reason);
+ assert(Math.abs(mid.energySummary(result.slots).remaining.skill-400*.9152226308)<1e-9);
+ assert.equal(result.slots[27].energyForecast.spread.skill,0);
+ assert.equal(result.slots[28].energyForecast.spread.skill,0);
 });

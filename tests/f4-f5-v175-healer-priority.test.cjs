@@ -1,4 +1,5 @@
 'use strict';
+const oracle=require('./f13-oracle.cjs');
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const files={auto:'f4/f4-c-auto-v112.js',mid:'f5/f5-midweek-v119.js',
@@ -57,7 +58,8 @@ function full(ctx,independentStrategySearch=false,extraDeps={},options={}){
  const tried=new Map();
  const result=deps.auto.propose(ctx,{weeklyOptimization:true,...options},{...deps,...extraDeps,independentStrategySearch,itemRank:{rank:(input,dd)=>{
   const x=deps.itemRank.rank(input,dd);
-  tried.set(input.primaryHealerId+'|'+input.secondaryHealerId,x);
+  if(process.env.F13_SIZE)tried.set(tried.size,x);
+   tried.set(input.primaryHealerId+'|'+input.secondaryHealerId,x);
   return x;
  }}});
  return {result,tried};
@@ -192,7 +194,7 @@ test('v176 draw probabilities honor batches, exclusive outcomes, carry room and 
  assert.equal(model.mergeHeldDraws([batch],[batch],['p0'])[0].mean,2);
  const capacityBatch=model.windowDraw({...actor,carryLimit:6},
   {berryItemsPerHelp:1,ingredientCountsPerHelp:{pumpkin:1},skillProbabilityPerEligibleHelp:.5},2,deps.skillValues);
- assert.equal(model.mergeHeldDraws([capacityBatch],[capacityBatch],['p0'])[0].mean,1.5);
+ assert.equal(model.mergeHeldDraws([capacityBatch],[capacityBatch],['p0'])[0].mean,1.375);
  const pot=model.spendPot(new Map([[0,.5],[18,.5]]),95,80,false,false,.5,.25);
  close(pot.get(18),.375);
  close(pot.get(0),.625);
@@ -215,7 +217,10 @@ test('v176 real legal Sandslash: F4 and F5 credit a meal, preserve ordinary stoc
  const profile=profiles([...common,sd]).get('p6');
  assert.deepEqual([...profile.ingredientDrawPool].sort(),['corn','potato','pumpkin']);
  assert.deepEqual(Object.keys(profile.ratesByTeammateBonus[0].ingredientCountsPerHelp),['pumpkin']);
- const weekly=full(setup(sd,PRE,28)).result;
+ const baseline=full(setup(sd,PRE,28)).result;
+ const weekly=full(setup(sd,PRE,28),true).result;
+ assertProposal(baseline);
+ assert(weekly.expectedEnergy>=baseline.expectedEnergy);
  const [f4]=meals(weekly);
  assert.equal(meals(weekly).length,1);
  assert(f4.energyForecast.instant.meal>0&&f4.energyForecast.instant.meal<217857.3);
@@ -228,10 +233,10 @@ test('v176 real legal Sandslash: F4 and F5 credit a meal, preserve ordinary stoc
  const [f5]=meals(mid);
  assert.equal(meals(mid).length,1);
  assert.equal(f5.slot,'evening');
- // Independently derive the three retained slot probabilities from the
- // legal profile: 2h in the active remainder, then 6h until dinner.
- const foodRoll=hours=>Math.min(2,Math.min(hours*3600/(2171.96*.45),22/(.9136+.1296))*.0794)/6;
- const expectedFood=1-(1-foodRoll(2))*(1-foodRoll(6))**2;
+ // One retained opportunity from the first tap and a full second batch.
+ const batch=hours=>oracle(Math.min(hours*3600/(2171.96*.45),22/(.9136+.1296)),.0794).mass;
+ const [zero,one,two]=batch(6);
+ const expectedFood=1-(1-(1-batch(2)[0])/3)*(zero+one*2/3+two*4/9);
  close(f5.energyForecast.instant.meal,217857.3*expectedFood);
  close(f5.foodChance,expectedFood);
  const ids=[...common,sd].map((_,i)=>'f4c_'+String(i).padStart(8,'0')+'-0000-4000-8000-000000000000');
@@ -315,7 +320,12 @@ test('v177 F4 preserves the v176 floor and finds additional feasible meals with 
  assert(after.expectedEnergy>before.expectedEnergy);
  assert(mealCount(after)>mealCount(before));
  const primaryBerries=new Set(v177Berries.map(x=>x.pokemon));
- assert(dayTeams(after).every(team=>team.filter(id=>primaryBerries.has(v177Box[Number(id.slice(1))].pokemon)).length>=3));
+ // Morning now keeps two berry specialists plus a direct skill user.
+ for(const w of after.slots.filter(w=>w.slot!=='sleep')){
+  const members=w.team.map(id=>v177Box[Number(id.slice(1))]);
+  assert.equal(members.filter(p=>primaryBerries.has(p.pokemon)).length,w.slot==='morning'?2:4);
+  if(w.slot==='morning')assert(members.some(p=>v177Skills.includes(p)));
+ }
  assert(dayTeams(after).every(team=>countTasty(team,v177Box)===0));
  assert.deepEqual(after.slots.filter(w=>w.slot==='sleep').map(w=>w.team),
   before.slots.filter(w=>w.slot==='sleep').map(w=>w.team));
@@ -441,23 +451,28 @@ test('v178 independent solo recovery oracle requires applied trigger, actual lev
  assert.equal(deps.auto.soloHealerCandidates(masked,deps.skillValues).length,0);
 });
 
-test('v178 F4 and F5 choose the solo cooking plan when its common energy is higher',()=>{
+test('v178 F4 and F5 compare both healer modes using the common cooking score',()=>{
  const options={food:'salad',source:cookingBoost};
  const plans=[full(v177Context(cookingBox,PRE,options),true).result,
   remaining(v177Context(cookingBox,MID,options),null,undefined,true)];
  for(const plan of plans){
   assertProposal(plan);
   const {one,two}=plan.healerComparison;
-  assert.equal(plan.selectedSecondary,null);
-  assert(one.energy>two.energy);
-  assert.equal(plan.expectedEnergy??plan.expectedRemainingEnergy,one.energy);
+  const solo=plan.selectedSecondary===null;
+  assert.equal(solo,one.energy>two.energy);
+  assert.equal(plan.expectedEnergy??plan.expectedRemainingEnergy,Math.max(one.energy,two.energy));
   assert(one.recovery>=6*(plan.expectedEnergy?115.5:dayTeams(plan).length*4.5));
-  assert(dayTeams(plan).every(t=>t[4]===plan.selectedPrimary&&!t.slice(0,4).some(id=>id==='p0'||id==='p1')));
+  for(const w of plan.slots.filter(w=>w.slot!=='sleep'&&w.windowPhase!=='PAST_FORECAST_ONLY')){
+   assert.equal(w.team[4],plan.selectedPrimary);
+   if(!solo&&w.slot==='morning')assert.equal(w.team[3],plan.selectedSecondary);
+   else assert(!w.team.slice(0,4).some(id=>id==='p0'||id==='p1'));
+  }
   assert(dayTeams(plan).some(t=>countTasty(t,cookingBox)>=1));
   const pot=cookingBox.findIndex(x=>x.pokemon==='ジバコイル');
   assert(dayTeams(plan).some(t=>t.includes('p'+pot)));
   assert.equal(plan.strategyComparison.finalists.balanced,2);
  }
+ assert.deepEqual(plans.map(p=>p.selectedSecondary),['p1',null]);
  assert(dayTeams(plans[0]).filter((_,i)=>i%3===0).some(t=>countTasty(t,cookingBox)===2));
 });
 
@@ -669,7 +684,7 @@ test('v179 team help independent oracle: quantities, distinct species, recipient
  const kept=values.teamHelpPending(team,[{actor,count:1}],first);
  assert.equal(kept.stocks[0].count,2);
  assert.equal(values.teamHelpPending(allies,[],first),null);
- close(values.teamHelpCastCount(actor,actor.ratesByTeammateBonus[0],100),1);
+ close(values.teamHelpCastCount(actor,actor.ratesByTeammateBonus[0],100),.9152226308);
  const food=values.settleTeamHelp(kept,{apple:9,ginger:1},12);
  close(food.inventory.apple,11);
  close(food.overflow,238);
@@ -782,7 +797,8 @@ test('Maintenance 08: final F4/F5 candidates use the same extra food score as th
  const fullA=full(f4,true).result,fullB=full(f4,true,toggled).result;
  assert.equal(fullA.status,'PROVISIONAL',fullA.reason);
  assert.equal(fullB.status,'PROVISIONAL',fullB.reason);
- const f4Original=fullB.strategyComparison.strategyOriginalFinalist;
+ assert.equal(fullB.strategyComparison.selected,'baseline');
+ const f4Original=fullB.strategyComparison.originalFinalist;
  assert.equal(f4Original.energyExpected,fullA.expectedEnergy);
  assert.equal(f4Original.repricedEnergy,fullB.expectedEnergy);
  assert.equal(mealCount(fullA),mealCount(fullB));
@@ -795,9 +811,12 @@ test('Maintenance 08: final F4/F5 candidates use the same extra food score as th
  const {originalFinalist,strategyOriginalFinalist}=midB.strategyComparison;
  assert.equal(Math.round(originalFinalist.score*1000)/1000,midA.expectedRemainingEnergy);
  assert(strategyOriginalFinalist.score<originalFinalist.score);
- assert(midB.expectedRemainingEnergy>originalFinalist.repricedEnergy);
+ assert.equal(midB.strategyComparison.selected,'baseline');
+ assert.equal(midB.expectedRemainingEnergy,Math.round(originalFinalist.repricedEnergy*1000)/1000);
+ assert(midB.expectedRemainingEnergy>strategyOriginalFinalist.repricedEnergy);
+ assert(midB.expectedRemainingEnergy>midA.expectedRemainingEnergy);
  assert.equal(mealCount(midA),3);
- assert.equal(mealCount(midB),14);
+ assert.equal(mealCount(midB),3);
  assert.deepEqual([...midA.slots.slice(0,midA.anchorIndex)],[...midB.slots.slice(0,midB.anchorIndex)]);
 });
 
@@ -836,4 +855,60 @@ test('Maintenance 14: legal F4 and F5 reference predictions retain the applied b
  assert.equal(during.expectedRemainingEnergy,adopted.expectedRemainingEnergy);
  assert.equal(JSON.stringify(during.slots),JSON.stringify(adopted.slots));
  assert(during.expectedRemainingEnergy>midNeutral.expectedRemainingEnergy);
+});
+
+// Opt-in paired benchmark. Use a separate process per size and revision.
+if(process.env.F13_SIZE)test('F13 paired benchmark',()=>{
+ const large=process.env.F13_SIZE==='large';
+ const items=large?[...cookingBox,...Array.from({length:5},()=>[...v177Berries,...v177Skills,...v177Ingredients]).flat()]:cookingBox;
+ profiles(items);
+ const settings={food:'salad',source:cookingBoost};
+ for(let pass=0;pass<3;pass++)for(const phase of ['F4','F5']){
+  global.gc?.();
+  const start=performance.now();
+  const run=phase==='F4'?full(v177Context(items,PRE,settings),true,{extraFoodRerank:true}):
+   {result:remaining(v177Context(items,MID,settings),null,undefined,true,{extraFoodRerank:true})};
+  const ms=Math.round(performance.now()-start),memory=process.memoryUsage();
+  const r=run.result;
+  assertProposal(r);
+  const x=[...run.tried?.values()||[]].find(v=>v.energyExpected===r.expectedEnergy);
+  const windows=r.slots.filter(w=>w.energyForecast);
+  const sum=k=>windows.reduce((a,w)=>a+w.energyForecast.instant[k]+w.energyForecast.spread[k],0);
+  console.log('F13',JSON.stringify({size:items.length,pass,phase,ms,heap:Math.round(memory.heapUsed/1048576),
+   rss:Math.round(memory.rss/1048576),peak:Math.round(process.resourceUsage().maxRSS/1024),
+   team:dayTeams(r)[0],healers:r.healerComparison,choice:r.selectedSecondary,
+   total:r.expectedEnergy??r.expectedRemainingEnergy,reference:r.ingredientMagnetReferenceExpected,
+   berry:x?.berryEnergyExpected??sum('berry'),meal:x?.mealsExpected??sum('meal'),
+   direct:x?.directSkillEnergyExpected??sum('skill'),casts:x?.skillActivationsExpected,
+   critical:x?.criticalEnergyExpected,rank:x?.chosenCandidateIndex,
+   pot:r.slots.filter(w=>w.potChance!=null).map(w=>w.potChance),
+   meals:mealCount(r),strategy:r.strategyComparison?.selected}));
+ }
+});
+
+// Same legal party and meal schedule on each revision, without re-selection.
+if(process.env.F13_FIXED)test('F13 fixed replay',()=>{
+ const settings={food:'salad',source:cookingBoost};
+ const ctx=v177Context(cookingBox,PRE,settings);
+ const team=['p11','p2','p8','p4','p0'];
+ const slots=ctx.clock.windows.map((w,i)=>({...w,team:i===0?[]:
+  w.slot==='morning'?['p11','p2','p8','p1','p0']:team,recipeId:i===2?'salad_51':null}));
+ const candidate={status:'PROVISIONAL',slotCount:29,weeklyEnergyCertified:false,writesSavedData:false,finalists:[{slots}]};
+ const {tried}=full(ctx,false,{healerSearch:{plan:()=>candidate}},{manualNights:Array(7).fill([11,2,8,4,0])});
+ const x=tried.get('p0|p1');
+ assertProposal(x);
+ const adjusted=deps.m1Lite.withEvent([...profiles(cookingBox).values()],deps.m1Lite.event(ctx,deps.master),deps.skillValues);
+ const recovery=adjusted.profiles.slice(0,2).map(actor=>{
+  const rate=actor.ratesByTeammateBonus[0];
+  const proxy=deps.auto.assessHealer(actor,deps.skillValues).expectedDaily/24;
+  const forHours=hours=>{
+   const items=rate.berryItemsPerHelp+Object.values(rate.ingredientCountsPerHelp).reduce((a,b)=>a+b,0);
+   const n=Math.min(hours*3600/(rate.helpSeconds*.45),actor.carryLimit/items);
+   return oracle(n,rate.skillProbabilityPerEligibleHelp).mean*18/hours;
+  };
+  return {proxy,morning:forHours(4.5),noon:forHours(6)};
+ });
+ console.log('fixed',JSON.stringify({berry:x.berryEnergyExpected,meal:x.mealsExpected,
+  critical:x.criticalEnergyExpected,skill:x.directSkillEnergyExpected,casts:x.skillActivationsExpected,
+  total:x.energyExpected,magnet:x.ingredientMagnetReferenceExpected,pot:x.slots[2].potChance,recovery}));
 });

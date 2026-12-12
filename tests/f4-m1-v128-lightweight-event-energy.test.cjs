@@ -323,6 +323,10 @@ test('Maintenance 14: Holiday 2026 field scope and profile expectations includin
  assert.equal(cyan.ratesByTeammateBonus[0].skillProbabilityPerEligibleHelp,.16);
  assert.equal(cyan.berryEnergyPerItem,120);
  assert.equal(cyan.selectedMainSkillLevel,2);
+ for(const [actor,prob] of [[normal,.20],[ex,.20],[cyan,.16]]){
+  const stock=values.windowStock(actor,actor.ratesByTeammateBonus[0],10);
+  assert(Math.abs(stock.mean-require('./f13-oracle.cjs')(10,prob).mean)<1e-12);
+ }
  const fields={
   'シアンの砂浜':['water','fairy','flying'],'トープ洞窟':['fire','ground','rock'],
   'ウノハナ雪原':['ice','normal','dark'],'ラピスラズリ湖畔':['grass','fighting','psychic'],
