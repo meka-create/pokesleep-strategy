@@ -247,7 +247,13 @@ test('field favorite berry energy can beat higher-healing Pokemon when both reco
 test('a berry favorite change can restore the recovery-strong primary healer at equal saturated priority',()=>{
  const {deps}=fake(.18),c=getCtx();
  c.savedBerrySetup={types:['grass','fire','normal']};
- const p=auto.propose(c,{},deps);
+ const ordinary=auto.propose(c,{},deps);
+ assert.equal(ordinary.status,'PROVISIONAL',ordinary.reason);
+ assert.deepEqual(Array.from(ordinary.favoriteTypes),['water','fairy','flying']);
+ assert.equal(ordinary.selectedPrimary,'p1');
+ const field='ワカクサ本島';
+ const p=auto.propose({...c,fields:{...c.fields,field},
+  player:{...c.player,bonuses:{[field]:60}}},{},deps);
  assert.equal(p.status,'PROVISIONAL',p.reason);
  assert.equal(p.selectedPrimary,'p0');
  assert.deepEqual(Array.from(p.favoriteTypes),['grass','fire','normal']);

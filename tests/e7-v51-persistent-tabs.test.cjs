@@ -7,8 +7,8 @@ const read=name=>fs.readFileSync(path.join(base,name),'utf8');
 const names=['U2_Prep_Local_Ingredients_20261109_v50_E7.html',
  'U3_Strategy_UI_20261109_v50_E7.html',
  'U4_Box_Preview_20261109_v50_E7.html'];
-// Maintenance 12 stage 2 recovery gates cover Prep, Strategy, and Box.
-const auditedSHA=['8bf8011eaa96bbe709836f3463953225ecc882ad', '09a8c4c42eb6140df044df7be0f6ae042e14cf16', 'c576e671cde3b11a19619891e03294c0cb2f91d3'];
+// Maintenance 14 updates the Strategy conditions card only.
+const auditedSHA=['8bf8011eaa96bbe709836f3463953225ecc882ad', '09a609f67658f5dc9cecd697c54dafcf6184c0e7', 'c576e671cde3b11a19619891e03294c0cb2f91d3'];
 const gitBlobSHA=text=>{
  const bytes=Buffer.from(text,'utf8');
  return crypto.createHash('sha1').update(Buffer.from('blob '+bytes.length+'\0','utf8')).update(bytes).digest('hex');
