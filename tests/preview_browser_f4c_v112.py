@@ -952,14 +952,16 @@ try:
             ex_page.locator('#week-plan-body').wait_for(state='visible')
             assert owned_bytes()==bytes_before
             print('Maintenance 12-I F4/F5 actual owner round trip + reload PASS: '+event_id)
-            # A new inventory revision must not display or reuse the old extra.
+            # The editor keeps its strict revision binding; the model still
+            # has the unchanged same-anchor observation for replay.
             ex_page.evaluate("""k=>{
               const record=JSON.parse(localStorage.getItem(k));
               record.currentInventory.revision='fresh-ex-after-pot';
               localStorage.setItem(k,JSON.stringify(record));
             }""",stock_key)
             ex_page.reload(wait_until='domcontentloaded')
-            ex_next.wait_for()
+            ex_page.locator('#week-plan-body').wait_for(state='visible')
+            ex_next.wait_for(state='hidden')
             assert not ex_pop.is_visible()
             ex_open.click()
             assert ex_input.is_visible() and ex_input.input_value()==''
@@ -972,9 +974,10 @@ try:
             }""",stock_key)
             ex_open.click()
             ex_pop.wait_for(state='hidden')
-            ex_next.wait_for()
+            ex_next.wait_for(state='hidden')
             ex_page.reload(wait_until='domcontentloaded')
-            ex_next.wait_for()
+            ex_page.locator('#week-plan-body').wait_for(state='visible')
+            ex_next.wait_for(state='hidden')
             ex_open.click()
             assert ex_input.input_value()==''
             ex_open.click()
@@ -1038,7 +1041,7 @@ try:
         morning.locator('#m5-current-pot-extra').fill('0')
         morning.locator('#m5-current-pot-extra').press('Enter')
         morning.locator('#m5-prep-skills-open').click()
-        morning.locator('#m5-current-tasty-extra').fill('20')
+        morning.locator('#m5-current-tasty-extra').fill('15')
         morning.locator('#m5-current-tasty-extra').press('Enter')
         expect(cooked).to_have_attribute('aria-pressed','true')
         propose.click()
@@ -1060,11 +1063,46 @@ try:
         assert first_breakfast['slots'][1]['energyForecast']['instant']['meal']>0
         assert first_breakfast['breakfastUse']['used']['とくせんリンゴ']>=7
         assert not first_breakfast['slots'][0]['teamIds']
-        assert ['ACTUAL_PREP_SKILLS',0,20] in json.loads(first_breakfast['planningBasis'])
+        assert ['ACTUAL_PREP_SKILLS',0,15] in json.loads(first_breakfast['planningBasis'])
         morning.reload(wait_until='domcontentloaded')
         morning.locator('#week-plan-body').wait_for(state='visible')
         assert not option.is_visible()
         assert morning.evaluate('k=>JSON.parse(localStorage.getItem(k))',breakfast_key)==first_breakfast
+        actual_key='pokesleep-strategy-f4c-v112:actual-skills:'+week+':'+quote(event,safe="~!*'()-._")
+        actual_before=morning.evaluate('k=>localStorage.getItem(k)',actual_key)
+        stock_before=morning.evaluate('k=>localStorage.getItem(k)',timeline_key)
+        morning.evaluate("""k=>{
+          const record=JSON.parse(localStorage.getItem(k));
+          record.currentInventory.revision='revision-only-with-manual-actuals';
+          localStorage.setItem(k,JSON.stringify(record));
+        }""",timeline_key)
+        morning.goto(origin+'/?previewNow=2026-11-16T07:40&tab=plan',wait_until='domcontentloaded')
+        same_anchor=morning.frame_locator('#view-plan')
+        for reload in (False,True):
+            if reload:
+                morning.reload(wait_until='domcontentloaded')
+            expect(same_anchor.locator('#week-plan-body')).to_be_visible()
+            expect(morning.locator('#tab-plan')).to_have_attribute('data-reproposal','false')
+            expect(same_anchor.locator('#e3-next')).to_be_hidden()
+            expect(same_anchor.locator('#e3-undo')).to_be_hidden()
+        assert morning.evaluate('k=>localStorage.getItem(k)',actual_key)==actual_before
+        assert morning.evaluate('k=>JSON.parse(localStorage.getItem(k))',breakfast_key)==first_breakfast
+        morning.evaluate('([k,v])=>localStorage.setItem(k,v)',[timeline_key,stock_before])
+        morning.goto(BASE.replace('2026-11-16T00:10','2026-11-16T07:40'),wait_until='domcontentloaded')
+        dot=morning.locator('#e6-footer-plan')
+        repropose=morning.locator('#e3-next[data-action="F5_REPROPOSE"]')
+        expect(morning.locator('#week-plan-body')).to_be_visible()
+        for control,value,needed in [('tasty','16',True),('tasty','15',False),('pot','',True),('pot','0',False)]:
+            morning.locator('#m5-prep-skills-open').click()
+            field=morning.locator('#m5-current-'+control+'-extra')
+            field.fill(value)
+            field.press('Enter')
+            expect(dot).to_have_attribute('data-reproposal',str(needed).lower())
+            if needed:
+                expect(repropose).to_be_visible()
+            else:
+                expect(repropose).to_be_hidden()
+        print('F-I02 Chromium: revision-only with manual 0/15, reload, real value/auto edits PASS')
         morning.locator('#m5-prep-skills-open').click()
         morning.locator('#m5-current-pot-extra').fill('')
         morning.locator('#m5-current-pot-extra').press('Enter')

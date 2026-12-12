@@ -473,6 +473,10 @@ test('12-J: initial Monday breakfast is enabled by default and uses stock and pr
   [{...c,openingPotExtra:0},14],[{...c,openingTastyExtra:0},0],
   [{...same,inventoryRevision:'internal-only',clock:clock.build(W,stamp('08:10:00'))},14]])
   check(confirm(input),tasty);
+ const forecast=proposal=>JSON.stringify(proposal.slots.map(w=>[w.recipeId,w.energyForecast]));
+ assert.equal(forecast(confirm({...same,inventoryRevision:'revision-only-manual'})),
+  forecast(confirm({...c,clock:same.clock})),
+  'F-I02: an unchanged same-anchor observation gives the same forecast after a revision-only change');
  check(confirm({...c,fields:{...c.fields,food:'salad'},conditionRevision:'meal-category-changed',
   actualSkillOrigins:{}}));
  assert.equal(confirm({...same,clock:clock.build(W,stamp('08:10:00.001'))}).inventoryIssue,'AGE_EXCEEDED');

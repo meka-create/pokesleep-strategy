@@ -935,6 +935,17 @@ async function undoInputs(){
   location.reload();
  }catch(_){root.PokeUI.toast('保存内容または時間帯が変わったため復元できませんでした。変更を確認してやり直してください。',{error:true});}
 }
+function sameSkillAfterInventoryRevision(saved,live,anchor,originalRevision){
+ try{
+  const [manual,origin]=JSON.parse(saved);
+  const [current,currentOrigin]=JSON.parse(live);
+  // A verified origin at this exact anchor is already replayed by F5 at
+  // the same instant. Only the strict editor binding lost its revision match.
+  return current===null&&origin?.auto===false&&origin.legacy!==true&&
+   origin.value===manual&&origin.inventoryRevision===originalRevision&&
+   Date.parse(origin.at)===anchor&&canonicalInput(origin)===canonicalInput(currentOrigin);
+ }catch(_){return false;}
+}
 function changedInputs(adopted,live,c){
  const saved=adopted.inputBasis;
  if(!saved)return [];
@@ -944,9 +955,13 @@ function changedInputs(adopted,live,c){
  if(c.clock.phase==='DURING'&&anchor>before&&anchor>=Date.parse(c.clock.startsAt)&&
   anchor<=Date.parse(c.clock.asOf)&&anchor<Date.parse(c.clock.endsAt)&&
   c.inventoryRevision!==adopted.inventoryRevision&&!changes.includes('stock'))changes.push('stock');
+ const sameStockAfterRevision=saved.phase==='DURING'&&Number.isFinite(anchor)&&anchor===before&&
+  saved.stock===live.stock&&c.conditionRevision===adopted.conditionRevision&&
+  c.inventoryRevision!==adopted.inventoryRevision;
  if(c.clock.phase==='DURING')for(const k of ['pot','tasty']){
   const before=saved.phase==='DURING'?saved[k]:canonicalInput([null,null]);
-  if(before!==live[k])changes.push(k);
+  if(before!==live[k]&&!(sameStockAfterRevision&&
+   sameSkillAfterInventoryRevision(before,live[k],anchor,adopted.inventoryRevision)))changes.push(k);
  }
  if(!live.mode&&futureDays(c).some(d=>canonicalInput(live.sleep?.[d]??null)!==
    canonicalInput(saved.sleep?.[d]??null)))changes.push('sleep');
