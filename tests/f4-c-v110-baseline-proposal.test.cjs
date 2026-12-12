@@ -138,6 +138,6 @@ test('v112 real Box E7 Chromium: propose, adopt, restore without fake plan', {ti
  const cp=require('node:child_process');
  const output=cp.execFileSync('python3',[path.resolve(__dirname,'preview_browser_f4c_v112.py')],{
   cwd:path.resolve(__dirname,'..'),stdio:'pipe',encoding:'utf8',timeout:175000});
- for(const line of output.split(/\r?\n/).filter(s=>s.startsWith('Maintenance 12 stage 2')||
-  s.startsWith('Maintenance 12-D bytes')))t.diagnostic(line);
+ for(const line of output.split(/\r?\n/).filter(s=>/^(Maintenance 12 stage 2|Maintenance 12-D bytes|G-I01|F-I01)/.test(s)))
+  t.diagnostic(line);
 });

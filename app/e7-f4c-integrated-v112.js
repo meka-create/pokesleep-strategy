@@ -5,6 +5,7 @@
 (function(root){'use strict';
 const doc=root.document,q=id=>doc.getElementById(id);
 const auto=root.PokeF4CAutoV112,store=root.PokeF4CRealStoreV112,mid=root.PokeF5MidweekV119;
+if(!store.guardUndoScreen(root))return;
 const bridge=root.PokeF4BE7ReadOnly, DAYS=['月','火','水','木','金','土','日'];
 const deps={scope:root.PokeE7InventoryScope,e1:root.PokeE7E1,
  weekClock:root.PokeF4BGameWeek,bridge,identity:root.PokeF4CStableBoxIDs,
@@ -835,7 +836,7 @@ function undoOffer(){
  const now=Date.parse(clock.asOf),oldStock=Date.parse(base.inventoryAt);
  const dayAt=at=>Math.floor((at+5*3600000)/86400000); // 04:00 JST
  const observationsSafe=base.phase==='BEFORE'?dayAt(Date.parse(base.at))===dayAt(now):(
-  localStock?.savedAt===base.inventoryAt&&now-oldStock<=30*60000&&oldStock<=now&&
+  Date.parse(localStock?.savedAt)===oldStock&&now-oldStock<=30*60000&&oldStock<=now&&
   withinWindow(clock,oldStock,now)&&withinWindow(clock,Date.parse(base.at),now));
  const allowedShared=k=>owns(shared)&&!shared.blocked.includes(k)&&(k!=='box'||shared.boxCaptured);
  const isDifferent=k=>differences.includes(k);
@@ -920,23 +921,29 @@ async function undoInputs(){
    (offer.reasons.length?'\n\n'+offer.reasons.join('\n'):''),
    {title:'変更を元に戻しますか？',okText:'元に戻す'})))return;
   await synchronize(true);
-  await store.boxLock(()=>{
-   const current=undoOffer();
-   if(!current||current.guard!==offer.guard||JSON.stringify(current.writes)!==JSON.stringify(offer.writes))
-    throw Error('UNDO_SCOPE_CHANGED');
-   store.commitLocal(localStorage,offer.writes);
+  await store.boxLock(async()=>{
+   const isCurrent=()=>{
+    const current=undoOffer();
+    return current?.guard===offer.guard&&JSON.stringify(current.writes)===JSON.stringify(offer.writes);
+   };
+   if(!isCurrent())throw Error('UNDO_SCOPE_CHANGED');
+   const {weekStart,eventId,revision}=plan.plan;
+   await store.commitUndo(localStorage,{weekStart,eventId,revision},offer.writes,isCurrent);
   });
   closeSleepSession();
   root.__pokesleepE7ResetRevoked=true;
   location.reload();
  }catch(_){root.PokeUI.toast('保存内容または時間帯が変わったため復元できませんでした。変更を確認してやり直してください。',{error:true});}
 }
-function changedInputs(saved,live,c){
+function changedInputs(adopted,live,c){
+ const saved=adopted.inputBasis;
  if(!saved)return [];
  const keys=['box','stock','event','player','mode','prepPot','prepTasty','preference'];
  const changes=keys.filter(k=>saved[k]!==live[k]);
- if(c.clock.phase==='DURING'&&saved.phase==='BEFORE'&&saved.inventoryAt!==live.inventoryAt&&
-  Date.parse(live.inventoryAt)>=Date.parse(c.clock.startsAt)&&!changes.includes('stock'))changes.push('stock');
+ const anchor=Date.parse(live.inventoryAt),before=Date.parse(saved.inventoryAt);
+ if(c.clock.phase==='DURING'&&anchor>before&&anchor>=Date.parse(c.clock.startsAt)&&
+  anchor<=Date.parse(c.clock.asOf)&&anchor<Date.parse(c.clock.endsAt)&&
+  c.inventoryRevision!==adopted.inventoryRevision&&!changes.includes('stock'))changes.push('stock');
  if(c.clock.phase==='DURING')for(const k of ['pot','tasty']){
   const before=saved.phase==='DURING'?saved[k]:canonicalInput([null,null]);
   if(before!==live[k])changes.push(k);
@@ -1013,6 +1020,7 @@ async function models(){
  return modelPromise;
 }
 async function synchronize(force=false){
+ if(!store.guardUndoScreen(root))return;
  const id=++readToken,sel=selected();
  const clock=sel&&deps.weekClock.build(sel.weekStart,instant());
  if(clock?.phase==='ENDED'){
@@ -1037,7 +1045,7 @@ async function synchronize(force=false){
     const inputs=ctx(proxy);
     if(inputs.status==='CONTEXT_READY'){
      const live=await inputBasis(inputs,null);
-     changed=[...new Set(['box',...changedInputs(fallback.plan.inputBasis,live,inputs)])];
+     changed=[...new Set(['box',...changedInputs(fallback.plan,live,inputs)])];
     }
    }
   }
@@ -1069,7 +1077,7 @@ async function synchronize(force=false){
   const latestBasis=fallback?.plan.inputBasis||fallback?.plan.legacyBoxBasis?await inputBasis(c,refs):null;
   if(id!==readToken)return;
   if(fallback?.plan.inputBasis){
-   verifiedChanges=changedInputs(fallback.plan.inputBasis,latestBasis,c);
+   verifiedChanges=changedInputs(fallback.plan,latestBasis,c);
    publishDifference(verifiedChanges.length>0,c);
   }
   const mods=await models();
@@ -1316,6 +1324,7 @@ function drawSleep(){
  q('sleep-copy').disabled=!days.some(d=>d!==sleepDay)||!chosen||chosen.length!==5;
 }
 async function openSleep(){
+ if(!store.guardUndoScreen(root))return;
  if(sleepAuto()||!q('sleep-manual').hidden)return;
  closeSleepSession();
  const token=++sleepReadToken;sleepBusy=true;
@@ -1536,6 +1545,7 @@ doc.addEventListener('click',e=>{
   });
 },false);
 root.addEventListener('storage',e=>{
+ if(!store.guardUndoScreen(root))return;
  if(!q('sleep-manual').hidden&&(!e.key||[sleepBoxKey,sleepSelectedKey,store.LEDGER,store.SLEEP_GLOBAL].includes(e.key))&&
   (!sleepBusy||e.key!==store.LEDGER)&&!sleepSnapshotCurrent()){
   closeSleepSession();sleepNotice('保存内容が変更されました。睡眠編成を開き直してください。');

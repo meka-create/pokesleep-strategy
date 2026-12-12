@@ -1,7 +1,8 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
-const load=p=>{const sandbox={module:{exports:{}},globalThis:{},TextEncoder};
+const crypto=require('node:crypto').webcrypto;
+const load=p=>{const sandbox={module:{exports:{}},globalThis:{crypto},TextEncoder};
  vm.runInNewContext(fs.readFileSync(path.resolve(__dirname,'..',p),'utf8'),sandbox,{filename:p,timeout:15000});
  return sandbox.module.exports;};
 const auto=load('f4/f4-c-auto-v112.js');
@@ -61,6 +62,110 @@ test('12-E a failed Box transaction rolls back and a persisted commit marker rec
  safe.recoverBox(storage,ids);
  assert.equal(storage.getItem(ledgerKey),ledger);
  assert.equal(storage.getItem(safe.BOX_PENDING),null);
+});
+async function undoFixture(deleteOne){
+ const weekStart='2026-11-16',eventId='manual:'+weekStart,revision='adopted';
+ const owner={weekStart,eventId,revision},box='pokesleep-strategy-e7-box-v1',ledger=safe.LEDGER;
+ const storageKeys={box,ledger,stock:'pokesleep-strategy-u2-e2-v1:'+weekStart+':'+encodeURIComponent(eventId)+':timeline',
+  prep:safe.key('prep-skills',weekStart,eventId),plan:safe.key('plan',weekStart,eventId)};
+ const rows=Array.from({length:7},(_,i)=>({nickname:'試験'+i,pokemon:'ピカチュウ',
+  level:50,skillLevel:5,ing1:'とくせんリンゴ',ing2:'あったかジンジャー',ing3:'とくせんリンゴ',
+  mainSkill:'エナジーチャージS',nature:'てれや',mint:false,lv10:'きのみの数S',lv25:'おてつだいボーナス',
+  lv50:'おてつだいスピードS',lv70:'',lv80:'',ribbon:0,shiny:false,favorite:''}));
+ const toBox=items=>JSON.stringify({version:1,items});
+ const boxBefore=toBox(rows),stockBefore=JSON.stringify({
+  eventId,weekStart,currentInventory:{savedAt:'2026-11-15T17:00:00Z',revision:'1',values:{'とくせんリンゴ':100}}
+ });
+ const deps={identity:ids,crypto};
+ const storage=trackedStorage(new Map([[box,boxBefore],[storageKeys.stock,stockBefore]]));
+ const refs=await safe.identities(storage,rows,deps);
+ assert.equal(refs.status,'IDENTITIES_READY');
+ const ledgerBefore=storage.getItem(ledger),adopted={...owner,teamIds:refs.ids.slice(0,5)};
+ storage.setItem(storageKeys.plan,JSON.stringify(adopted));
+ storage.setItem('pokesleep-strategy-u3-e3-v1:selected',JSON.stringify({weekStart,id:eventId}));
+ storage.setItem(safe.key('undo',weekStart,eventId),JSON.stringify({version:1,...owner,stock:stockBefore}));
+ storage.setItem(safe.SHARED_UNDO,JSON.stringify({version:1,...owner,boxCaptured:false,blocked:[]}));
+ storage.setItem(safe.SLEEP_GLOBAL,JSON.stringify({version:1,kind:'GLOBAL_MANUAL_SLEEP_V126',
+  revision:'manual',teams:Array.from({length:7},()=>refs.ids.slice(0,5))}));
+ const updated=rows.map(row=>({...row,level:51})).slice(0,deleteOne?6:7);
+ await safe.replaceBox(storage,boxBefore,{version:1,items:updated},updated.map((_,i)=>i),deps,()=>true);
+ const writes=[[box,storage.getItem(box),boxBefore],[ledger,storage.getItem(ledger),ledgerBefore]];
+ if(deleteOne){
+  for(const [i,value] of [123,145].entries()){
+   const stock=JSON.parse(stockBefore);
+   stock.currentInventory={savedAt:'2026-11-15T17:0'+(i+1)+':00Z',revision:String(i+2),values:{'とくせんリンゴ':value}};
+   storage.setItem(storageKeys.stock,JSON.stringify(stock));
+  }
+  writes.push([storageKeys.stock,storage.getItem(storageKeys.stock),stockBefore]);
+  storage.setItem(storageKeys.prep,JSON.stringify({potExtra:1,tastyExtra:0}));
+  writes.push([storageKeys.prep,storage.getItem(storageKeys.prep),null]);
+ }
+ return {storage,storageKeys,owner,writes,deps,rows,adopted,refs};
+}
+function trackedStorage(initial){
+ const values=new Map(initial);
+ return {values,afterWrite:null,beforeWrite:null,get length(){return values.size;},
+  key:i=>[...values.keys()][i],getItem:k=>values.get(k)??null,
+  setItem(k,v){this.beforeWrite?.(k);values.set(k,v);this.afterWrite?.(k);},
+  removeItem(k){this.beforeWrite?.(k);values.delete(k);this.afterWrite?.(k);}};
+}
+test('G-I01 restart at every undo write boundary preserves the seven adopted IDs, scope and exact stock time',async t=>{
+ for(const deleteOne of [false,true]){
+  const {storage,storageKeys,owner,writes,deps,rows,adopted,refs}=await undoFixture(deleteOne);
+  const snapshots=new Map();
+  storage.afterWrite=k=>{if(storage.getItem(safe.UNDO_PENDING))snapshots.set(k,new Map(storage.values));};
+  await safe.commitUndo(storage,owner,writes);
+  assert.equal(storage.getItem(safe.UNDO_PENDING),null);
+  for(const [boundary,raw] of snapshots){
+   const restarted=trackedStorage(raw);
+   await safe.recoverUndo(restarted);
+   const untouched=boundary===safe.UNDO_PENDING;
+   for(const [key,before,after] of writes)assert.equal(restarted.getItem(key),untouched?before:after,key);
+   assert.equal(restarted.getItem(safe.UNDO_PENDING),null);
+   if(!untouched){
+    const restored=await safe.identities(restarted,rows,deps);
+    assert.deepEqual(Array.from(restored.ids),Array.from(refs.ids));
+    const teams=safe.readSleep(restarted,{...owner,status:'SLEEP_CONTEXT_READY'},restored);
+    assert.equal(teams.status,'SLEEP_READY');
+    assert.deepEqual(JSON.parse(JSON.stringify(teams.teams[0])),[0,1,2,3,4]);
+    assert.deepEqual(JSON.parse(restarted.getItem(storageKeys.plan)),JSON.parse(JSON.stringify(adopted)));
+   }
+  }
+  assert.equal(snapshots.size,writes.length+1);
+  const journal=snapshots.get(safe.UNDO_PENDING).get(safe.UNDO_PENDING);
+  assert.ok(!journal.includes('ピカチュウ'));
+  t.diagnostic('G-I01 temporary UTF-8 bytes ('+(deleteOne?'compound':'Box only')+'): '+Buffer.byteLength(journal));
+ }
+});
+test('G-I01 recovery can itself restart; conflicts and both kinds of write error leave data protected',async()=>{
+ const {storage,storageKeys,owner,writes}=await undoFixture(true);
+ const before=new Map(storage.values);
+ await assert.rejects(safe.commitUndo(storage,owner,writes,()=>false),/UNDO_SCOPE_CHANGED/);
+ assert.deepEqual(storage.values,before);
+ for(const failKey of [safe.UNDO_PENDING,storageKeys.ledger,storageKeys.stock]){
+  storage.beforeWrite=k=>{if(k===failKey)throw Error('QUOTA');};
+  await assert.rejects(safe.commitUndo(storage,owner,writes),/QUOTA/);
+  assert.deepEqual(storage.values,before);
+ }
+ storage.beforeWrite=null;
+ let interrupted;
+ storage.afterWrite=k=>{if(k===storageKeys.box)interrupted=new Map(storage.values);};
+ await safe.commitUndo(storage,owner,writes);
+ for(const [key,external] of [[storageKeys.stock,'new-observation'],[safe.SHARED_UNDO,'{}'],
+  [safe.UNDO_PENDING,'{}'],[storageKeys.plan,'{}']]){
+  const conflicted=trackedStorage(interrupted);
+  conflicted.setItem(key,external);
+  const protectedState=new Map(conflicted.values);
+  await assert.rejects(safe.recoverUndo(conflicted));
+  assert.deepEqual(conflicted.values,protectedState);
+ }
+ const recovering=trackedStorage(interrupted);
+ let interruptedAgain;
+ recovering.afterWrite=k=>{if(k===storageKeys.ledger)interruptedAgain=new Map(recovering.values);};
+ await safe.recoverUndo(recovering);
+ const restarted=trackedStorage(interruptedAgain);
+ await safe.recoverUndo(restarted);
+ assert.deepEqual(restarted.values,storage.values);
 });
 const getCtx=()=>({
  status:'CONTEXT_READY',weekStart:'2026-11-16',

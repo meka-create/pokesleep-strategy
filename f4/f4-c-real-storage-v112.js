@@ -12,6 +12,9 @@
  const LEDGER=PREFIX+'box-ledger';
  const SHARED_UNDO=PREFIX+'shared-undo';
  const BOX_PENDING=PREFIX+'box-sync-pending';
+ const UNDO_PENDING=PREFIX+'undo-pending';
+ const SELECTED='pokesleep-strategy-u3-e3-v1:selected';
+ const undoPending=storage=>storage.getItem(UNDO_PENDING)!==null;
  const SLEEP_GLOBAL=PREFIX+'sleep-template-global-v126';
  const FIELDS=['nickname','pokemon','level','skillLevel','ing1','ing2','ing3',
   'mainSkill','nature','mint','lv10','lv25','lv50','lv70','lv80',
@@ -86,6 +89,7 @@
   return defaults;
  }
  function saveSkills(storage,c,values,keys=Object.keys(skillLimits),discard=false){
+  if(undoPending(storage))return fail('UNDO_PENDING');
   const phase=skillPhase(c);
   if(!ownerOK(c)||!phase||!validSkills(values,phase==='DURING')||
    !keys.every(k=>Object.hasOwn(skillLimits,k)))return fail('PREP_SKILLS_INVALID');
@@ -139,6 +143,7 @@
   }catch(_){return 0;}
  }
  function savePot(storage,ctx,extra){
+  if(undoPending(storage))return fail('UNDO_PENDING');
   if(!ownerOK(ctx)||!Number.isSafeInteger(extra)||extra<0||extra>200)
    return fail('POT_INPUT_INVALID');
   try{
@@ -193,6 +198,7 @@
  }
  async function establishIdentities(storage,rows,deps){
   try{
+   await recoverUndo(storage);
    recoverBox(storage,deps.identity);
    if(!deps.identity?.reconcile||!deps.identity?.validate||
     !deps.crypto?.subtle||!deps.crypto?.randomUUID||
@@ -233,6 +239,7 @@
  // writing it. A changed Box or stale ledger is not a reason to assign new IDs.
  async function verifyExistingIdentities(storage,rows,deps={}){
   try{
+   if(undoPending(storage))return fail('UNDO_PENDING');
    if(!deps.crypto?.subtle||!deps.identity?.validate||!storage?.getItem)
     return fail('SECURE_READONLY_IDENTITY_UNAVAILABLE');
    const boxRaw=storage.getItem(BOX),ledgerRaw=storage.getItem(LEDGER);
@@ -320,13 +327,15 @@
   }
   return writes;
  }
- function commitLocal(storage,writes){
-  if(writes.some(([k,before])=>storage.getItem(k)!==before))throw Error('STORAGE_CHANGED');
+ function commitLocal(storage,writes,journal=null,guard=[]){
+  const check=()=>storage.getItem(UNDO_PENDING)===journal&&matchesStorage(storage,guard);
+  if(!check()||writes.some(([k,before])=>storage.getItem(k)!==before))throw Error('STORAGE_CHANGED');
   const set=(k,v)=>v===null?storage.removeItem(k):storage.setItem(k,v);
   const done=[];
   try{
    for(const [k,before,after] of writes){
     if(before===after)continue;
+    if(!check()||storage.getItem(k)!==before)throw Error('STORAGE_CHANGED');
     set(k,after);done.push([k,before,after]);
     if(storage.getItem(k)!==after)throw Error('WRITE_NOT_CONFIRMED');
    }
@@ -341,7 +350,120 @@
   const locks=globalThis.navigator?.locks;
   return locks?locks.request(LEDGER,task):task();
  }
+ async function checksum(value){
+  if(value===null)return null;
+  const bytes=new TextEncoder().encode(value);
+  return hex(new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256',bytes)));
+ }
+ function undoScope(storage,owner){
+  const {weekStart,eventId,revision}=owner??{};
+  if(!weekOK(weekStart)||typeof eventId!=='string'||!eventId.trim()||eventId.length>160||
+   typeof revision!=='string'||!revision||revision.length>120)throw Error('INVALID_UNDO_OWNER');
+  const suffix=weekStart+':'+encodeURIComponent(eventId);
+  const plan=key('plan',weekStart,eventId),partial='pokesleep-strategy-f5-v119:partial:'+suffix;
+  const sourceKeys=[SELECTED,key('undo',weekStart,eventId),SHARED_UNDO,plan,partial];
+  const guard=sourceKeys.map(k=>[k,storage.getItem(k)]);
+  const [selected,local,shared,original,replan]=guard.map(([,raw])=>JSON.parse(raw));
+  const owns=record=>record?.weekStart===weekStart&&record.eventId===eventId&&record.revision===revision;
+  if(selected?.id!==eventId||selected.weekStart!==weekStart||!owns(local)||
+   local.version!==1||!owns(replan??original))throw Error('UNDO_OWNER_CHANGED');
+  const sharedOwned=owns(shared)&&shared.version===1&&Array.isArray(shared.blocked);
+  const unlocked=group=>sharedOwned&&!shared.blocked.includes(group);
+  const base='pokesleep-strategy-u3-e3-v1:'+suffix+':';
+  // Large values are referenced from the already protected adoption baseline.
+  const targets=new Map([
+   ['pokesleep-strategy-u2-e2-v1:'+suffix+':timeline',{reference:local.stock}],
+   [base+'conditions',{reference:local.conditions}],[base+'plan',{}],
+   ['pokesleep-strategy-f3-v120:prep:'+suffix,{reference:local.preferences}],
+   [key('prep-skills',weekStart,eventId),{}],[key('actual-skills',weekStart,eventId),{}]
+  ]);
+  if(unlocked('box')&&shared.boxCaptured){
+   targets.set(BOX,{reference:shared.box});targets.set(LEDGER,{reference:shared.ledger});
+  }
+  if(unlocked('sleep'))targets.set(SLEEP_GLOBAL,{});
+  if(unlocked('player'))targets.set('pokesleep-strategy-e7-player-v1',{});
+  return {guard,targets};
+ }
+ const validRaw=value=>value===null||typeof value==='string';
+ const validHash=value=>value===null||typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
+ const guardHashes=guard=>Promise.all(guard.map(([,raw])=>checksum(raw)));
+ const matchesStorage=(storage,entries)=>entries.every(([key,raw])=>storage.getItem(key)===raw);
+ function validateUndoKeys(keys,targets){
+  const unique=new Set(keys);
+  if(!keys.length||unique.size!==keys.length||keys.some(k=>!targets.has(k))||
+   unique.has(BOX)!==unique.has(LEDGER))throw Error('INVALID_UNDO_TARGETS');
+ }
+ // The caller holds the same lock as CSV replacement and identity mapping.
+ async function commitUndo(storage,owner,writes,isCurrent=()=>true){
+  if(undoPending(storage)||storage.getItem(BOX_PENDING)!==null)throw Error('STORAGE_PENDING');
+  const {guard,targets}=undoScope(storage,owner);
+  validateUndoKeys(writes.map(([k])=>k),targets);
+  const changes=await Promise.all(writes.map(async ([k,before,after])=>{
+   const target=targets.get(k),reference=Object.hasOwn(target,'reference');
+   if(!validRaw(before)||!validRaw(after)||before===after||reference&&after!==target.reference)
+    throw Error('INVALID_UNDO_CHANGE');
+   return [k,await checksum(before),...(reference?[]:[after])];
+  }));
+  const record=JSON.stringify({version:1,owner,guards:await guardHashes(guard),changes});
+  const journal=JSON.stringify({record,checksum:await checksum(record)});
+  if(!isCurrent()||!matchesStorage(storage,guard)||!matchesStorage(storage,writes)||undoPending(storage)||
+   storage.getItem(BOX_PENDING)!==null)throw Error('UNDO_SCOPE_CHANGED');
+  storage.setItem(UNDO_PENDING,journal);
+  if(storage.getItem(UNDO_PENDING)!==journal)throw Error('UNDO_JOURNAL_WRITE_FAILED');
+  try{
+   commitLocal(storage,writes,journal,guard);
+  }catch(error){
+   if(matchesStorage(storage,writes)&&storage.getItem(UNDO_PENDING)===journal)storage.removeItem(UNDO_PENDING);
+   throw error;
+  }
+  storage.removeItem(UNDO_PENDING);
+ }
+ async function recoverUndo(storage){
+  const journal=storage.getItem(UNDO_PENDING);
+  if(journal===null)return;
+  if(storage.getItem(BOX_PENDING)!==null)throw Error('OVERLAPPING_STORAGE_RECOVERY');
+  const envelope=JSON.parse(journal);
+  if(typeof envelope?.record!=='string'||!validHash(envelope.checksum)||
+   envelope.checksum!==await checksum(envelope.record))throw Error('INVALID_UNDO_JOURNAL');
+  const record=JSON.parse(envelope.record);
+  if(record?.version!==1||!Array.isArray(record.changes)||!Array.isArray(record.guards))
+   throw Error('INVALID_UNDO_JOURNAL');
+  const {guard,targets}=undoScope(storage,record.owner);
+  if(JSON.stringify(await guardHashes(guard))!==JSON.stringify(record.guards))
+   throw Error('UNDO_RECOVERY_OWNER_CHANGED');
+  if(record.changes.some(change=>!Array.isArray(change)))throw Error('INVALID_UNDO_CHANGE');
+  validateUndoKeys(record.changes.map(([k])=>k),targets);
+  const writes=await Promise.all(record.changes.map(async ([k,changed,...stored])=>{
+   const target=targets.get(k),reference=Object.hasOwn(target,'reference');
+   const after=reference?target.reference:stored[0],current=storage.getItem(k);
+   if(!validHash(changed)||!validRaw(after)||stored.length!==(reference?0:1)||
+    current!==after&&await checksum(current)!==changed)throw Error('UNDO_RECOVERY_CONFLICT');
+   return [k,current,after];
+  }));
+  // A crash (including during rollback) leaves a written prefix. If nothing
+  // was written, abandon the intent. Otherwise finish the reviewed operation.
+  const prefix=writes.findIndex(([,current,after])=>current!==after);
+  if(prefix>=0&&writes.slice(prefix).some(([,current,after])=>current===after)||
+   storage.getItem(UNDO_PENDING)!==journal||!matchesStorage(storage,guard)||
+   !matchesStorage(storage,writes))throw Error('UNDO_RECOVERY_CONFLICT');
+  if(prefix>0)commitLocal(storage,writes.slice(prefix),journal,guard);
+  storage.removeItem(UNDO_PENDING);
+ }
+ let screenRecovery=false;
+ function guardUndoScreen(root){
+  if(screenRecovery)return false;
+  if(!undoPending(root.localStorage))return true;
+  screenRecovery=true;
+  root.__pokesleepE7ResetRevoked=true;
+  const main=root.document.querySelector('main');
+  if(main){main.inert=true;main.style.visibility='hidden';}
+  void boxLock(()=>recoverUndo(root.localStorage)).then(()=>root.location.reload(),()=>{
+   root.PokeUI?.toast('中断した取り消しを復旧できません。保存内容を保護しました。',{error:true,duration:30000});
+  });
+  return false;
+ }
  function recoverBox(storage,identity){
+  if(undoPending(storage))throw Error('UNDO_PENDING');
   const pending=entry(storage,BOX_PENDING);
   if(!pending.value)return;
   const box=entry(storage,BOX);
@@ -370,6 +492,7 @@
  async function replaceBox(storage,expected,next,oldIndices,deps,isCurrent){
   return boxLock(async()=>{
    const {crypto,identity}=deps;
+   await recoverUndo(storage);
    recoverBox(storage,identity);
    if(storage.getItem(BOX)!==expected||!isCurrent())throw Error('BOX_CHANGED');
    const old=entry(storage,LEDGER);
@@ -739,5 +862,6 @@
  return Object.freeze({PREFIX,LEDGER,SLEEP_GLOBAL,PREPARATION_SKILLS,readSkills,readSkillOrigins,saveSkills,preparationSkillBasis,key,identities,verifyExistingIdentities,createRecord,
   readPlan,adopt,readPot,savePot,readSleep,saveSleep,migrateSleep,readCarry,saveCarry,planShape,
   planSourcesReason,displaySnapshot,displayAt,historicalIdentity,protectLegacyDisplays,replaceBox,commitLocal,boxLock,
-  SHARED_UNDO,boxBasis,ability,sharedUndoGuard,recoverBox,BOX_PENDING});
+  SHARED_UNDO,boxBasis,ability,sharedUndoGuard,recoverBox,BOX_PENDING,
+  UNDO_PENDING,undoPending,guardUndoScreen,commitUndo,recoverUndo});
 });

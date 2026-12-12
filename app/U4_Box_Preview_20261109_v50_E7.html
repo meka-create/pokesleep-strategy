@@ -134,6 +134,7 @@ body{padding-bottom:calc(86px + env(safe-area-inset-bottom,0px))!important}
 <script id="e7-box">
 (()=>{
  'use strict';
+ if(!PokeF4CRealStoreV112.guardUndoScreen(window))return;
  const $=id=>document.getElementById(id);
  const FIELDS=['ワカクサ本島','シアンの砂浜','トープ洞窟','ウノハナ雪原','ラピスラズリ湖畔',
   'ゴールド旧発電所','アンバー渓谷','ワカクサ本島EX','シアンの砂浜EX'];
@@ -295,6 +296,7 @@ body{padding-bottom:calc(86px + env(safe-area-inset-bottom,0px))!important}
   }catch(e){message('全削除できませんでした。以前のデータを保持しています。',true);}
  });
  window.addEventListener('storage',e=>{
+  if(!PokeF4CRealStoreV112.guardUndoScreen(window))return;
   if(e.key!==BOX)return;
   try{box=read(BOX,emptyBox,validBox);detail.close();showBox(true);}
   catch(err){lock(err);}

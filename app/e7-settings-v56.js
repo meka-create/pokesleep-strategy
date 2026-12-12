@@ -48,6 +48,7 @@ function validSelected(v){
  return Number.isFinite(d.valueOf())&&d.toISOString().slice(0,10)===v.weekStart&&d.getUTCDay()===1;
 }
 function readPlayer(){
+ if(window.PokeF4CRealStoreV112?.undoPending(localStorage))throw Error('取り消しを復旧中です。');
  const raw=localStorage.getItem(PLAYER);
  if(raw===null)return emptyPlayer();
  const value=JSON.parse(raw);
@@ -56,8 +57,8 @@ function readPlayer(){
 }
 function readStore(){
  const store=window.PokeF4CRealStoreV112;
- if(store&&localStorage.getItem(store.BOX_PENDING)!==null)
-  throw Error('ボックスの同期処理中です。同期が完了してからバックアップを操作してください。');
+ if(store&&(store.undoPending(localStorage)||localStorage.getItem(store.BOX_PENDING)!==null))
+  throw Error('取り消しまたは同期を復旧中です。完了してからバックアップを操作してください。');
  const arr=[];
  for(let i=0;i<localStorage.length;i++){
   const key=localStorage.key(i);
@@ -75,7 +76,8 @@ function validateRecords(records,strictKnown=true){
  const seen=new Set();
  let size=0;
  for(const r of records){
-  if(!r||!safeKey(r.key)||typeof r.value!=='string'||seen.has(r.key))
+  if(!r||!safeKey(r.key)||typeof r.value!=='string'||seen.has(r.key)||
+   r.key===window.PokeF4CRealStoreV112?.UNDO_PENDING)
    throw Error('バックアップのキーまたは形式が不正です。');
   seen.add(r.key);
   size+=r.key.length+r.value.length;
@@ -301,8 +303,11 @@ function build(){
   open(event.data.section==='backup'?'backup':'player');
  });
  const store=window.PokeF4CRealStoreV112;
- if(store&&localStorage.getItem(store.BOX_PENDING)!==null)
-  void Promise.resolve(store.boxLock(()=>store.recoverBox(localStorage,window.PokeF4CStableBoxIDs))).catch(()=>{});
+ if(store&&(store.undoPending(localStorage)||localStorage.getItem(store.BOX_PENDING)!==null))
+  void Promise.resolve(store.boxLock(async()=>{
+   await store.recoverUndo(localStorage);
+   store.recoverBox(localStorage,window.PokeF4CStableBoxIDs);
+  })).catch(()=>{});
  window.E7Settings=Object.freeze({open,parseBackup,validateRecords,readStore});
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',build,{once:true});
