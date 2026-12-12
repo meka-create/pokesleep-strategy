@@ -107,6 +107,7 @@ try:
         # Save a real manual event; changing menus alone must not rewrite it.
         f.locator('#event-save').tap()
         key='pokesleep-strategy-u3-e3-v1:2026-12-07:manual%3A2026-12-07:conditions'
+        page.wait_for_function('''([key,field])=>JSON.parse(localStorage.getItem(key))?.confirmed?.fields.field===field''',arg=[key,NORMAL])
         f.locator('#event-details').evaluate('(e)=>e.open=true')
         saved=page.evaluate('k=>localStorage.getItem(k)',key)
         assert saved and json.loads(saved)['confirmed']['fields']['field']==NORMAL,saved
@@ -153,6 +154,7 @@ try:
         choose(f,'e6-berry-sub2','ノーマル')
         choose(f,'e6-ex-effect','skill')
         f.locator('#event-save').tap()
+        page.wait_for_function('''([key,field])=>JSON.parse(localStorage.getItem(key))?.confirmed?.fields.field===field''',arg=[key,EX1])
         committed=page.evaluate('k=>localStorage.getItem(k)',key)
         assert json.loads(committed)['confirmed']['fields']['field']==EX1
         page.reload(wait_until='domcontentloaded')
