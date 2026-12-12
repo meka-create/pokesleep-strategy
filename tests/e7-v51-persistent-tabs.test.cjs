@@ -8,7 +8,7 @@ const names=['U2_Prep_Local_Ingredients_20261109_v50_E7.html',
  'U3_Strategy_UI_20261109_v50_E7.html',
  'U4_Box_Preview_20261109_v50_E7.html'];
 // Maintenance 14 updates the Strategy conditions card only.
-const auditedSHA=['8bf8011eaa96bbe709836f3463953225ecc882ad', '6287738fbf271f6e4402d2589b5825b4303196df', 'c576e671cde3b11a19619891e03294c0cb2f91d3'];
+const auditedSHA=['8bf8011eaa96bbe709836f3463953225ecc882ad', '93207c4c57c32683ec6ecdc1bd3f356f226ae99b', 'c576e671cde3b11a19619891e03294c0cb2f91d3'];
 const gitBlobSHA=text=>{
  const bytes=Buffer.from(text,'utf8');
  return crypto.createHash('sha1').update(Buffer.from('blob '+bytes.length+'\0','utf8')).update(bytes).digest('hex');

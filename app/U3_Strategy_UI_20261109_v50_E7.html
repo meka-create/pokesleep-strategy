@@ -619,10 +619,13 @@ window.__e7CurrentEventHeader=()=>{
  name=typeof name==='string'?name.trim().slice(0,160):'';
  return name?{weekStart:selection.weekStart,id:selection.id,name}:null;
 };
+function eventConditionFields(info){
+ return {field:info.field,food:info.food,camp:info.camp,source:info.source||null};
+}
 function e3Conditions(){
  const ledger=e3Ledger();
  if(!ledger?.confirmed)return null;
- const actual={field:eventInfo.field,food:eventInfo.food,camp:eventInfo.camp,source:eventInfo.source||null};
+ const actual=eventConditionFields(eventInfo);
  if(JSON.stringify(ledger.confirmed.fields)!==JSON.stringify(actual))return null;
  return E1.conditionViewFromLedger(ledger);
 }
@@ -732,6 +735,13 @@ function validStoredState(entry,week,id){
   (entry.eventInfo.source?.id||'manual:'+week)===id&&
   (!entry.hasApplied||validPlan(entry.applied))&&(!entry.draft||validPlan(entry.draft));
 }
+function serializeStrategyState(){
+ return JSON.stringify({version:1,weekStart:eventInfo.start,eventInfo:clone(eventInfo),hasApplied,hasProposed,
+  applied:hasApplied?clone(applied):null,appliedEventStart,appliedEventInfo:appliedEventInfo?clone(appliedEventInfo):null,
+  draft:draft?clone(draft):null,manualSleep:clone(manualSleep),autoSleep:switchOn('auto-sleep'),
+  stockConfirmed:stockConfirmed?clone(stockConfirmed):null,stockPending:stockPending?clone(stockPending):null,
+  appliedInventoryAt,selectedDay,reviewDay});
+}
 function storeState(event){
  // Event deletion, switching and backup restore must not be undone by stale beforeunload saves.
  if(window.__pokesleepE7ResetRevoked)return false;
@@ -740,12 +750,7 @@ function storeState(event){
  if(event?.type==='beforeunload'&&storedStateKey===key&&localStorage.getItem(key)!==storedStateRaw)return false;
  if(!e3Selected)return false;
  try{
-  const record={version:1,weekStart:eventInfo.start,eventInfo:clone(eventInfo),hasApplied,hasProposed,
-   applied:hasApplied?clone(applied):null,appliedEventStart,appliedEventInfo:appliedEventInfo?clone(appliedEventInfo):null,
-   draft:draft?clone(draft):null,manualSleep:clone(manualSleep),autoSleep:switchOn('auto-sleep'),
-   stockConfirmed:stockConfirmed?clone(stockConfirmed):null,stockPending:stockPending?clone(stockPending):null,
-   appliedInventoryAt,selectedDay,reviewDay};
-  const raw=JSON.stringify(record);
+  const raw=serializeStrategyState();
   localStorage.setItem(key,raw);storedStateKey=key;storedStateRaw=raw;return true;
  }catch(e){return false;}
 }
@@ -787,7 +792,7 @@ const EVENT_UPSTREAM_URL='https://raw.githubusercontent.com/nitoyon/pokesleep-to
 // Bundled offline fallback: 2026-11-07 snapshot with the 2026-11-13 upstream
  // correction to the upcoming 11/16 event. Live and validated LKG take priority.
 const EVENT_EMBEDDED_SNAPSHOT=[{"name":"dream shard week 3","start":"2026-11-23T04:00:00","end":"2026-11-30T04:00:00","target":{},"effects":{"skillTrigger":1.25,"dreamShard":1.5}},{"name":"bountiful banquet week vol1","start":"2026-11-16T04:00:00","end":"2026-11-23T04:00:00","effects":{"extraIng":"nuts","ingredient":1,"carryLimitAdd":10},"target":{"specialty":"Ingredients"}},{"name":"meal prep week vol1","start":"2026-11-09T04:00:00","end":"2026-11-16T04:00:00","effects":{"dish":1.25},"target":{}},{"name":"halloween 2026","start":"2026-10-26T04:00:00","end":"2026-11-02T04:00:00","effects":{"ingredient":1,"skillTrigger":1.25,"skillLevel":3,"fixedBerries":["ghost",null,null],"fixedAreas":[0,7]},"target":{"type":["ghost"]}},{"name":"packed portion cooking week 3","start":"2026-10-05T04:00:00","end":"2026-10-12T04:00:00","effects":{"ingredient":1,"skillIngredient":1.5,"dish":1.25,"energyFromDish":5,"potSize":2},"target":{"specialty":"Ingredients"}},{"name":"pursue mewtwo 2nd week","start":"2026-09-21T04:00:00","end":"2026-09-28T04:00:00","effects":{"ingredient":1,"skillTrigger":1.5,"skillLevel":5,"globalCarryLimitAdd":15,"bigBerry":"mewtwo2","fixedBerries":["psychic",null,null],"fixedAreas":[0,7]},"target":{"type":["psychic"]}},{"name":"pursue mewtwo 1st week","start":"2026-09-14T04:00:00","end":"2026-09-21T04:00:00","effects":{"ingredient":1,"skillTrigger":1.5,"skillLevel":2,"globalCarryLimitAdd":8,"bigBerry":"mewtwo1","fixedBerries":["psychic",null,null],"fixedAreas":[0,7]},"target":{"type":["psychic"]}},{"name":"collaboration week","start":"2026-08-17T04:00:00","end":"2026-08-24T04:00:00","effects":{"dish":1.25,"skillTrigger":1.25},"target":{}},{"name":"summer festival 2026","start":"2026-08-10T04:00:00","end":"2026-08-17T04:00:00","effects":{"dish":1.5},"target":{}},{"name":"third anniversary fest week 2","start":"2026-07-20T04:00:00","end":"2026-07-27T04:00:00","effects":{"dish":1.5},"target":{}},{"name":"third anniversary fest week 1","start":"2026-07-13T04:00:00","end":"2026-07-20T04:00:00","effects":{"skillTrigger":1.5},"target":{}},{"name":"latios and the soul dew 2nd week","start":"2026-06-15T04:00:00","end":"2026-06-22T04:00:00","effects":{"ingredient":1,"skillTrigger":1.5,"skillLevel":5,"fixedBerries":["dragon",null,null],"fixedAreas":[0,4,6,7]},"target":{"type":["dragon"]}},{"name":"latios and the soul dew 1st week","start":"2026-06-08T04:00:00","end":"2026-06-15T04:00:00","effects":{"ingredient":1,"skillTrigger":1.5,"skillLevel":2,"fixedBerries":["dragon",null,null],"fixedAreas":[0,4,6,7]},"target":{"type":["dragon"]}},{"name":"buncha berries week part 2","start":"2026-05-11T04:00:00","end":"2026-05-18T04:00:00","effects":{"berry":1,"berryBurst":1.4,"carryLimitMul":1.5},"target":{"specialty":"Berries"}},{"name":"spring festival 2026","start":"2026-04-27T04:00:00","end":"2026-05-04T04:00:00","effects":{"dish":1.5},"target":{}},{"name":"latias research 2nd week","start":"2026-04-13T04:00:00","end":"2026-04-20T04:00:00","effects":{"berry":1,"skillTrigger":1.25,"skillLevel":5,"ingredient":1,"carryLimitAdd":15},"target":{"specialty":"Skills"}},{"name":"latias research 1st week","start":"2026-04-06T04:00:00","end":"2026-04-13T04:00:00","effects":{"skillTrigger":1.25,"skillLevel":2,"ingredient":1,"carryLimitAdd":8},"target":{"specialty":"Skills"}},{"name":"dream shard week 2","start":"2026-03-16T04:00:00","end":"2026-03-23T04:00:00","effects":{"skillTrigger":1.25,"dreamShard":1.5},"target":{}},{"name":"pokemon day celebration vol1","start":"2026-03-02T04:00:00","end":"2026-03-09T04:00:00","effects":{"dish":1.25,"skillTrigger":1.25,"skillLevel":1},"target":{}},{"name":"valentine 2026","start":"2026-02-09T04:00:00","end":"2026-02-16T04:00:00","effects":{"dish":1.5,"skillIngredient":1.25},"target":{}},{"name":"super skill week part 3","start":"2026-01-19T04:00:00","end":"2026-01-26T04:00:00","effects":{"skillTrigger":1.5,"skillLevel":3},"target":{"specialty":"Skills"}},{"name":"new year 2026 2nd week","start":"2026-01-05T04:00:00","end":"2026-01-12T04:00:00","effects":{"dish":1.25},"target":{}}];
-let eventCandidates=[],pendingEventSource=null,manualSourceRequested=false;
+let eventCandidates=[],pendingEventSource=null,manualSourceRequested=false,sourceRepair=null;
  // Track the last committed date input, not transient input events. A recall
  // must evaluate dirtiness against the form BEFORE the navigation gesture.
  let eventStartBeforeChange=$('#event-start').value;
@@ -1051,6 +1056,7 @@ $('#event-source-select').addEventListener('change',()=>{
   const date=$('#event-start').value;
   if(validWeek(date)&&e7TryRecall({weekStart:date,id:'manual:'+date},populateEventOptions))return;
   pendingEventSource=null;
+  sourceRepair=null;
   manualSourceRequested=Boolean(eventInfo.source);
 
  }else{
@@ -1063,6 +1069,7 @@ $('#event-source-select').addEventListener('change',()=>{
   if(e7TryRecall({weekStart:source.start,id:source.id},populateEventOptions))return;
   const before=$('#event-start').value;
   const sameSaved=source.id===eventInfo.source?.id&&source.start===eventInfo.start;
+   sourceRepair=null;
    pendingEventSource=sameSaved&&source.upstreamRevision===eventInfo.source?.upstreamRevision?
     null:structuredClone(source);
   manualSourceRequested=false;
@@ -1117,10 +1124,27 @@ async function autoLoadEventCandidates(){
   // Network failure cannot clear the last validated catalog.
  }
 }
+const sourceRepairConflict='別の画面でイベント条件が変更されました。この画面を再読み込みしてから保存してください。';
+function sourceRepairSnapshot(){
+ try{
+  const {id,weekStart}=e3Selected;
+  const ledgerKey=e3ConditionKey(e3Selected),planKey=strategyKey(weekStart);
+  const ledger=localStorage.getItem(ledgerKey),plan=localStorage.getItem(planKey);
+  const selected=localStorage.getItem(E3_SELECTED_KEY),owner=JSON.parse(selected);
+  const saved=E1.validateConditionLedger(JSON.parse(ledger));
+  if(owner?.id!==id||owner.weekStart!==weekStart||saved.eventId!==id||saved.weekStart!==weekStart||
+   JSON.stringify(saved.confirmed?.fields)!==JSON.stringify(eventConditionFields(eventInfo))||
+   !plan||planKey!==storedStateKey||plan!==storedStateRaw)return null;
+  return {ledgerKey,planKey,ledger,plan,selected};
+ }catch(_){return null;}
+}
 $('#f2-update-source').addEventListener('click',()=>{
  const old=eventInfo.source;
  const latest=old&&eventCandidates.find(x=>x.id===old.id&&x.start===eventInfo.start);
  if(!latest||!latest.upstreamRevision)return;
+ const repairing=eventLite.inspectEvent(eventModelInput(eventInfo)).reason==='M1_EVENT_PROVENANCE_MISMATCH';
+ sourceRepair=repairing?sourceRepairSnapshot():null;
+ if(repairing&&!sourceRepair){showToast(sourceRepairConflict,true);return;}
  pendingEventSource=structuredClone(latest);
  manualSourceRequested=false;
  showBerrySetup();
@@ -1505,7 +1529,7 @@ function eventBlockers(){
  }));
  ['e6-berry-main','e6-berry-sub1','e6-berry-sub2','e6-ex-effect'].forEach(id=>$('#'+id).addEventListener('change',()=>render()));
 $('#event-camp').addEventListener('click',()=>{toggleSwitch('event-camp');render();});
-$('#event-save').onclick=()=>{
+function saveEventConditions(){
  if(!PokeF4CRealStoreV112.guardUndoScreen(window))return;
  const d=$('#event-start').value;
  if(!validWeek(d)||(pendingEventSource&&pendingEventSource.start!==d)){
@@ -1530,7 +1554,10 @@ $('#event-save').onclick=()=>{
  // Defensive save gate: a missed/queued selection must never turn a recall
  // into an overwrite. Only an already-open owner can edit saved conditions.
  if(!same&&e7TryRecall({weekStart:d,id}))return;
- importPrepFromU2();
+ const repairing=Boolean(same&&pendingEventSource&&
+  eventLite.inspectEvent(eventModelInput(eventInfo)).reason==='M1_EVENT_PROVENANCE_MISMATCH');
+ // A repair writes the event pair below; importing prep here could write a stale plan first.
+ if(!repairing)importPrepFromU2();
  const prep=same?normalizePrep(eventInfo.prep):readEventPrep(source,d);
  const next={start:d,field:$('#event-field').value,food:$('#event-food').value,camp:switchOn('event-camp'),
   source,prep,berrySetup:readBerryEntry()};
@@ -1543,14 +1570,19 @@ $('#event-save').onclick=()=>{
  const selection={id,weekStart:d};
  const planKey='pokesleep-strategy-u3-e3-v1:'+d+':'+encodeURIComponent(id)+':plan';
  const ledgerKey=e3ConditionKey(selection);
- let oldPlan,oldLedger;
+ let oldPlan,oldLedger,priorLedger;
  try{
   oldPlan=localStorage.getItem(planKey);
   oldLedger=localStorage.getItem(ledgerKey);
+  if(repairing&&(sourceRepair?.ledgerKey!==ledgerKey||sourceRepair.planKey!==planKey||
+   sourceRepair.ledger!==oldLedger||sourceRepair.plan!==oldPlan||
+   sourceRepair.selected!==localStorage.getItem(E3_SELECTED_KEY))){
+   showToast(sourceRepairConflict,true);return;
+  }
   if(oldPlan!==null&&!validStoredState(JSON.parse(oldPlan),d,id))throw Error('Corrupt plan');
   if(oldLedger!==null){
-   const r=E1.validateConditionLedger(JSON.parse(oldLedger));
-   if(r.weekStart!==d||r.eventId!==id)throw Error('Corrupt ledger');
+   priorLedger=E1.validateConditionLedger(JSON.parse(oldLedger));
+   if(priorLedger.weekStart!==d||priorLedger.eventId!==id)throw Error('Corrupt ledger');
   }
   // A partial/unreadable saved pair is not a new event. Do not overwrite
   // orphaned data that the validated calendar deliberately cannot open.
@@ -1604,23 +1636,30 @@ $('#event-save').onclick=()=>{
   missing.push(info.field.endsWith('EX')?'きのみ・EXの週条件':'きのみ');
  let wrotePlan=false,wroteLedger=false;
  try{
-  const prev=e3Ledger()||E1.newConditionLedger(e3Selected);
-  const fields={field:info.field,food:info.food,camp:info.camp,source:info.source||null};
+  const prev=priorLedger||E1.newConditionLedger(e3Selected);
+  const fields=eventConditionFields(info);
   let revision=e3Revision(fields);
   // A damaged source may still carry the revision of its original valid fields.
   // An explicit catalog repair gets a fresh revision without bypassing the ledger guard.
-  if(same&&pendingEventSource&&prev.confirmed?.revision===revision&&
-   eventLite.inspectEvent(eventModelInput(before.info)).reason==='M1_EVENT_PROVENANCE_MISMATCH'&&
+  if(repairing&&prev.confirmed?.revision===revision&&
    eventLite.inspectEvent(eventModelInput(info)).reason!=='M1_EVENT_PROVENANCE_MISMATCH')
    revision+='-source-repair';
   const edited=E1.stageConditionEdits(prev,{fields,revision,
    savedAt:new Date().toISOString(),missingFields:missing});
   const confirmed=E1.confirmEventConditions(edited,{userConfirmed:true});
-  if(!storeState())throw Error('Plan write failed');
-  wrotePlan=true;
-  localStorage.setItem(ledgerKey,JSON.stringify(confirmed));wroteLedger=true;
-  // Update selected-event pointer only after every dependent save succeeds.
-  localStorage.setItem(E3_SELECTED_KEY,JSON.stringify(selection));
+  if(repairing){
+   const raw=serializeStrategyState();
+   PokeF4CRealStoreV112.commitLocal(localStorage,[[planKey,oldPlan,raw],
+    [ledgerKey,oldLedger,JSON.stringify(confirmed)],
+    [E3_SELECTED_KEY,sourceRepair.selected,JSON.stringify(selection)]]);
+   storedStateKey=planKey;storedStateRaw=raw;
+  }else{
+   if(!storeState())throw Error('Plan write failed');
+   wrotePlan=true;
+   localStorage.setItem(ledgerKey,JSON.stringify(confirmed));wroteLedger=true;
+   // Update selected-event pointer only after every dependent save succeeds.
+   localStorage.setItem(E3_SELECTED_KEY,JSON.stringify(selection));
+  }
  }catch(e){
   let undoOk=true;
   const undo=(key,raw)=>{try{
@@ -1629,11 +1668,12 @@ $('#event-save').onclick=()=>{
   if(wroteLedger)undo(ledgerKey,oldLedger);
   if(wrotePlan)undo(planKey,oldPlan);
   rollbackRuntime();
-  showToast(undoOk?'イベント条件を保存できませんでした。以前の作戦を保持しました。':
+  showToast(e.message==='STORAGE_CHANGED'?sourceRepairConflict:
+   undoOk?'イベント条件を保存できませんでした。以前の作戦を保持しました。':
    '保存に失敗しました。保存領域を確認し再読み込みしてください。',true);
   render();return;
  }
- pendingEventSource=null;manualSourceRequested=false;
+ pendingEventSource=null;manualSourceRequested=false;sourceRepair=null;
  syncEventControls();persistEventWeek();updateU2Link();
  $('#event-details').open=!hasProposed;
  closeSelect(customMenus.get('event-food'));closeSelect(customMenus.get('event-field'));
@@ -1641,6 +1681,11 @@ $('#event-save').onclick=()=>{
  renderE7Calendar();
  showToast(restoredUnmodified?'この週の保存済み条件と作戦を復元しました':'入力済みのイベント条件を保存しました');
  render();
+}
+// Share the save lock with condition repair, adoption and input undo.
+$('#event-save').onclick=async()=>{
+ try{await PokeF4CRealStoreV112.boxLock(saveEventConditions);}
+ catch(_){showToast('イベント条件を保存できませんでした。再読み込みして確認してください。',true);}
 };
 
 /* E7 v65: saved conditions and plans are indexed, never copied into a second store. */

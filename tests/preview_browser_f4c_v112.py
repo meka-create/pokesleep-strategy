@@ -1329,6 +1329,22 @@ try:
             ref.locator('#week-plan-body').wait_for(state='visible')
             ref.locator('#event-details').evaluate('(el)=>el.open=true')
             offer.wait_for(state='visible')
+
+        update.update(sha=ref_source['upstreamRevision'],effects=ref_source['verifiedEffects'])
+        change_reference_source({'sourceKey':'other event'})
+        reload_with_offer()
+        offer.click()
+        ref.locator('#event-save').click()
+        ref.wait_for_function("k=>JSON.parse(localStorage.getItem(k)).confirmed.fields.source.sourceKey==='synthetic separation'",
+                              arg=key('conditions',ref_id))
+        ref.locator('#e3-next[data-action="F5_REPROPOSE"]').click()
+        expect(take).to_have_text('未反映の補正を了承して採用')
+        ref.locator('#review-cancel').click()
+        assert ref.evaluate('k=>localStorage.getItem(k)',real_key)==ref_saved
+        assert ref.evaluate('k=>JSON.parse(localStorage.getItem(k))',partial_key)==partial
+        assert ref.evaluate('k=>localStorage.getItem(k)',ref_timeline)==stock_before
+        ref.evaluate('([ks,values])=>ks.forEach((k,i)=>localStorage.setItem(k,values[i]))',[originals,stable_input])
+        update.update(sha='b'*40,effects={'dish':1.5,'unknownTradeoff':True})
         reload_with_offer()
         expect(dot).to_have_attribute('data-reproposal','false')
         assert ref.evaluate('k=>localStorage.getItem(k)',key('conditions',ref_id))==saved_conditions
