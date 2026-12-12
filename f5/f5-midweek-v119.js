@@ -157,9 +157,11 @@
     const predictedMeal=w.slot!=='sleep'&&mealAt<=anchor&&w.recipeId&&
      (!forecast||forecast.instant.meal>0||(forecast.before?.meal??0)>0||
       (forecast.knownBefore?.meal??0)>0);
-    const dish=predictedMeal?byRecipe.get(w.recipeId):null;
-    const usesSeed=(seed,at)=>mealAt>at||mealAt===at&&(!seed||w.mealAt!==undefined);
     const savedBreakfast=i===1&&w.mealAt!==undefined;
+    // A new meal category filters future candidates only. The adopted first
+    // breakfast still refers to the original recipe in the pinned catalog.
+    const dish=predictedMeal?(savedBreakfast?level70ById:byRecipe).get(w.recipeId):null;
+    const usesSeed=(seed,at)=>mealAt>at||mealAt===at&&(!seed||w.mealAt!==undefined);
     const atBreakfast=replayBreakfast&&savedBreakfast;
     const usePot=atBreakfast||!potManual&&usesSeed(potSeed,potFrom);
     const useTasty=atBreakfast||!tastyManual&&usesSeed(tastySeed,tastyFrom);

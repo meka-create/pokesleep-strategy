@@ -416,7 +416,7 @@ test('M5 v165: first midweek snapshot at the exact lunch boundary may plan that 
 test('12-J: initial Monday breakfast is enabled by default and uses stock and prep skills once',()=>{
  const f=make();
  f.storage.removeItem(store.key('plan',W,ID));
- const catalog=recipes.map(r=>({...r,strength70:1000,requirements:{apple:8}}));
+ const catalog=recipes.map((r,i)=>({...r,type:i===80?'salad':r.type,strength70:1000,requirements:{apple:8}}));
  const roster=profiles.map(p=>({...p,ratesByTeammateBonus:p.ratesByTeammateBonus.map(r=>
   ({...r,ingredientCountsPerHelp:{}}))}));
  const d={...deps,storage:f.storage,initial:true,recipes:catalog,weeklyOptimization:true,
@@ -472,6 +472,8 @@ test('12-J: initial Monday breakfast is enabled by default and uses stock and pr
   [{...c,openingPotExtra:0},14],[{...c,openingTastyExtra:0},0],
   [{...same,inventoryRevision:'internal-only',clock:clock.build(W,stamp('08:10:00'))},14]])
   check(confirm(input),tasty);
+ check(confirm({...c,fields:{...c.fields,food:'salad'},conditionRevision:'meal-category-changed',
+  actualSkillOrigins:{}}));
  assert.equal(confirm({...same,clock:clock.build(W,stamp('08:10:00.001'))}).inventoryIssue,'AGE_EXCEEDED');
  assert.equal(confirm({...same,inventorySavedAt:stamp('11:50:00'),clock:clock.build(W,stamp('12:00:00'))})
   .inventoryIssue,'WINDOW_CHANGED');
