@@ -527,6 +527,7 @@
     healerRecoveryProxyPoints:win.recoveryProxyPoints,
     healerCoverageScenario:win.coverage,
     expectedEnergy:win.result.energyExpected,
+    ...(input.preferredRecipes?{preferredMealsExpected:win.result.preferredAchieved??0}:{}),
     ingredientMagnetReferenceExpected:win.result.ingredientMagnetReferenceExpected||0,
     ingredientMagnetUnpricedExpected:win.result.ingredientMagnetUnpricedExpected||0,
     rankingEnergyProxy:win.score,
@@ -537,6 +538,7 @@
      startsAt:s.startsAt,endsAt:s.endsAt,team:[...s.team],
      recipeId:Object.hasOwn(s,'cookedRecipeId')?s.cookedRecipeId:s.recipeId??null,
      ...(s.potChance!==undefined?{potChance:s.potChance}:{}),
+     ...(s.foodChance!==undefined?{foodChance:s.foodChance}:{}),
      ...(s.energyForecast?{energyForecast:s.energyForecast}:{})})),
     // Only the user may adopt after seeing the review; not yet certified.
     canAdopt:true,weeklyEnergyCertified:false,

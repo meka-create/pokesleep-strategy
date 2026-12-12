@@ -388,7 +388,7 @@
       team:[...s.team],recipeId:recipeMode==='REPAIR_MEAL'?cooked:s.recipeId,
       ...(optimize&&cooked&&dish.size>pot?{potChance}:{}),
       cookedRecipeId:cooked,recipeSkippedForStock:reserves?s.recipeSkippedForStock:missed,
-      ...(cooked&&foodChance<1?{foodChance}:{}),
+      ...(m1&&cooked?{foodChance}:{}),
       ...(cookingMode?{recommendedRecipeId:cooked,
        potCapacityAtMeal:pot,unconsumedPotBonus:cooking.potExtra}:{}),
       // Attribute collected berries/skills and cooking to the assumed tap;
@@ -441,7 +441,8 @@
      comparison(b)-comparison(a)||a.skippedRecipesDueToStock-b.skippedRecipesDueToStock||
      a.candidateIndex-b.candidateIndex;
     const preferredCount=rows=>Object.keys(preferred).reduce((sum,cat)=>
-     sum+Math.min(limits[cat]||0,rows.reduce((count,w)=>count+(w.cookedRecipeId===preferred[cat]?(w.foodChance??1):0),0)),0);
+     sum+Math.min(limits[cat]||0,rows.reduce((count,w)=>count+
+      (w.cookedRecipeId===preferred[cat]?(w.foodChance??1)*(w.potChance??1):0),0)),0);
    for(let i=0;i<candidate.finalists.length;i++){
     const modes=cookingMode&&input.recipeChoicePolicy==='GREEDY_AWARE'?
      ['KEEP_CANDIDATE','GREEDY_AWARE']:input.independentStrategySearch&&

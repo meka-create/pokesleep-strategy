@@ -219,6 +219,11 @@ test('v176 real legal Sandslash: F4 and F5 credit a meal, preserve ordinary stoc
  const [f4]=meals(weekly);
  assert.equal(meals(weekly).length,1);
  assert(f4.energyForecast.instant.meal>0&&f4.energyForecast.instant.meal<217857.3);
+ const goal={selectedRecipes:{salad:book.id},targetCounts:{salad:1}};
+ const preferred=full(setup(sd,PRE,28),false,{}, {prepPreference:goal}).result;
+ const expectedGoal=meals(preferred).reduce((counts,w)=>counts+(w.foodChance??1)*(w.potChance??1),0);
+ close(preferred.preferredMealsExpected,Math.min(1,expectedGoal));
+ assert(preferred.preferredMealsExpected>0);
  const mid=remaining(setup(sd,sunday,28));
  const [f5]=meals(mid);
  assert.equal(meals(mid).length,1);
@@ -226,7 +231,25 @@ test('v176 real legal Sandslash: F4 and F5 credit a meal, preserve ordinary stoc
  // Independently derive the three retained slot probabilities from the
  // legal profile: 2h in the active remainder, then 6h until dinner.
  const foodRoll=hours=>Math.min(2,Math.min(hours*3600/(2171.96*.45),22/(.9136+.1296))*.0794)/6;
- close(f5.energyForecast.instant.meal,217857.3*(1-(1-foodRoll(2))*(1-foodRoll(6))**2));
+ const expectedFood=1-(1-foodRoll(2))*(1-foodRoll(6))**2;
+ close(f5.energyForecast.instant.meal,217857.3*expectedFood);
+ close(f5.foodChance,expectedFood);
+ const ids=[...common,sd].map((_,i)=>'f4c_'+String(i).padStart(8,'0')+'-0000-4000-8000-000000000000');
+ const identity={status:'IDENTITIES_READY',ids,byId:new Map(ids.map((id,i)=>[id,i])),
+  digests:ids.map((_,i)=>String(i).padStart(64,'0')),boxRaw:'synthetic-box',ledgerRevision:'synthetic-ledger'};
+ const data=new Map([['pokesleep-strategy-e7-box-v1',identity.boxRaw],[deps.store.LEDGER,identity.ledgerRevision]]);
+ const writer={getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v)};
+ const source=deps.snapshot.upstream.commit;
+ const c=setup(sd,sunday,28);
+ const restored=deps.mid.adopt(writer,c,mid,identity,source,deps.recipes,c.clock,deps.store);
+ assert.equal(restored.status,'ADOPTED',restored.reason);
+ close(restored.slots.find(w=>w.recipeId===book.id).foodChance,expectedFood);
+ data.delete(deps.mid.key(c));
+ const pre=setup(sd,PRE,28);
+ const f4Restored=deps.store.adopt(writer,pre,weekly,identity,source,deps.recipes,pre.clock,null);
+ assert.equal(f4Restored.status,'ADOPTED',f4Restored.reason);
+ assert(f4.foodChance<1);
+ close(f4Restored.slots.find(w=>w.recipeId===book.id).foodChance,f4.foodChance);
  const [normal]=meals(remaining(setup(alt,sunday,28)));
  close(normal.energyForecast.instant.meal,217857.3);
  const [stocked]=meals(remaining(setup(sd,sunday,30)));
@@ -542,6 +565,78 @@ test('v178 persisted solo plans replan to two when the boost ends and preserve m
  const resaved=deps.mid.adopt(partialStorage,off,next,identity,commit,deps.recipes,off.clock,deps.store);
  assert.equal(resaved.status,'ADOPTED',resaved.reason);
  assert.equal(resaved.plan.actualObservedCount,0);
+});
+
+test('H05-01 adopted F4 solo plan to rooted F5 with the same applied event',()=>{
+ const preference={selectedRecipes:{salad:'salad_51'},targetCounts:{salad:5}};
+ const ids=cookingBox.map((_,i)=>'f4c_'+String(i).padStart(8,'0')+'-0000-4000-8000-000000000000');
+ const identity={status:'IDENTITIES_READY',ids,byId:new Map(ids.map((id,i)=>[id,i])),
+  digests:ids.map((_,i)=>String(i).padStart(64,'0')),boxRaw:'synthetic-box',ledgerRevision:'synthetic-ledger'};
+ const commit=deps.snapshot.upstream.commit;
+ const trace=[];
+ const source=fs.readFileSync(path.join(__dirname,'..',files.mid),'utf8');
+ const marker='const {strategyComparison}=best;';
+ assert(source.includes(marker));
+ const env={module:{exports:{}},globalThis:{capture:(one,two)=>trace.push([one,two])}};
+ vm.runInNewContext(source.replace(marker,'globalThis.capture(one,two);'+marker),env);
+ const mid=env.module.exports;
+ const report=[];
+ for(const [f,types] of [[field,undefined],['ワカクサ本島EX',['psychic','grass','fighting']]]){
+  const settings={f,types,food:'salad',source:cookingBoost};
+  const start={...v177Context(cookingBox,PRE,settings),autoSleep:false};
+  const adoptedResult=full(start,true,{extraFoodRerank:true},{manualNights:nights});
+  const proposal=adoptedResult.result;
+  assertProposal(proposal);
+  assert.equal(proposal.selectedSecondary,null);
+  report.push({f,stage:'F4',selected:proposal.selectedPrimary,comparison:proposal.healerComparison,
+   energy:deps.mid.energySummary(proposal.slots).weekly,magnet:proposal.ingredientMagnetReferenceExpected});
+  const map=new Map([['pokesleep-strategy-e7-box-v1',identity.boxRaw],
+   [deps.store.LEDGER,identity.ledgerRevision]]);
+  const storage={getItem:key=>map.get(key)??null,setItem:(key,value)=>map.set(key,value)};
+  const adopted=deps.store.adopt(storage,start,proposal,identity,commit,deps.recipes,start.clock,null);
+  assert.equal(adopted.status,'ADOPTED',adopted.reason);
+  for(const [at,stock,control,prepPreference] of [
+   ['2026-12-07T07:30:00+09:00',flatStock], [MID,flatStock],
+   ['2026-12-10T00:13:00+09:00',flatStock], ['2026-12-10T07:29:59+09:00',flatStock],
+   ['2026-12-10T07:30:00+09:00',flatStock], ['2026-12-10T07:40:00+09:00',flatStock],
+   ['2026-12-10T07:40:00+09:00',context(cookingBox).inventoryValues],
+   ['2026-12-10T07:40:00+09:00',flatStock,false,preference],
+   ['2026-12-10T07:40:00+09:00',flatStock,true]
+  ]){
+   const live=v177Context(cookingBox,at,{...settings,stock,
+    ...(control?{source:{...cookingBoost,verifiedEffects:{dish:4}}}:{})});
+   if(control)live.conditionRevision='disabled-boost';
+   const next=mid.reference(live,adopted,identity,{...deps,base:deps.baseCore,policy:deps.healerPolicy,
+    storage,manualNights:nights,weeklyOptimization:true,independentStrategySearch:true,
+    extraFoodRerank:true,prepPreference});
+   assertProposal(next);
+   for(let i=0;i<=next.anchorIndex;i++){
+    assert.deepEqual([...next.slots[i].team],[...proposal.slots[i].team]);
+    assert.equal(next.slots[i].recipeId,proposal.slots[i].recipeId);
+   }
+   const [one,two]=trace.pop();
+   const expectedSolo=one&&(!two||one.score>=two.score&&
+    (one.preferredAchieved>two.preferredAchieved||one.preferredAchieved===two.preferredAchieved&&one.score>two.score));
+   assert.equal(next.selectedSecondary===null,Boolean(expectedSolo));
+   const event=deps.m1Lite.event(live,deps.master);
+   const adjusted=deps.m1Lite.withEvent([...profiles(cookingBox,false,types).values()],event,deps.skillValues).profiles;
+   const byId=new Map(adjusted.map(p=>[p.id,p]));
+   const summary=x=>x&&({primary:x.primary,secondary:x.secondary,score:x.score,
+    magnet:x.winner.magnetReference,goal:x.preferredAchieved,recovery:x.recoveryProxyPoints,
+    energy:x.winner.slots.reduce((acc,w)=>{
+     for(const k of ['berry','meal','skill'])acc[k]+=w.energyForecast.instant[k]+w.energyForecast.spread[k];
+     return acc;
+    },{berry:0,meal:0,skill:0}),windows:x.winner.slots.filter(w=>w.slot!=='sleep').map(w=>({
+     day:w.day,slot:w.slot,team:w.team,bonus:w.team.filter(id=>id!==x.primary&&byId.get(id).helpingBonus).length,
+     phase:w.windowPhase})),eligibleBonusCounts:x.soloOption&&[...x.soloOption.eligibleBonusCounts]});
+   if(one)for(const w of summary(one).windows.filter(w=>w.phase==='FUTURE_FORECAST'))
+    assert(summary(one).eligibleBonusCounts.includes(w.bonus));
+   report.push({f,stage:'F5',at,stock:stock===flatStock?'same':'empty',control:!!control,
+    goal:!!prepPreference,selected:[next.selectedPrimary,next.selectedSecondary],checked:next.candidatePairsChecked,
+    one:summary(one),two:summary(two)});
+  }
+ }
+ if(process.env.H05_REPORT)fs.writeFileSync(process.env.H05_REPORT,JSON.stringify(report,null,2)+'\n');
 });
 
 test('v179 team help independent oracle: quantities, distinct species, recipient rates and item limits',()=>{

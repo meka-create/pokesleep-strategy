@@ -369,7 +369,7 @@
         discarded:s.discarded+got.discarded+(extra?.overflow??0),meals:s.meals+Number(Boolean(dish)),
         lastTeam:team,
          prefCount:dish&&preferred[dish.type]===dish.id?
-          {...s.prefCount,[dish.type]:(s.prefCount[dish.type]||0)+chanceFood}:s.prefCount,
+          {...s.prefCount,[dish.type]:(s.prefCount[dish.type]||0)+chanceMeal}:s.prefCount,
          signature:s.signature+(dish?.id||'-')+':'+team.join(',')+';',
         slots:[...s.slots,{day:w.day,slot:w.slot,source:w.source,
          startsAt:w.startsAt,endsAt:w.endsAt,hours:w.hours,team:[...team],
