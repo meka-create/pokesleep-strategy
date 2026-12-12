@@ -32,7 +32,7 @@ function validWeekly(x){
   !plain(x.target)||!plain(x.effects))return false;
  const target=x.target;
  if(Object.keys(target).some(k=>k!=='type'&&k!=='specialty'))return false;
- if('specialty' in target&&!['Ingredients','Berries','Skills'].includes(target.specialty))return false;
+ if('specialty' in target&&!['Ingredients','Berries','Skills','All'].includes(target.specialty))return false;
  if('type' in target&&(!Array.isArray(target.type)||!target.type.length||target.type.length>18||
   target.type.some(t=>!TYPES.has(t)||target.type.indexOf(t)!==target.type.lastIndexOf(t))))return false;
  for(const [key,val] of Object.entries(x.effects)){
@@ -42,7 +42,7 @@ function validWeekly(x){
   if(key==='fixedBerries'&&(!Array.isArray(val)||val.length!==3||
    val.some(t=>t!==null&&!TYPES.has(t))||new Set(val.filter(Boolean)).size!==val.filter(Boolean).length))return false;
   if(key==='fixedAreas'&&(!Array.isArray(val)||!val.length||val.length>20||
-   val.some(n=>!Number.isInteger(n)||n<0||n>30)))return false;
+   new Set(val).size!==val.length||val.some(n=>!Number.isInteger(n)||n<0||n>30)))return false;
   if((key==='extraIng'||key==='bigBerry')&&(typeof val!=='string'||!val||val.length>80))return false;
   // New, unfamiliar effects may be displayed as unverified, never calculated.
   if(!SUPPORTED.has(key)){
@@ -77,6 +77,12 @@ function prepare(data,lang,{revision,checkedAt}={}){
  const bonus=[],drowsy=[],translations={},seen=new Set(),invalid=[],ambiguous=new Set();
  for(const event of data.bonus){
   if(!validWeekly(event)){invalid.push('weekly-shape');continue;}
+  const lite=root.PokeM1LiteEnergyV128;
+  const idKey='pokesleep-tool:'+event.name+':'+event.start.slice(0,10);
+  const checked=lite?.verifiedScope({id:idKey,end:event.end.slice(0,10),
+   verifiedEffects:event.effects,verifiedTarget:event.target});
+  if(checked?.status==='BLOCKED')
+   throw Error('Upstream event disagrees with the official announcement: '+idKey);
   const name=resolveName(event.name,lang.events);
   if(!name){invalid.push('missing-translation');continue;}
   const id='pokesleep-tool:'+event.name+':'+event.start.slice(0,10);
@@ -180,7 +186,7 @@ async function refresh({fetchImpl,storage,timeoutMs=6500,nowISO}={}){
   return catalog;
  }finally{clearTimeout(timer);}
 }
-const specialty={Ingredients:'食材とくい',Berries:'きのみとくい',Skills:'スキルとくい'};
+const specialty={Ingredients:'食材とくい',Berries:'きのみとくい',Skills:'スキルとくい',All:'オール'};
 const LABELS={
  dish:'料理エナジー',potSize:'鍋容量',skillTrigger:'スキル発生率',
  dreamShard:'ゆめのかけら獲得量',skillIngredient:'食材ゲット系スキル',
@@ -190,6 +196,18 @@ const LABELS={
 const ADD_LABELS={ingredient:'食材のおてつだい',berry:'きのみのおてつだい',
  skillLevel:'メインスキル Lv',energyFromDish:'料理のげんき回復',
  carryLimitAdd:'対象ポケモンの最大所持数',globalCarryLimitAdd:'全員の最大所持数'};
+const HOLIDAY_REVISION='59b08da54e29bcda9f877be31dc832a4618bdc1a';
+function holidayCandidate(){
+ const lite=root.PokeM1LiteEnergyV128;
+ const event={name:'holiday 2026',start:'2026-12-21T04:00:00',end:'2026-12-28T04:00:00',
+  target:{type:['ice']},effects:lite.HOLIDAY_EFFECTS};
+ return candidate(event,{translations:{'holiday 2026':'ホリデー2026'},revision:HOLIDAY_REVISION,drowsy:[]});
+}
+function effectLabel(key){
+ return Object.hasOwn(LABELS,key)?LABELS[key]:Object.hasOwn(ADD_LABELS,key)?ADD_LABELS[key]:
+  key==='fixedBerries'?'確定きのみ':key==='extraIng'?'追加食材':key==='bigBerry'?'特大きのみ':
+  /^[a-zA-Z][a-zA-Z0-9]{0,59}$/.test(key)?key:'識別できない補正';
+}
 function candidate(event,catalog){
  if(!validWeekly(event)||!catalog||!catalog.translations[event.name])throw Error('Unverified source candidate');
  const effects=event.effects,notes=[],unknown=[];
@@ -212,13 +230,18 @@ function candidate(event,catalog){
  }
  if(unknown.length)notes.push('その他の補正は要確認');
  const start=event.start.slice(0,10),end=event.end.slice(0,10);
+ const lite=root.PokeM1LiteEnergyV128;
+ const verified=lite?.verifiedScope({id:'pokesleep-tool:'+event.name+':'+start,end,
+  verifiedEffects:effects,verifiedTarget:event.target});
+ if(verified?.status==='BLOCKED')throw Error('Event source does not match its official announcement');
  const days=catalog.drowsy.filter(x=>x.day>=start&&x.day<end);
  return {id:'pokesleep-tool:'+event.name+':'+start,sourceKey:event.name,
   name:catalog.translations[event.name],start,end,
   bonus:notes.join('／')||'補正の追加なし',
   unknownEffects:unknown.length>0,foodAll:event.name==='bountiful banquet week vol1',
   changesBerries:Array.isArray(effects.fixedBerries)&&effects.fixedBerries.some(Boolean),
-  eligibleFields:null,
+  eligibleFields:verified?.fields??null,
+  ...(verified?{officialSource:verified.url}:{}),
   // F3/F4 will interpret these typed provenance fields; not added to F1-D energy.
   verifiedEffects:JSON.parse(JSON.stringify(effects)),
   verifiedTarget:JSON.parse(JSON.stringify(event.target)),
@@ -227,5 +250,5 @@ function candidate(event,catalog){
   upstreamSource:REPO+'/'+DATA,translationSource:REPO+'/'+LANG};
 }
 root.PokeE7F2Catalog=Object.freeze({KEY,API,DATA,LANG,prepare,embedded,refresh,
- readLastKnownGood,candidate,validWeekly,resolveName});
+ readLastKnownGood,candidate,holidayCandidate,effectLabel,validWeekly,resolveName});
 })(typeof window!=='undefined'?window:globalThis);

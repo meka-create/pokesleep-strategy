@@ -39,6 +39,7 @@ try:
             select(frame,'event-food',food)
             frame.locator('#event-save').click()
             key='pokesleep-strategy-u3-e3-v1:'+week+':manual%3A'+week+':plan'
+            page.wait_for_function('''([key,food])=>JSON.parse(localStorage.getItem(key))?.eventInfo?.food===food''',arg=[key,food])
             record=page.evaluate('(k)=>JSON.parse(localStorage.getItem(k)||"null")',key)
             assert record,('plan not saved',week)
             return record

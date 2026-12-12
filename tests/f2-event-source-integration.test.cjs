@@ -170,3 +170,30 @@ test('pre-F3: bundled offline 11/16 ingredient bonus matches pinned upstream; on
  assert(!F2.KEY.startsWith('pokesleep-strategy-e7-'),
   'Source cache key must not trigger Box hard-refresh in persistent shell');
 });
+
+test('Maintenance 14: Holiday origin mismatch preserves public LKG and private saves',async()=>{
+ const browser=vm.createContext({window:{},Date,AbortController,setTimeout,clearTimeout,URL});
+ vm.runInContext(read('f4/f4-m1-lite-energy-v128.js'),browser);
+ browser.window.PokeM1LiteEnergyV128=browser.PokeM1LiteEnergyV128;
+ vm.runInContext(read('app/e7-f2-event-catalog-v1.js'),browser);
+ const f2=browser.window.PokeE7F2Catalog,storage=store();
+ const supplied={name:'holiday 2026',start:'2026-12-21T04:00:00',end:'2026-12-28T04:00:00',
+  target:{type:['ice']},effects:{ingredient:1,skillTrigger:1.25,skillLevel:3,dreamShard:2,
+   fixedBerries:['ice',null,null],fixedAreas:[0,7]}};
+ const translated={events:{...lang.events,'holiday 2026':'ホリデー2026'}};
+ const upstream={...data,bonus:[...data.bonus,supplied]};
+ const checked=await f2.refresh({fetchImpl:responder(upstream,translated),storage,nowISO:'2026-12-12T12:00:00+09:00'});
+ const actual=f2.candidate(checked.bonus.find(row=>row.name===supplied.name),checked);
+ assert.deepEqual([...actual.eligibleFields],['ワカクサ本島','ワカクサ本島EX']);
+ assert.deepEqual(mirror(actual.verifiedEffects),supplied.effects);
+ assert.equal(f2.holidayCandidate().upstreamRevision,'59b08da54e29bcda9f877be31dc832a4618bdc1a');
+ const before=storage.getItem(f2.KEY);
+ for(const effects of [{...supplied.effects,skillTrigger:1.5},{...supplied.effects,fixedAreas:[0,8]},
+  {...supplied.effects,fixedBerries:['ice','ice',null]}]){
+  await assert.rejects(()=>f2.refresh({storage,nowISO:'2026-12-12T12:00:00+09:00',
+   fetchImpl:responder({...upstream,bonus:[...data.bonus,{...supplied,effects}]},translated,'b'.repeat(40))}));
+  assert.equal(storage.getItem(f2.KEY),before);
+ }
+ assert.equal(storage.map.get('pokesleep-strategy-u3-e3-v1:selected'),'PRIVATE');
+ assert.equal(storage.map.get('pokesleep-strategy-u3-e3-v1:2026-11-16:event:conditions'),'PROTECTED');
+});

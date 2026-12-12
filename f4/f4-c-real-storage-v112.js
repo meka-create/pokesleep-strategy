@@ -525,8 +525,12 @@
    return true;
   });
  }
+ function validEventOmissions(keys){
+  return keys===undefined||Array.isArray(keys)&&keys.length>0&&keys.length<=20&&
+   new Set(keys).size===keys.length&&keys.every(k=>typeof k==='string'&&/^[a-zA-Z][a-zA-Z0-9]{0,59}$/.test(k));
+ }
  function planShape(p){
-  if(!isObj(p)||p.kind!=='REAL_BOX_PLAN_V112'||
+  if(!isObj(p)||p.kind!=='REAL_BOX_PLAN_V112'||!validEventOmissions(p.eventOmissions)||
    !weekOK(p.weekStart)||typeof p.eventId!=='string'||
    typeof p.sourceCommit!=='string'||!/^[0-9a-f]{40}$/.test(p.sourceCommit)||
    typeof p.conditionRevision!=='string'||typeof p.inventoryRevision!=='string'||
@@ -616,6 +620,7 @@
     proposal.officialEffectsExcluded?'UNBONUSED_EVENT_REFERENCE':'NEUTRAL',
    scoreModel:proposal.m1Reference?'M1_LV70_TASTY_EVENT_ENERGY':'BOUND_HEALER_RECOVERY_PROXY',candidatePairsChecked:proposal.candidatePairsChecked,
    expectedEnergy:proposal.expectedEnergy,rankingEnergyProxy:proposal.rankingEnergyProxy,
+   ...(proposal.eventOmissions?{eventOmissions:proposal.eventOmissions}:{}),
    autoSleep:proposal.autoSleep===true,
    ...(identity.rows?displaySnapshot(slots,identity):{}),
    slots:slots.map(s=>({day:s.day,slot:s.slot,source:s.source,

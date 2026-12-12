@@ -619,10 +619,13 @@ window.__e7CurrentEventHeader=()=>{
  name=typeof name==='string'?name.trim().slice(0,160):'';
  return name?{weekStart:selection.weekStart,id:selection.id,name}:null;
 };
+function eventConditionFields(info){
+ return {field:info.field,food:info.food,camp:info.camp,source:info.source||null};
+}
 function e3Conditions(){
  const ledger=e3Ledger();
  if(!ledger?.confirmed)return null;
- const actual={field:eventInfo.field,food:eventInfo.food,camp:eventInfo.camp,source:eventInfo.source||null};
+ const actual=eventConditionFields(eventInfo);
  if(JSON.stringify(ledger.confirmed.fields)!==JSON.stringify(actual))return null;
  return E1.conditionViewFromLedger(ledger);
 }
@@ -732,6 +735,13 @@ function validStoredState(entry,week,id){
   (entry.eventInfo.source?.id||'manual:'+week)===id&&
   (!entry.hasApplied||validPlan(entry.applied))&&(!entry.draft||validPlan(entry.draft));
 }
+function serializeStrategyState(){
+ return JSON.stringify({version:1,weekStart:eventInfo.start,eventInfo:clone(eventInfo),hasApplied,hasProposed,
+  applied:hasApplied?clone(applied):null,appliedEventStart,appliedEventInfo:appliedEventInfo?clone(appliedEventInfo):null,
+  draft:draft?clone(draft):null,manualSleep:clone(manualSleep),autoSleep:switchOn('auto-sleep'),
+  stockConfirmed:stockConfirmed?clone(stockConfirmed):null,stockPending:stockPending?clone(stockPending):null,
+  appliedInventoryAt,selectedDay,reviewDay});
+}
 function storeState(event){
  // Event deletion, switching and backup restore must not be undone by stale beforeunload saves.
  if(window.__pokesleepE7ResetRevoked)return false;
@@ -740,12 +750,7 @@ function storeState(event){
  if(event?.type==='beforeunload'&&storedStateKey===key&&localStorage.getItem(key)!==storedStateRaw)return false;
  if(!e3Selected)return false;
  try{
-  const record={version:1,weekStart:eventInfo.start,eventInfo:clone(eventInfo),hasApplied,hasProposed,
-   applied:hasApplied?clone(applied):null,appliedEventStart,appliedEventInfo:appliedEventInfo?clone(appliedEventInfo):null,
-   draft:draft?clone(draft):null,manualSleep:clone(manualSleep),autoSleep:switchOn('auto-sleep'),
-   stockConfirmed:stockConfirmed?clone(stockConfirmed):null,stockPending:stockPending?clone(stockPending):null,
-   appliedInventoryAt,selectedDay,reviewDay};
-  const raw=JSON.stringify(record);
+  const raw=serializeStrategyState();
   localStorage.setItem(key,raw);storedStateKey=key;storedStateRaw=raw;return true;
  }catch(e){return false;}
 }
@@ -787,7 +792,7 @@ const EVENT_UPSTREAM_URL='https://raw.githubusercontent.com/nitoyon/pokesleep-to
 // Bundled offline fallback: 2026-11-07 snapshot with the 2026-11-13 upstream
  // correction to the upcoming 11/16 event. Live and validated LKG take priority.
 const EVENT_EMBEDDED_SNAPSHOT=[{"name":"dream shard week 3","start":"2026-11-23T04:00:00","end":"2026-11-30T04:00:00","target":{},"effects":{"skillTrigger":1.25,"dreamShard":1.5}},{"name":"bountiful banquet week vol1","start":"2026-11-16T04:00:00","end":"2026-11-23T04:00:00","effects":{"extraIng":"nuts","ingredient":1,"carryLimitAdd":10},"target":{"specialty":"Ingredients"}},{"name":"meal prep week vol1","start":"2026-11-09T04:00:00","end":"2026-11-16T04:00:00","effects":{"dish":1.25},"target":{}},{"name":"halloween 2026","start":"2026-10-26T04:00:00","end":"2026-11-02T04:00:00","effects":{"ingredient":1,"skillTrigger":1.25,"skillLevel":3,"fixedBerries":["ghost",null,null],"fixedAreas":[0,7]},"target":{"type":["ghost"]}},{"name":"packed portion cooking week 3","start":"2026-10-05T04:00:00","end":"2026-10-12T04:00:00","effects":{"ingredient":1,"skillIngredient":1.5,"dish":1.25,"energyFromDish":5,"potSize":2},"target":{"specialty":"Ingredients"}},{"name":"pursue mewtwo 2nd week","start":"2026-09-21T04:00:00","end":"2026-09-28T04:00:00","effects":{"ingredient":1,"skillTrigger":1.5,"skillLevel":5,"globalCarryLimitAdd":15,"bigBerry":"mewtwo2","fixedBerries":["psychic",null,null],"fixedAreas":[0,7]},"target":{"type":["psychic"]}},{"name":"pursue mewtwo 1st week","start":"2026-09-14T04:00:00","end":"2026-09-21T04:00:00","effects":{"ingredient":1,"skillTrigger":1.5,"skillLevel":2,"globalCarryLimitAdd":8,"bigBerry":"mewtwo1","fixedBerries":["psychic",null,null],"fixedAreas":[0,7]},"target":{"type":["psychic"]}},{"name":"collaboration week","start":"2026-08-17T04:00:00","end":"2026-08-24T04:00:00","effects":{"dish":1.25,"skillTrigger":1.25},"target":{}},{"name":"summer festival 2026","start":"2026-08-10T04:00:00","end":"2026-08-17T04:00:00","effects":{"dish":1.5},"target":{}},{"name":"third anniversary fest week 2","start":"2026-07-20T04:00:00","end":"2026-07-27T04:00:00","effects":{"dish":1.5},"target":{}},{"name":"third anniversary fest week 1","start":"2026-07-13T04:00:00","end":"2026-07-20T04:00:00","effects":{"skillTrigger":1.5},"target":{}},{"name":"latios and the soul dew 2nd week","start":"2026-06-15T04:00:00","end":"2026-06-22T04:00:00","effects":{"ingredient":1,"skillTrigger":1.5,"skillLevel":5,"fixedBerries":["dragon",null,null],"fixedAreas":[0,4,6,7]},"target":{"type":["dragon"]}},{"name":"latios and the soul dew 1st week","start":"2026-06-08T04:00:00","end":"2026-06-15T04:00:00","effects":{"ingredient":1,"skillTrigger":1.5,"skillLevel":2,"fixedBerries":["dragon",null,null],"fixedAreas":[0,4,6,7]},"target":{"type":["dragon"]}},{"name":"buncha berries week part 2","start":"2026-05-11T04:00:00","end":"2026-05-18T04:00:00","effects":{"berry":1,"berryBurst":1.4,"carryLimitMul":1.5},"target":{"specialty":"Berries"}},{"name":"spring festival 2026","start":"2026-04-27T04:00:00","end":"2026-05-04T04:00:00","effects":{"dish":1.5},"target":{}},{"name":"latias research 2nd week","start":"2026-04-13T04:00:00","end":"2026-04-20T04:00:00","effects":{"berry":1,"skillTrigger":1.25,"skillLevel":5,"ingredient":1,"carryLimitAdd":15},"target":{"specialty":"Skills"}},{"name":"latias research 1st week","start":"2026-04-06T04:00:00","end":"2026-04-13T04:00:00","effects":{"skillTrigger":1.25,"skillLevel":2,"ingredient":1,"carryLimitAdd":8},"target":{"specialty":"Skills"}},{"name":"dream shard week 2","start":"2026-03-16T04:00:00","end":"2026-03-23T04:00:00","effects":{"skillTrigger":1.25,"dreamShard":1.5},"target":{}},{"name":"pokemon day celebration vol1","start":"2026-03-02T04:00:00","end":"2026-03-09T04:00:00","effects":{"dish":1.25,"skillTrigger":1.25,"skillLevel":1},"target":{}},{"name":"valentine 2026","start":"2026-02-09T04:00:00","end":"2026-02-16T04:00:00","effects":{"dish":1.5,"skillIngredient":1.25},"target":{}},{"name":"super skill week part 3","start":"2026-01-19T04:00:00","end":"2026-01-26T04:00:00","effects":{"skillTrigger":1.5,"skillLevel":3},"target":{"specialty":"Skills"}},{"name":"new year 2026 2nd week","start":"2026-01-05T04:00:00","end":"2026-01-12T04:00:00","effects":{"dish":1.25},"target":{}}];
-let eventCandidates=[],pendingEventSource=null,manualSourceRequested=false;
+let eventCandidates=[],pendingEventSource=null,manualSourceRequested=false,sourceRepair=null;
  // Track the last committed date input, not transient input events. A recall
  // must evaluate dirtiness against the form BEFORE the navigation gesture.
  let eventStartBeforeChange=$('#event-start').value;
@@ -837,12 +842,12 @@ function currentEventChoice(){
 function updateF2SourceOffer(){
  const button=$('#f2-update-source'),old=eventInfo.source;
  const latest=old&&eventCandidates.find(x=>x.id===old.id&&x.start===eventInfo.start);
- const changed=!!latest&&latest.upstreamRevision&&
-  (latest.upstreamRevision!==old.upstreamRevision)&&
+ const changed=!!latest&&latest.upstreamRevision&&(
+  eventLite.inspectEvent(eventModelInput(eventInfo)).reason==='M1_EVENT_PROVENANCE_MISMATCH'||
   JSON.stringify({name:latest.name,effects:latest.verifiedEffects,target:latest.verifiedTarget,
-   bonus:latest.bonus,daily:latest.dailyDrowsy})!==
+   fields:latest.eligibleFields,fixed:latest.fixedBerryFields,foodAll:latest.foodAll,daily:latest.dailyDrowsy})!==
   JSON.stringify({name:old.name,effects:old.verifiedEffects,target:old.verifiedTarget,
-   bonus:old.bonus,daily:old.dailyDrowsy});
+   fields:old.eligibleFields,fixed:old.fixedBerryFields,foodAll:old.foodAll,daily:old.dailyDrowsy}));
  button.hidden=!changed||!!pendingEventSource||manualSourceRequested;
 }
 function populateEventOptions(){
@@ -904,17 +909,31 @@ function importPrepFromU2(){
 }
 // User-confirmed weekly values are separate from the event bonus.
 const BERRY_TYPES=['ノーマル','ほのお','みず','でんき','くさ','こおり','かくとう','どく','じめん','ひこう','エスパー','むし','いわ','ゴースト','ドラゴン','あく','はがね','フェアリー'];
-const RANDOM_FIELD=new Set(['ワカクサ本島','ワカクサ本島EX','シアンの砂浜EX']);
-function needBerryEntry(){
- return RANDOM_FIELD.has($('#event-field').value)||Boolean(currentEventChoice()?.changesBerries);
+const BERRY_IDS=['e6-berry-main','e6-berry-sub1','e6-berry-sub2'];
+const eventLite=window.PokeM1LiteEnergyV128;
+function eventModelInput(info){
+ return {weekStart:info.start,eventId:info.source?.id||'manual:'+info.start,
+  fields:{source:info.source,field:info.field},savedBerrySetup:info.berrySetup};
 }
+function formEventInfo(){
+ const start=$('#event-start').value,source=currentEventChoice();
+ return {start,field:$('#event-field').value,source:source?.start===start||pendingEventSource?source:null};
+}
+function berryRules(info){
+ const result=eventLite.inspectEvent(eventModelInput(info));
+ const fixed=result.fixed||[];
+ return {fixed,result,visible:eventLite.needsBerrySetup(info.field,result)};
+}
+function needBerryEntry(){return berryRules(formEventInfo()).visible;}
 function needsEX(){return $('#event-field').value.endsWith('EX');}
-function validBerrySetup(b,field=$('#event-field').value){
- if(field.endsWith('EX'))return PokeM1LiteEnergyV128.exField(
-  {fields:{field},savedBerrySetup:b},PokeMaster)?.status==='EX_READY';
- return b&&Array.isArray(b.types)&&b.types.length===3&&
-  new Set(b.types).size===3&&b.types.every(t=>BERRY_TYPES.includes(t));
+function validBerrySetup(b,info){
+ const input=eventModelInput({...info,berrySetup:b});
+ const rules=berryRules(info);
+ if(!rules.visible)return !b;
+ return !!eventLite.favoriteTypes(input,PokeMaster,{status:'EVENT_READY',fixed:rules.fixed})&&
+  (!info.field.endsWith('EX')||eventLite.exField(input,PokeMaster)?.status==='EX_READY');
 }
+function berryType(value){return PokeMaster.types[value]||value;}
 // Report all selected slots sharing an actual berry type; empty slots are not duplicates.
 // Save rejects only duplicates, while missing weekly fields may still be partially saved.
 function e6DuplicateBerryControlIds(){
@@ -930,24 +949,42 @@ function e6DuplicateBerryControlIds(){
  return ids.filter(id=>duplicated.has(id));
 }
 let berryFormField;
-function showBerrySetup(){
- berryFormField=$('#event-field').value;
- const show=needBerryEntry();
- $('#e6-berry-settings').hidden=!show;
+function showBerrySetup(restoring=false){
+ const info=formEventInfo(),rules=berryRules(info);
+ const previousField=berryFormField;
+ const changedEX=previousField!==info.field&&previousField?.endsWith('EX')&&info.field.endsWith('EX');
+ berryFormField=info.field;
+ const locked=rules.fixed.filter(Boolean).map(berryType);
+ for(const [i,id] of BERRY_IDS.entries()){
+  const select=$('#'+id),fixed=rules.fixed[i],wasFixed=select.dataset.fixed;
+  if(fixed)select.value=berryType(fixed);
+  else if(!rules.visible||!restoring&&(wasFixed||changedEX&&i===0)||locked.includes(select.value))
+   select.value='';
+  if(!restoring&&i===0&&info.field==='シアンの砂浜EX'&&select.value&&
+   !['フェアリー','ひこう','みず'].includes(select.value))select.value='';
+  select.disabled=!!fixed;
+  select.dataset.fixed=fixed||'';
+  refreshSelect(id);
+ }
+ const ex=$('#e6-ex-effect');
+ if(!needsEX()||!restoring&&previousField&&previousField!==info.field)ex.value='';
+ refreshSelect('e6-ex-effect');
+ $('#e6-berry-settings').hidden=!rules.visible;
  $('#e6-ex-effect-field').hidden=!needsEX();
 }
 function readBerryEntry(){
  if(!needBerryEntry())return null;
- return {types:['#e6-berry-main','#e6-berry-sub1','#e6-berry-sub2'].map(id=>$(id).value),
+ return {types:BERRY_IDS.map(id=>$('#'+id).value),
   exEffect:needsEX()?$('#e6-ex-effect').value:null};
 }
 function applySavedBerryEntry(){
  const b=eventInfo.berrySetup;
- for(const [i,id] of ['#e6-berry-main','#e6-berry-sub1','#e6-berry-sub2'].entries())
-  $(id).value=Array.isArray(b?.types)&&BERRY_TYPES.includes(b.types[i])?b.types[i]:'';
+ for(const [i,id] of BERRY_IDS.entries()){
+  const value=berryType(b?.types?.[i]);
+  $('#'+id).value=BERRY_TYPES.includes(value)?value:'';
+ }
  $('#e6-ex-effect').value=['berry','ingredient','skill'].includes(b?.exEffect)?b.exEffect:'';
- showBerrySetup();
- for(const id of ['e6-berry-main','e6-berry-sub1','e6-berry-sub2','e6-ex-effect'])refreshSelect(id);
+ showBerrySetup(true);
 }
 for(const id of ['e6-berry-main','e6-berry-sub1','e6-berry-sub2']){
  const el=$('#'+id);
@@ -957,7 +994,7 @@ for(const id of ['e6-berry-main','e6-berry-sub1','e6-berry-sub2']){
 function conditionBlocksForPlanning(){
  if(!e3Selected||!validWeek(eventInfo.start))return true;
  return eventBlockers().length>0||!e3Conditions()||
-  (needBerryEntry()&&!validBerrySetup(eventInfo.berrySetup));
+  !validBerrySetup(eventInfo.berrySetup,eventInfo);
 }
 function planningWindow(){return eventPhase()!=='ended';}
 function canPlanNow(){return planningWindow()&&!conditionBlocksForPlanning()&&hasFutureSlot();}
@@ -985,13 +1022,26 @@ function updateEventConditionSummary(){
  const source=currentEventChoice(),panel=$('#e6-bonus-panel');
  const list=$('#e6-bonus-list');list.replaceChildren();
  if(!source){panel.hidden=true;return;}
- const items=(typeof source.bonus==='string'?source.bonus:'').split('／').map(v=>v.trim()).filter(Boolean);
- for(const item of items){
-  const li=document.createElement('li');li.textContent=item;list.append(li);
+ const checked=berryRules(formEventInfo()).result;
+ const add=value=>{const li=document.createElement('li');li.textContent=value;list.append(li);};
+ const target=source.verifiedTarget;
+ if(checked.rows&&target?.type?.length)add('対象タイプ：'+target.type.map(berryType).join('・'));
+ if(checked.rows&&target?.specialty)add('対象のとくい：'+({
+  Skills:'スキル',Ingredients:'食材',Berries:'きのみ',All:'オール'
+ })[target.specialty]);
+ if(source.foodAll&&checked.status==='EVENT_READY'&&checked.applicable)add('すべての料理カテゴリで調理可能');
+ const states={OUTSIDE_FIELD:'（このフィールドは対象外）',OUTSIDE_MODEL:'（作戦計算の対象外）',
+  REFERENCE:'（計算に未反映）',BLOCKED:'（安全に分離できないため計算不可）'};
+ for(const {key,value,state} of checked.rows||[]){
+  const name=PokeE7F2Catalog.effectLabel(key);
+  const detail=key==='fixedBerries'?value.map(t=>t?berryType(t)+(t==='ice'?'（チーゴのみ）':''):'未確定').join('、'):
+   typeof value==='number'?(value>0&&['dish','potSize','skillTrigger','dreamShard','skillIngredient','ingredientMagnet','ingredientDraw','berryBurst','carryLimitMul'].includes(key)?'×':'＋')+value:
+   String(value);
+  add(name+' '+detail+(states[state]||'（計算に反映）'));
  }
- if(source.unknownEffects&&!items.includes('その他の補正あり')&&!items.includes('補正内容は要確認')){
-  const li=document.createElement('li');li.textContent='その他の補正あり';list.append(li);
- }
+ const issue=eventLite.eventIssue(checked);
+ if(issue)add(issue);
+ if(!list.children.length)add('補正の追加なし');
  if(Array.isArray(source.dailyDrowsy)&&source.dailyDrowsy.length){
    const li=document.createElement('li');
    li.textContent='日別ねむけパワー補正：'+source.dailyDrowsy.map(x=>x.day.slice(5).replace('-','/')+' ×'+x.bonus).join('、')+'（週間エナジーには未加算）';
@@ -1006,9 +1056,9 @@ $('#event-source-select').addEventListener('change',()=>{
   const date=$('#event-start').value;
   if(validWeek(date)&&e7TryRecall({weekStart:date,id:'manual:'+date},populateEventOptions))return;
   pendingEventSource=null;
+  sourceRepair=null;
   manualSourceRequested=Boolean(eventInfo.source);
-  for(const id of ['#e6-berry-main','#e6-berry-sub1','#e6-berry-sub2','#e6-ex-effect'])$(id).value='';
-  showBerrySetup();
+
  }else{
   const source=eventCandidates.find(x=>x.id===id)||
    (eventInfo.source?.id===id?eventInfo.source:null)||
@@ -1019,15 +1069,12 @@ $('#event-source-select').addEventListener('change',()=>{
   if(e7TryRecall({weekStart:source.start,id:source.id},populateEventOptions))return;
   const before=$('#event-start').value;
   const sameSaved=source.id===eventInfo.source?.id&&source.start===eventInfo.start;
+   sourceRepair=null;
    pendingEventSource=sameSaved&&source.upstreamRevision===eventInfo.source?.upstreamRevision?
     null:structuredClone(source);
   manualSourceRequested=false;
   $('#event-start').value=eventStartBeforeChange=source.start;
   if(source.foodAll)$('#event-food').value='all';
-  if(source.id!==eventInfo.source?.id){
-   for(const id of ['#e6-berry-main','#e6-berry-sub1','#e6-berry-sub2','#e6-ex-effect'])$(id).value='';
-  }
-  showBerrySetup();
   if(before&&before!==source.start){
    // A new event must not inherit old field/food; known all-category override is safe.
    $('#event-food').value=source.foodAll?'all':'';
@@ -1035,6 +1082,7 @@ $('#event-source-select').addEventListener('change',()=>{
    refreshSelect('event-food');refreshSelect('event-field');
   }
  }
+ showBerrySetup();
  updateEventConditionSummary();
  e6UpdateFieldArt();
  render();
@@ -1055,6 +1103,8 @@ function activateF2Catalog(catalog){
   try{return {...base,...F2.candidate(source,catalog)};}catch(e){return null;}
  }).filter(Boolean);
  if(!enriched.length)throw Error('No validated F2 event candidates');
+ if(!enriched.some(x=>x.id===eventLite.HOLIDAY_ID))enriched.push(F2.holidayCandidate());
+ enriched.sort((a,b)=>a.start.localeCompare(b.start)||a.name.localeCompare(b.name));
  eventCandidates=enriched;
  // Catalog refresh never mutates e3Selected, eventInfo, ledger, adopted plan or stock.
  populateEventOptions();
@@ -1074,12 +1124,30 @@ async function autoLoadEventCandidates(){
   // Network failure cannot clear the last validated catalog.
  }
 }
+const sourceRepairConflict='別の画面でイベント条件が変更されました。この画面を再読み込みしてから保存してください。';
+function sourceRepairSnapshot(){
+ try{
+  const {id,weekStart}=e3Selected;
+  const ledgerKey=e3ConditionKey(e3Selected),planKey=strategyKey(weekStart);
+  const ledger=localStorage.getItem(ledgerKey),plan=localStorage.getItem(planKey);
+  const selected=localStorage.getItem(E3_SELECTED_KEY),owner=JSON.parse(selected);
+  const saved=E1.validateConditionLedger(JSON.parse(ledger));
+  if(owner?.id!==id||owner.weekStart!==weekStart||saved.eventId!==id||saved.weekStart!==weekStart||
+   JSON.stringify(saved.confirmed?.fields)!==JSON.stringify(eventConditionFields(eventInfo))||
+   !plan||planKey!==storedStateKey||plan!==storedStateRaw)return null;
+  return {ledgerKey,planKey,ledger,plan,selected};
+ }catch(_){return null;}
+}
 $('#f2-update-source').addEventListener('click',()=>{
  const old=eventInfo.source;
  const latest=old&&eventCandidates.find(x=>x.id===old.id&&x.start===eventInfo.start);
  if(!latest||!latest.upstreamRevision)return;
+ const repairing=eventLite.inspectEvent(eventModelInput(eventInfo)).reason==='M1_EVENT_PROVENANCE_MISMATCH';
+ sourceRepair=repairing?sourceRepairSnapshot():null;
+ if(repairing&&!sourceRepair){showToast(sourceRepairConflict,true);return;}
  pendingEventSource=structuredClone(latest);
  manualSourceRequested=false;
+ showBerrySetup();
  updateEventConditionSummary();
  render(); // The existing Save button explicitly confirms updated metadata.
 });
@@ -1435,7 +1503,11 @@ function eventBlockers(){
  if(!validWeek(eventInfo.start))missing.push('対象週');
  if(!eventInfo.field)missing.push('フィールド');
  if(!['curry','salad','dessert','all'].includes(eventInfo.food))missing.push('料理カテゴリ');
- if(needBerryEntry()&&!validBerrySetup(eventInfo.berrySetup))missing.push(needsEX()?'きのみ・EXの週条件':'きのみ');
+ if(eventInfo.field){
+  const checked=berryRules(eventInfo).result;
+  if(checked.status!=='EVENT_READY')missing.push('イベント補正');
+  else if(!validBerrySetup(eventInfo.berrySetup,eventInfo))missing.push(needsEX()?'きのみ・EXの週条件':'きのみ');
+ }
  return missing;
 }
 // The E3/E4 state wrapper replaces render after listeners are registered.
@@ -1453,21 +1525,19 @@ function eventBlockers(){
       }))return;
    eventStartBeforeChange=date;
   }
-  const field=$('#event-field').value;
-  if(field!==berryFormField&&(field.endsWith('EX')||berryFormField?.endsWith('EX'))){
-   for(const id of ['e6-berry-main','e6-berry-sub1','e6-berry-sub2','e6-ex-effect']){
-    $('#'+id).value='';refreshSelect(id);
-   }
-  }
   showBerrySetup();updateEventConditionSummary();e6UpdateFieldArt();render();
  }));
  ['e6-berry-main','e6-berry-sub1','e6-berry-sub2','e6-ex-effect'].forEach(id=>$('#'+id).addEventListener('change',()=>render()));
 $('#event-camp').addEventListener('click',()=>{toggleSwitch('event-camp');render();});
-$('#event-save').onclick=()=>{
+function saveEventConditions(){
  if(!PokeF4CRealStoreV112.guardUndoScreen(window))return;
  const d=$('#event-start').value;
  if(!validWeek(d)||(pendingEventSource&&pendingEventSource.start!==d)){
   $('#event-details').dataset.validate='true';e6RevealConditionIssues('SET_EVENT');return;
+ }
+ const rules=berryRules(formEventInfo());
+ if(rules.fixed.some((type,i)=>type&&$('#'+BERRY_IDS[i]).value!==berryType(type))){
+  showToast('イベントの確定きのみと選択値が一致しません。イベント条件を開き直してください。',true);return;
  }
  const dup=e6DuplicateBerryControlIds();
  if(dup.length){
@@ -1484,12 +1554,15 @@ $('#event-save').onclick=()=>{
  // Defensive save gate: a missed/queued selection must never turn a recall
  // into an overwrite. Only an already-open owner can edit saved conditions.
  if(!same&&e7TryRecall({weekStart:d,id}))return;
- importPrepFromU2();
+ const repairing=Boolean(same&&pendingEventSource&&
+  eventLite.inspectEvent(eventModelInput(eventInfo)).reason==='M1_EVENT_PROVENANCE_MISMATCH');
+ // A repair writes the event pair below; importing prep here could write a stale plan first.
+ if(!repairing)importPrepFromU2();
  const prep=same?normalizePrep(eventInfo.prep):readEventPrep(source,d);
  const next={start:d,field:$('#event-field').value,food:$('#event-food').value,camp:switchOn('event-camp'),
   source,prep,berrySetup:readBerryEntry()};
  if(next.start!==eventInfo.start){
-  if(next.field===eventInfo.field)next.field='';
+  if(next.field===eventInfo.field){next.field='';next.berrySetup=null;}
   if(next.food===eventInfo.food)next.food='';
  }
  const changed=JSON.stringify(next)!==JSON.stringify(eventInfo);
@@ -1497,14 +1570,19 @@ $('#event-save').onclick=()=>{
  const selection={id,weekStart:d};
  const planKey='pokesleep-strategy-u3-e3-v1:'+d+':'+encodeURIComponent(id)+':plan';
  const ledgerKey=e3ConditionKey(selection);
- let oldPlan,oldLedger;
+ let oldPlan,oldLedger,priorLedger;
  try{
   oldPlan=localStorage.getItem(planKey);
   oldLedger=localStorage.getItem(ledgerKey);
+  if(repairing&&(sourceRepair?.ledgerKey!==ledgerKey||sourceRepair.planKey!==planKey||
+   sourceRepair.ledger!==oldLedger||sourceRepair.plan!==oldPlan||
+   sourceRepair.selected!==localStorage.getItem(E3_SELECTED_KEY))){
+   showToast(sourceRepairConflict,true);return;
+  }
   if(oldPlan!==null&&!validStoredState(JSON.parse(oldPlan),d,id))throw Error('Corrupt plan');
   if(oldLedger!==null){
-   const r=E1.validateConditionLedger(JSON.parse(oldLedger));
-   if(r.weekStart!==d||r.eventId!==id)throw Error('Corrupt ledger');
+   priorLedger=E1.validateConditionLedger(JSON.parse(oldLedger));
+   if(priorLedger.weekStart!==d||priorLedger.eventId!==id)throw Error('Corrupt ledger');
   }
   // A partial/unreadable saved pair is not a new event. Do not overwrite
   // orphaned data that the validated calendar deliberately cannot open.
@@ -1554,21 +1632,34 @@ $('#event-save').onclick=()=>{
  const info=eventInfo,missing=[];
  if(!info.field)missing.push('フィールド');
  if(!['curry','salad','dessert','all'].includes(info.food))missing.push('料理カテゴリ');
- const need=RANDOM_FIELD.has(info.field)||Boolean(info.source?.changesBerries),b=info.berrySetup;
- if(need&&!validBerrySetup(b,info.field))
+ if(info.field&&!validBerrySetup(info.berrySetup,info))
   missing.push(info.field.endsWith('EX')?'きのみ・EXの週条件':'きのみ');
  let wrotePlan=false,wroteLedger=false;
  try{
-  const prev=e3Ledger()||E1.newConditionLedger(e3Selected);
-  const fields={field:info.field,food:info.food,camp:info.camp,source:info.source||null};
-  const edited=E1.stageConditionEdits(prev,{fields,revision:e3Revision(fields),
+  const prev=priorLedger||E1.newConditionLedger(e3Selected);
+  const fields=eventConditionFields(info);
+  let revision=e3Revision(fields);
+  // A damaged source may still carry the revision of its original valid fields.
+  // An explicit catalog repair gets a fresh revision without bypassing the ledger guard.
+  if(repairing&&prev.confirmed?.revision===revision&&
+   eventLite.inspectEvent(eventModelInput(info)).reason!=='M1_EVENT_PROVENANCE_MISMATCH')
+   revision+='-source-repair';
+  const edited=E1.stageConditionEdits(prev,{fields,revision,
    savedAt:new Date().toISOString(),missingFields:missing});
   const confirmed=E1.confirmEventConditions(edited,{userConfirmed:true});
-  if(!storeState())throw Error('Plan write failed');
-  wrotePlan=true;
-  localStorage.setItem(ledgerKey,JSON.stringify(confirmed));wroteLedger=true;
-  // Update selected-event pointer only after every dependent save succeeds.
-  localStorage.setItem(E3_SELECTED_KEY,JSON.stringify(selection));
+  if(repairing){
+   const raw=serializeStrategyState();
+   PokeF4CRealStoreV112.commitLocal(localStorage,[[planKey,oldPlan,raw],
+    [ledgerKey,oldLedger,JSON.stringify(confirmed)],
+    [E3_SELECTED_KEY,sourceRepair.selected,JSON.stringify(selection)]]);
+   storedStateKey=planKey;storedStateRaw=raw;
+  }else{
+   if(!storeState())throw Error('Plan write failed');
+   wrotePlan=true;
+   localStorage.setItem(ledgerKey,JSON.stringify(confirmed));wroteLedger=true;
+   // Update selected-event pointer only after every dependent save succeeds.
+   localStorage.setItem(E3_SELECTED_KEY,JSON.stringify(selection));
+  }
  }catch(e){
   let undoOk=true;
   const undo=(key,raw)=>{try{
@@ -1577,11 +1668,12 @@ $('#event-save').onclick=()=>{
   if(wroteLedger)undo(ledgerKey,oldLedger);
   if(wrotePlan)undo(planKey,oldPlan);
   rollbackRuntime();
-  showToast(undoOk?'イベント条件を保存できませんでした。以前の作戦を保持しました。':
+  showToast(e.message==='STORAGE_CHANGED'?sourceRepairConflict:
+   undoOk?'イベント条件を保存できませんでした。以前の作戦を保持しました。':
    '保存に失敗しました。保存領域を確認し再読み込みしてください。',true);
   render();return;
  }
- pendingEventSource=null;manualSourceRequested=false;
+ pendingEventSource=null;manualSourceRequested=false;sourceRepair=null;
  syncEventControls();persistEventWeek();updateU2Link();
  $('#event-details').open=!hasProposed;
  closeSelect(customMenus.get('event-food'));closeSelect(customMenus.get('event-field'));
@@ -1589,6 +1681,11 @@ $('#event-save').onclick=()=>{
  renderE7Calendar();
  showToast(restoredUnmodified?'この週の保存済み条件と作戦を復元しました':'入力済みのイベント条件を保存しました');
  render();
+}
+// Share the save lock with condition repair, adoption and input undo.
+$('#event-save').onclick=async()=>{
+ try{await PokeF4CRealStoreV112.boxLock(saveEventConditions);}
+ catch(_){showToast('イベント条件を保存できませんでした。再読み込みして確認してください。',true);}
 };
 
 /* E7 v65: saved conditions and plans are indexed, never copied into a second store. */
