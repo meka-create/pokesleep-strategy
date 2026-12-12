@@ -217,7 +217,9 @@ try:
             assert page.evaluate('()=>Boolean(window.PokeE7PokemonDetail)')
             # Date/phase gate may hide settings before an event is selected.
             # Trigger the existing handler without altering saved conditions.
-            page.locator('#sleep-open').evaluate('(el)=>el.click()')
+            page.locator('#sleep-open').evaluate("""el=>{
+              el.closest('.sleep-settings').style.setProperty('display','block','important');el.click();
+            }""")
             page.locator('#sleep-change').click()
             picks=page.locator('#pick-grid .pick-select')
             assert picks.count()==5

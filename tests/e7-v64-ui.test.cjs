@@ -18,7 +18,7 @@ test('E7 v64 card parity and six-character picker contract',()=>{
  assert.match(u3,/#pick-grid \.pick-select \.selected-check\{position:absolute;right:3px;top:3px/);
  assert.match(u3,/#pick-grid \.pick-select \.pick-name\{font-size:clamp\(10px,2\.8vw,11px\)/);
  assert.match(u3,/#pick-grid \.pick-select \.selected-check:empty\{display:none\}/);
- assert.match(u3,/<section class="card sleep-settings" aria-label="睡眠編成の設定">/);
+ assert.match(u3,/<section class="card sleep-settings" aria-labelledby="sleep-title">/);
  assert.doesNotMatch(u3,/<details class="card sleep-settings"/);
  for(const m of u3.matchAll(/<script(?:[^>]*)>([\s\S]*?)<\/script>/g))
   assert.doesNotThrow(()=>new vm.Script(m[1]));

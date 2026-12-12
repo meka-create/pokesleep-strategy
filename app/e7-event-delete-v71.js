@@ -47,6 +47,14 @@ function snapshot(storage,selection,{requireSelected=false}={}){
    throw Error('実個体の作戦または睡眠編成の所有者が一致しません。');
   keys.push(key);values[key]=raw;
  }
+ for(const key of [F4C+'undo:'+week+':'+encoded,F4C+'shared-undo']){
+  const raw=storage.getItem(key);
+  if(raw===null)continue;
+  const owner=readJSON(raw);
+  if(owner?.weekStart===week&&owner?.eventId===id&&owner.version===1){
+   keys.push(key);values[key]=raw;
+  }
+ }
  const ledger=values[base+'conditions']===null?null:readJSON(values[base+'conditions']);
  const plan=values[base+'plan']===null?null:readJSON(values[base+'plan']);
  if(!ledger||ledger.weekStart!==week||ledger.eventId!==id||

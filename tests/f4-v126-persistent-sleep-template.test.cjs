@@ -126,7 +126,7 @@ test('v126: copied nights, manual mode, deletion and preview use the same player
  assert.match(real,/saveNight\(teams,editFingerprint,\[sleepDay\]\)/);
  assert.match(mock,/const MANUAL_SLEEP_GLOBAL='pokesleep-strategy-u3-e3-v1:manual-sleep-template-v126'/);
  assert.match(mock,/let manualSleep=readGlobalManualSleep\(\)/);
- assert.match(mock,/if\(!storeSleepPreference\(\)\)/);
+ assert.match(real,/const allDays=futureDays\(c\),days=allDays.filter\(d=>d!==source\)/);
  assert.match(sw,/const CACHE='pokesleep-strategy-root-v[0-9]+'/ );
  assert(!fs.readFileSync(path.resolve(__dirname,'../app/e7-event-delete-v71.js'),'utf8')
   .includes('sleep-template-global-v126'),'event deletion cannot target global sleep');

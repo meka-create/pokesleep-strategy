@@ -446,6 +446,7 @@ const E1=window.PokeE7E1;
 
 (()=>{
 'use strict';
+if(!PokeF4CRealStoreV112.guardUndoScreen(window))return;
 const q=s=>document.querySelector(s),tabs={goal:q('#btn-goal'),inventory:q('#btn-inventory')}, panels={goal:q('#goal-panel'),inventory:q('#inventory-panel')};
 const inputs=[...panels.inventory.querySelectorAll('[data-key]')],query=new URLSearchParams(location.search),requestedWeek=query.get('eventStart');
 const selectedEventId=query.get('eventId');
@@ -535,6 +536,7 @@ function showLink(){
 }
 function message(s){const p=q('#preview-result');p.textContent=s;p.hidden=!s;}
 function restore(){
+ if(!PokeF4CRealStoreV112.guardUndoScreen(window))return;
  blocked=false;timeline=null;packet=null;clearLink();q('#error').hidden=true;
  if(!requestedValid||!week||(selectedEventId!==null&&!validEventId)){
   blocked=true;q('#save-inventory').disabled=true;
@@ -556,6 +558,7 @@ function restore(){
  }
 }
 function save(){
+ if(!PokeF4CRealStoreV112.guardUndoScreen(window))return;
  if(blocked||!week){toast('イベント週または保存データを確認してください。',true);return;}
  const x=read();
  if(x.bad.length||x.total>10000){
@@ -571,6 +574,11 @@ function save(){
   if(Date.parse(instant)<start&&Date.parse(prev.currentInventory?.savedAt||'')>=start){
    void PokeUI.alert('イベント開始後の在庫記録があります。過去の値は上書きせず保護しました。',{title:'在庫を保護しました'});
    return;
+  }
+  const current=prev.currentInventory;
+  if(current&&Date.parse(instant)===Date.parse(current.savedAt)&&
+   Object.keys(x.values).every(k=>current.values[k]===x.values[k])){
+   toast('食材在庫は確定済みです。');return;
   }
   const t=Math.max(Date.parse(instant),prev.currentInventory?Date.parse(prev.currentInventory.savedAt)+1:0);
   const stamp=new Date(t).toISOString();
@@ -653,6 +661,7 @@ q('#save-inventory').addEventListener('click',save);
 window.addEventListener('pageshow',e=>{if(e.persisted)restore();});
 window.addEventListener('storage',e=>{if(week&&(
   e.key===key(week)||e.key===oldKey(week)||
+ e.key===PokeF4CRealStoreV112.UNDO_PENDING||
   (validEventId&&e.key===PokeE7InventoryScope.scopedKey(week,selectedEventId))
  ))restore();});
 const badge=q('#u2-week-label');
@@ -666,6 +675,7 @@ restore();show(query.get('tab')==='inventory'?'inventory':'goal');
 <script id="e6-v41-prep-category">
 (()=>{
 'use strict';
+if(!PokeF4CRealStoreV112.guardUndoScreen(window))return;
 // Event-specific stockpile choice belongs to U2; never infer one from a past event.
 const panel=document.getElementById('e6-prep-category-card');
 const qs=new URLSearchParams(location.search);

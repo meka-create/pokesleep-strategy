@@ -77,3 +77,19 @@ test('E7 CSV parser is strict about physical row counts and quoted multiline',()
  const parsed=parser.parseBox(damaged);
  assert.equal(parsed.ok,false);assert.equal(parsed.items.length,0);
 });
+
+test('12-E keeps independent named identities through reorder and growth, and routes ambiguity to review',()=>{
+ const a=parser.parseBox(csv()).items[0],b={...a,nickname:'別の個体'};
+ const match=(old,next)=>JSON.parse(JSON.stringify(parser.syncPlan(old,next)));
+ assert.deepEqual(match([a,b],[b,{...a,level:51,mint:false}]),[
+  {kind:'same',index:1},{kind:'update',index:0}
+ ]);
+ for(const change of [{nickname:'改名'},{pokemon:'ライチュウ'},{lv10:'最大所持数アップM'},{shiny:null}]){
+  assert.deepEqual(match([a],[{...a,...change}]),[{kind:'review',candidates:[0]}]);
+ }
+ assert.deepEqual(match([a],[a,a]),[
+  {kind:'review',candidates:[0]},{kind:'review',candidates:[0]}
+ ]);
+ assert.deepEqual(match([a,a],[a,a]),[{kind:'same',index:0},{kind:'same',index:1}]);
+ assert.deepEqual(match([a],[{...b,pokemon:'イーブイ',nature:'てれや'}]),[{kind:'add',index:null}]);
+});

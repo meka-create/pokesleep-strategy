@@ -115,13 +115,15 @@ function inform(tab,refresh=false){
  const win=views[tab].contentWindow;
  if(win&&state[tab].ready)win.postMessage({protocol:PROTOCOL,action:'activate',refresh},location.origin);
 }
-function readBadge(tab=current){
- const frame=views[tab];
- if(!frame||!state[tab].ready)return;
+function readBadge(){
+ const frame=views.plan;
+ if(!state.plan.ready)return;
  try{
   const badge=frame.contentDocument?.getElementById('e6-footer-plan');
-  if(badge){
-   const needed=badge.dataset.reproposal==='true';
+  if(badge?.dataset.adoptedDifference==='true'){
+   const picked=selected();
+   const needed=badge.dataset.reproposal==='true'&&
+    badge.dataset.eventId===picked?.id&&badge.dataset.weekStart===picked?.weekStart;
    buttons.plan.dataset.reproposal=String(needed);
    buttons.plan.setAttribute('aria-label',needed?'作戦（再提案が必要）':'作戦');
   }
@@ -199,6 +201,7 @@ function finishReady(tab,href,via){
   inform(tab,true);readBadge(tab);
  }
  if(!prewarmStarted&&tab===current)schedulePrewarm();
+ if(tab==='plan')readBadge();
 }
 for(const tab of TABS){
  views[tab].addEventListener('load',()=>{
@@ -213,7 +216,10 @@ for(const tab of TABS){
 function schedulePrewarm(){
  if(prewarmStarted)return;
  prewarmStarted=true;
- const queue=['box','prep','plan'].filter(t=>t!==current);
+ const picked=selected(),owner=picked?picked.weekStart+':'+encodeURIComponent(picked.id):null;
+ const adopted=owner&&(localStorage.getItem('pokesleep-strategy-f4c-v112:plan:'+owner)||
+  localStorage.getItem('pokesleep-strategy-f5-v119:partial:'+owner));
+ const queue=(adopted?['plan','box','prep']:['box','prep','plan']).filter(t=>t!==current);
  function next(){
   if(document.visibilityState==='hidden')return;
   const tab=queue.shift();if(!tab)return;
@@ -244,9 +250,9 @@ window.addEventListener('message',event=>{
   history.replaceState({e7Tab:'plan'},'',url.href);
   for(const id of ['plan','prep'])state[id].hard=true;
   activate('plan',{fromHistory:true});
- }else if(event.data.action==='badge'&&originTab===current){
-  buttons.plan.dataset.reproposal=String(event.data.needed===true);
-  buttons.plan.setAttribute('aria-label',event.data.needed?'作戦（再提案が必要）':'作戦');
+ }else if(event.data.action==='adopted-difference'&&originTab==='plan'&&
+   event.data.documentUrl===views.plan.contentWindow.location.href){
+  readBadge();
  }
 });
 window.addEventListener('storage',event=>{
@@ -257,6 +263,9 @@ window.addEventListener('storage',event=>{
   // Rebuild the inactive event-scoped view; preserve the active editor.
   for(const tab of ['plan','prep'])if(tab!==current)state[tab].hard=true;
   if(current==='plan')state.plan.stamp=stampFor('plan');
+  buttons.plan.dataset.reproposal='false';
+  buttons.plan.setAttribute('aria-label','作戦');
+  if(current!=='plan'&&state.plan.requested)reload('plan');
  }else if(event.key.startsWith('pokesleep-strategy-u2-e2-v1:')){
   state.plan.soft=true;
  }else if(event.key.startsWith('pokesleep-strategy-u2-e6-prep-v1:')){
@@ -314,4 +323,4 @@ if ('serviceWorker' in navigator && ['https:', 'http:'].includes(location.protoc
   .then(retireLegacy).catch(()=>{});
 }
 })();
-</script><script src="app/e7-settings-v56.js" defer></script></body></html>
+</script><script src="f4/f4-c-stable-box-ids-v1.js" defer></script><script src="f4/f4-c-real-storage-v112.js" defer></script><script src="app/e7-settings-v56.js" defer></script></body></html>

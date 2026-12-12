@@ -47,6 +47,9 @@ details{margin-top:9px}details summary{cursor:pointer;color:#d9e5ef;font-weight:
 #e7-import-panel .import-actions #box-commit{flex:1 1 auto;min-width:0}
 #e7-import-panel .import-actions #box-clear{flex:0 0 auto}
 #e7-import-panel .import-actions .btn{height:38px;min-height:38px;padding:6px 10px;display:inline-flex;align-items:center;justify-content:center;font-size:12px;line-height:1.2;white-space:nowrap;box-sizing:border-box}
+#box-sync-review{max-width:min(calc(100% - 24px),480px);color:#f0f5fb;background:#1b2e44;border:1px solid #394e65;border-radius:14px}
+#box-sync-review label,#box-sync-review select{display:block;width:100%;min-height:36px}
+#box-sync-review .actions{display:flex;flex-wrap:wrap;margin-top:12px;gap:8px}
 button.btn.danger-subtle{padding:7px 11px;min-height:36px;border:1px solid #a56b6c;background:transparent;color:#f2b8b4;font-weight:750}
 button.btn.danger-subtle:disabled{opacity:.45}
 @media(max-width:350px){#box-list{column-gap:4px}.box-avatar{height:56px;width:min(56px,100%)}.box-nickname{font-size:10px}}
@@ -93,7 +96,7 @@ body{padding-bottom:calc(86px + env(safe-area-inset-bottom,0px))!important}
 <label>pokesleep-toolのファイルを選択<input id="upload" type="file" accept=".csv,.tsv,text/csv,text/tab-separated-values"></label>
 <div id="import-summary" class="info" role="status"></div>
 <ul id="e7-import-preview"></ul>
-<div class="actions import-actions"><button id="box-commit" type="button" class="btn secondary" disabled>確認した個体を追加</button><button type="button" class="btn danger-subtle" id="box-clear">全削除</button></div>
+<div class="actions import-actions"><button id="box-sync" type="button" class="btn" disabled>完全同期</button><button id="box-commit" type="button" class="btn secondary" disabled>確認した個体を追加</button><button type="button" class="btn danger-subtle" id="box-clear">全削除</button></div>
 </div></details></section>
 <section class="card" aria-labelledby="box-title">
 <h2 id="box-title">ボックス <span id="box-count" class="muted"></span></h2>
@@ -103,6 +106,17 @@ body{padding-bottom:calc(86px + env(safe-area-inset-bottom,0px))!important}
 </section>
 
 </main>
+<dialog id="box-sync-review" aria-labelledby="box-sync-title">
+ <h2 id="box-sync-title">同期する個体の確認</h2>
+ <p id="box-sync-new"></p>
+ <label>更新する登録済み個体<select id="box-sync-candidates"></select></label>
+ <p id="box-sync-diff"></p>
+ <form method="dialog" class="actions">
+  <button value="cancel" class="btn secondary" autofocus>キャンセル</button>
+  <button value="new" class="btn secondary">別個体として登録</button>
+  <button value="update" id="box-sync-update" class="btn">同一個体として更新</button>
+ </form>
+</dialog>
 <dialog id="box-detail-dialog" class="pokemon-detail-modal box-detail-dialog stat-modal" aria-labelledby="box-detail-title">
 <div class="box-detail-actions"><button type="button" class="btn danger-subtle" id="box-delete">削除</button></div>
 </dialog>
@@ -115,10 +129,12 @@ body{padding-bottom:calc(86px + env(safe-area-inset-bottom,0px))!important}
 
 <script src="e7-species-v59.js"></script><script src="e7-sprites-v59.js"></script><script src="e7-ingredient-quantities-v79.js"></script><script src="e7-pokemon-detail-shared-v81.js"></script><script src="../f1/f1-b-legal-build-v2.js"></script><script src="../f1/f1-b-base-rates-v1.js"></script><script src="e7-box-individual-stats-v105.js"></script><script src="e7-box-detail-v60.js"></script>
 <script src="e7-box-csv-v50.js"></script>
+<script src="../f4/f4-c-stable-box-ids-v1.js"></script><script src="../f4/f4-c-real-storage-v112.js"></script>
 <script>PokeE7PokemonDetail.mount('box');</script>
 <script id="e7-box">
 (()=>{
  'use strict';
+ if(!PokeF4CRealStoreV112.guardUndoScreen(window))return;
  const $=id=>document.getElementById(id);
  const FIELDS=['ワカクサ本島','シアンの砂浜','トープ洞窟','ウノハナ雪原','ラピスラズリ湖畔',
   'ゴールド旧発電所','アンバー渓谷','ワカクサ本島EX','シアンの砂浜EX'];
@@ -160,7 +176,7 @@ body{padding-bottom:calc(86px + env(safe-area-inset-bottom,0px))!important}
   return obj;
  };
  function lock(err){
-  blocked=true;pending=null;$('e7-blocked').hidden=false;
+  blocked=true;pending=null;$('box-sync').disabled=true;$('e7-blocked').hidden=false;
   $('player-save').disabled=$('box-commit').disabled=$('upload').disabled=$('box-clear').disabled=$('box-delete').disabled=true;
   // The persistent #e7-blocked warning remains visible until recovery.
  }
@@ -228,17 +244,21 @@ body{padding-bottom:calc(86px + env(safe-area-inset-bottom,0px))!important}
  }
  // Verify the persisted snapshot before writing, so same-name duplicates and
  // cross-tab writes never make a deletion hit another specimen.
- function saveBox(next){
+ async function saveBox(next,indices,expected=localStorage.getItem(BOX),currentSession=()=>true){
   if(blocked||!validBox(next))throw Error('Invalid box');
-  const current=read(BOX,emptyBox,validBox);
-  if(JSON.stringify(current)!==JSON.stringify(box))throw Error('Box changed');
-  const oldRaw=localStorage.getItem(BOX),encoded=JSON.stringify(next);
-  localStorage.setItem(BOX,encoded);
-  if(localStorage.getItem(BOX)!==encoded){
-   try{if(oldRaw===null)localStorage.removeItem(BOX);else localStorage.setItem(BOX,oldRaw);}catch{}
-   throw Error('Box write verification failed');
+  if(JSON.stringify(JSON.parse(expected)??emptyBox())!==JSON.stringify(box))throw Error('Box changed');
+  const changed=await PokeF4CRealStoreV112.replaceBox(localStorage,expected,next,indices,
+   {identity:PokeF4CStableBoxIDs,crypto:window.crypto,rates:window.PokeF1BaseRates},()=>!blocked&&currentSession());
+  if(changed){
+   box=read(BOX,emptyBox,validBox);showBox(true);
+   window.dispatchEvent(new Event('e7-calculation-input-saved'));
   }
-  box=next;showBox(true);
+  return changed;
+ }
+ function resetImport(){
+  pending=null;$('upload').value='';
+  $('box-commit').disabled=$('box-sync').disabled=true;
+  $('import-summary').textContent='';$('e7-import-preview').replaceChildren();
  }
 
  try{
@@ -252,29 +272,31 @@ body{padding-bottom:calc(86px + env(safe-area-inset-bottom,0px))!important}
  detail.addEventListener('close',()=>{selectedIndex=null;});
  $('box-delete').addEventListener('click',async()=>{
   if(blocked||selectedIndex===null||!box?.items[selectedIndex])return;
+  const expected=localStorage.getItem(BOX),index=selectedIndex;
   const item=box.items[selectedIndex],label=item.nickname||item.pokemon;
   if(!(await PokeUI.confirm(label+'（Lv.'+item.level+'）をボックスから削除しますか？',{title:'個体を削除',okText:'削除する',danger:true})))return;
   if(blocked||selectedIndex===null||!box?.items[selectedIndex]||JSON.stringify(box.items[selectedIndex])!==JSON.stringify(item)){
    message('対象個体が変更されたため、削除を中止しました。',true);return;
   }
   try{
-   saveBox({...box,items:box.items.filter((_,i)=>i!==selectedIndex)});
+   const keep=box.items.map((_,i)=>i).filter(i=>i!==index);
+   await saveBox({...box,items:keep.map(i=>box.items[i])},keep,expected,()=>selectedIndex===index);
    detail.close();message('個体を削除しました。');
   }catch(e){message('個体を削除できませんでした。ボックスを更新してから再試行してください。',true);}
  });
  $('box-clear').addEventListener('click',async()=>{
   if(blocked||!box?.items.length)return;
+  const expected=localStorage.getItem(BOX);
   const count=box.items.length;
   if(!(await PokeUI.confirm('ボックス内の'+count+'匹をすべて削除しますか？\nプレイヤー情報・イベント・作戦は保持します。',{title:'ボックスを全削除',okText:'全削除する',danger:true})))return;
   if(blocked||box?.items.length!==count){message('ボックスが変更されました。全削除を中止しました。',true);return;}
   try{
-   saveBox({...box,items:[]});detail.close();pending=null;
-   $('box-commit').disabled=true;$('upload').value='';
-   $('import-summary').textContent='';$('e7-import-preview').replaceChildren();
+   await saveBox({...box,items:[]},[],expected);detail.close();resetImport();
    message('ボックス内の'+count+'匹を削除しました。');
   }catch(e){message('全削除できませんでした。以前のデータを保持しています。',true);}
  });
  window.addEventListener('storage',e=>{
+  if(!PokeF4CRealStoreV112.guardUndoScreen(window))return;
   if(e.key!==BOX)return;
   try{box=read(BOX,emptyBox,validBox);detail.close();showBox(true);}
   catch(err){lock(err);}
@@ -292,16 +314,20 @@ body{padding-bottom:calc(86px + env(safe-area-inset-bottom,0px))!important}
   try{
    // Re-read to reject writes over external/corrupt changes.
    read(PLAYER,emptyPlayer,validPlayer);
-   localStorage.setItem(PLAYER,JSON.stringify(next));player=next;
+   const before=localStorage.getItem(PLAYER),after=JSON.stringify(next);
+   if(before!==after)PokeF4CRealStoreV112.commitLocal(localStorage,[[PLAYER,before,after],
+    ...PokeF4CRealStoreV112.sharedUndoGuard(localStorage,'player')]);
+   player=next;
    $('e7-player-error').hidden=true;message('プレイヤー情報を保存しました。');
   }catch(e){message('保存できませんでした。元の設定を保持しています。',true);}
  });
  $('upload').addEventListener('change',async event=>{
-  pending=null;$('box-commit').disabled=true;$('e7-import-preview').replaceChildren();
+  pending=null;$('box-commit').disabled=$('box-sync').disabled=true;$('e7-import-preview').replaceChildren();
   const file=event.target.files?.[0];if(!file||blocked)return;
   try{
    if(file.size>2_000_000)throw Error('ファイルが大きすぎます。');
    const text=await file.text();
+   if(event.target.files?.[0]!==file)return;
    const result=E7BoxCsv.parseBox(text);
    if(!result.ok)throw Error(result.errors.slice(0,3).join(' / '));
    pending=result;
@@ -313,7 +339,7 @@ body{padding-bottom:calc(86px + env(safe-area-inset-bottom,0px))!important}
      (item.mint?' / まっしろミント':'');
     $('e7-import-preview').append(li);
    }
-   $('box-commit').disabled=false;
+   $('box-commit').disabled=$('box-sync').disabled=false;
   }catch(e){
    $('import-summary').textContent='読み込み不可：'+(e.message||'形式を確認してください。');
    // The precise parsing problem remains visible directly under the file input.
@@ -331,10 +357,65 @@ body{padding-bottom:calc(86px + env(safe-area-inset-bottom,0px))!important}
    const next={version:1,source:'pokesleep-tool-header-mapped',
     upstreamCommit:E7BoxCsv.UPSTREAM_COMMIT,importedAt:new Date().toISOString(),items:merged};
    if(!validBox(next))throw Error('保存内容が不正です');
-   localStorage.setItem(BOX,JSON.stringify(next));box=next;pending=null;
-   $('box-commit').disabled=true;$('upload').value='';$('import-summary').textContent='';
-   $('e7-import-preview').replaceChildren();showBox(true);message('個体を追加しました。');
+   await saveBox(next,[...current.items.map((_,i)=>i),...source.items.map(()=>null)],
+    localStorage.getItem(BOX),()=>pending===source);
+   resetImport();message('個体を追加しました。');
   }catch(e){message('個体の追加に失敗しました。以前のボックスを保持しています。',true);}
+ });
+ const describe=row=>(row.nickname?row.nickname+' · ':'')+row.pokemon+' Lv.'+row.level+
+  ' / スキルLv.'+row.skillLevel+(row.shiny?' / 色違い':'');
+ function reviewIndividual(row,old,candidates){
+  const dialog=$('box-sync-review'),list=$('box-sync-candidates');
+  $('box-sync-new').textContent='新しい個体：'+describe(row);
+  list.replaceChildren(...candidates.map(i=>new Option(describe(old[i]),i)));
+  list.disabled=!candidates.length;
+  $('box-sync-update').disabled=!candidates.length;
+  if(candidates.length>1)list.selectedIndex=-1;
+  const labels={nickname:'名前',pokemon:'種族',level:'Lv',skillLevel:'スキルLv',nature:'性格',
+   mint:'ミント',shiny:'色違い',ribbon:'リボン',favorite:'お気に入り',mainSkill:'メインスキル',
+   ing1:'食材1',ing2:'食材2',ing3:'食材3',lv10:'Lv10',lv25:'Lv25',lv50:'Lv50',lv70:'Lv70',lv80:'Lv80'};
+  list.onchange=()=>{
+   const previous=list.disabled||list.selectedIndex<0?null:old[Number(list.value)];
+   $('box-sync-update').disabled=!previous;
+   $('box-sync-diff').textContent=previous?Object.entries(labels).filter(([k])=>row[k]!==previous[k])
+    .map(([k,label])=>label+' '+(previous[k]??'不明')+' → '+(row[k]??'不明')).join(' / ')||
+    '同じ内容の登録済み個体です。':'同じデータがファイル内にあります。別個体の場合は登録してください。';
+  };
+  list.onchange();dialog.returnValue='cancel';dialog.showModal();
+  return new Promise(resolve=>dialog.addEventListener('close',()=>resolve(dialog.returnValue==='update'&&!list.disabled?
+   Number(list.value):dialog.returnValue==='new'?null:undefined),{once:true}));
+ }
+ $('box-sync').addEventListener('click',async()=>{
+  if(!pending||blocked||$('box-sync-review').open)return;
+  const source=pending,expected=localStorage.getItem(BOX),old=box.items;
+  const selectionKey='pokesleep-strategy-u3-e3-v1:selected',selection=localStorage.getItem(selectionKey);
+  const current=()=>pending===source&&localStorage.getItem(BOX)===expected&&localStorage.getItem(selectionKey)===selection;
+  const decisions=E7BoxCsv.syncPlan(old,source.items);
+  const used=new Set(decisions.flatMap(d=>Number.isInteger(d.index)?[d.index]:[]));
+  const summary=()=>{
+   const count=kind=>decisions.filter(d=>d.kind===kind).length;
+   return source.items.length+'匹を読み込みました。変更なし '+count('same')+' / 上書き更新 '+count('update')+
+    ' / 新規追加 '+count('add')+' / 要確認 '+count('review')+' / 削除対象 '+(old.length-used.size)+
+    (count('review')?'（確認前の最大数）':'');
+  };
+  try{
+   $('import-summary').textContent=summary();
+   for(const [i,d] of decisions.entries()){
+    if(d.kind!=='review')continue;
+    const pick=await reviewIndividual(source.items[i],old,d.candidates.filter(j=>!used.has(j)));
+    if(!current()||pick===undefined)return;
+    d.index=pick;d.kind=pick===null?'add':'update';
+    if(pick!==null)used.add(pick);
+    $('import-summary').textContent=summary();
+   }
+   if(!(await PokeUI.confirm(summary()+'\n全件ファイルで完全同期します。ファイルにない登録済み個体は削除されます。',
+    {title:'ボックスを完全同期',okText:'完全同期する',danger:used.size<old.length})))return;
+   if(!current())throw Error('BOX_CHANGED');
+   const next={version:1,source:'pokesleep-tool-header-mapped',upstreamCommit:E7BoxCsv.UPSTREAM_COMMIT,
+    importedAt:new Date().toISOString(),items:source.items};
+   const changed=await saveBox(next,decisions.map(d=>d.index),expected,current);
+   resetImport();message(changed?'ボックスを完全同期しました。':'ボックスに変更はありません。');
+  }catch(e){message('完全同期できませんでした。ボックスを更新してから再試行してください。',true);}
  });
 })();
 </script>

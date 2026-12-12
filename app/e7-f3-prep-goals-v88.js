@@ -352,6 +352,7 @@ function syncFreeCapacity(goals,bag){
 }
 function render(){
  const token=++renderToken;
+ if(window.PokeF4CRealStoreV112&&!window.PokeF4CRealStoreV112.guardUndoScreen(window))return;
  try{
   const ctx=readContext();
   const pref=ctx.preference;

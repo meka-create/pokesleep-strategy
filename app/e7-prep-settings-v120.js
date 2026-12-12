@@ -4,6 +4,7 @@
  */
 (function(root){
  'use strict';
+ if(root.PokeF4CRealStoreV112&&!root.PokeF4CRealStoreV112.guardUndoScreen(root))return;
  const calc=root.PokeF3StockpileV120,card=document.getElementById('e6-prep-category-card');
  if(!calc||!card)return;
  const q=s=>document.querySelector(s),types=calc.CATS,allRecipes=root.PokeRecipes;
@@ -282,6 +283,7 @@
  cancel.addEventListener('click',closeEditor);
  saveButton.addEventListener('click',e=>{
   e.preventDefault();e.stopImmediatePropagation();
+  if(root.PokeF4CRealStoreV112&&!root.PokeF4CRealStoreV112.guardUndoScreen(root))return;
   if(!valid)return;
   if(!editing){openEditor();return;}
   const input=build(),result=calculate(input);
