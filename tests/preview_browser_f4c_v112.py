@@ -1237,6 +1237,27 @@ try:
         expect(take).to_have_text('未反映の補正を了承して採用')
         real_key=ref.evaluate('([w,id])=>PokeF4CRealStoreV112.key("plan",w,id)',[week,ref_id])
         assert ref.evaluate('k=>localStorage.getItem(k)',real_key) is None
+        def change_reference_source(patch):
+            return ref.evaluate("""([pk,ck,patch])=>{
+                const plan=JSON.parse(localStorage.getItem(pk));
+                const ledger=JSON.parse(localStorage.getItem(ck));
+                const prior=plan.eventInfo.source;
+                plan.eventInfo.source={...prior,...patch};
+                ledger.confirmed.fields.source=plan.eventInfo.source;
+                localStorage.setItem(pk,JSON.stringify(plan));
+                localStorage.setItem(ck,JSON.stringify(ledger));
+                return prior;
+            }""",[key('plan',ref_id),key('conditions',ref_id),patch])
+        # Change provenance after review without changing the recorded revision
+        # of the ledger. A previously valid review cannot write an adoption.
+        change_reference_source({'upstreamRevision':' '})
+        take.click()
+        expect(ref.locator('#review-refusal')).to_contain_text('再提案してください')
+        assert ref.evaluate('k=>localStorage.getItem(k)',real_key) is None
+        ref.locator('#review-cancel').click()
+        change_reference_source({'upstreamRevision':ref_source['upstreamRevision']})
+        ref.reload(wait_until='domcontentloaded')
+        ref.locator('#e3-next').click()
         take.click()
         expect(ref.locator('#review-dialog')).to_be_hidden()
         ref_saved=ref.evaluate('k=>localStorage.getItem(k)',real_key)
@@ -1267,6 +1288,20 @@ try:
             assert partial['slots'][i]['recipeId']==baseline['slots'][i]['recipeId']
             if i<partial['anchorIndex']:
                 assert partial['slots'][i].get('energyForecast')==baseline['slots'][i].get('energyForecast')
+
+        damaged_stock=ref.evaluate('k=>localStorage.getItem(k)',ref_timeline)
+        originals=[key('plan',ref_id),key('conditions',ref_id)]
+        stable_input=ref.evaluate('ks=>ks.map(k=>localStorage.getItem(k))',originals)
+        for patch in [{'upstreamRevision':' '},{'sourceKey':'other event'}]:
+            change_reference_source(patch)
+            ref.reload(wait_until='domcontentloaded')
+            ref.locator('#e3-next[data-action="F5_REPROPOSE"]').click()
+            expect(ref.locator('#e3-warning')).to_contain_text('イベント補正を原典と照合できません')
+            assert ref.locator('#review-dialog').is_hidden()
+            assert ref.evaluate('k=>localStorage.getItem(k)',real_key)==ref_saved
+            assert ref.evaluate('k=>JSON.parse(localStorage.getItem(k))',partial_key)==partial
+            assert ref.evaluate('k=>localStorage.getItem(k)',ref_timeline)==damaged_stock
+            ref.evaluate('([ks,values])=>ks.forEach((k,i)=>localStorage.setItem(k,values[i]))',[originals,stable_input])
 
         # A catalog refresh can change the offered calculation without changing
         # any conditions, notifications, predictions, or stock already saved.

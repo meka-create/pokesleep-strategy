@@ -304,6 +304,34 @@ try:
         prep.locator('#e6-prep-save').click()
         assert prep.locator('#f3-v120-controls .prep-v121-row select').first.locator('option').count()>0
 
+        for patch in [{'upstreamRevision':' '},{'sourceKey':'halloween 2026'}]:
+            invalid=holiday.evaluate("""([prefix,patch])=>{
+                const plan=JSON.parse(localStorage.getItem(prefix+'plan'));
+                const ledger=JSON.parse(localStorage.getItem(prefix+'conditions'));
+                Object.assign(plan.eventInfo.source,patch);
+                ledger.confirmed.fields.source=plan.eventInfo.source;
+                localStorage.setItem(prefix+'plan',JSON.stringify(plan));
+                localStorage.setItem(prefix+'conditions',JSON.stringify(ledger));
+                return plan.eventInfo.source;
+            }""",[base,patch])
+            prep.reload(wait_until='domcontentloaded')
+            assert '原典と照合できません' in prep.locator('#f3-prep-status[data-state="blocked"]').inner_text()
+            holiday.reload(wait_until='domcontentloaded')
+            holiday.locator('#event-details').evaluate('(el)=>el.open=true')
+            assert '原典と照合できません' in holiday.locator('#e6-bonus-list').inner_text()
+            offer=holiday.locator('#f2-update-source')
+            offer.click()
+            assert holiday.evaluate('k=>JSON.parse(localStorage.getItem(k)).confirmed.fields.source',base+'conditions')==invalid
+            holiday.locator('#event-save').click()
+            restored_source=holiday.evaluate('k=>JSON.parse(localStorage.getItem(k)).confirmed.fields.source',base+'conditions')
+            assert restored_source==saved['eventInfo']['source'],holiday.evaluate('''()=>({
+                toast:document.querySelector('#e7-feedback-toast')?.textContent,
+                panel:document.querySelector('#e6-bonus-list')?.textContent,
+                error:document.querySelector('#event-details')?.dataset.validate,
+                start:document.querySelector('#event-start')?.value})''')
+            prep.reload(wait_until='domcontentloaded')
+            prep.locator('#f3-prep-status[data-state="ready"]').wait_for(state='attached')
+
         # Legacy fixed-value disagreement needs an explicit repair. Displaying
         # the corrected form must never silently rewrite the stored conditions.
         legacy=json.loads(json.dumps(saved))

@@ -76,7 +76,9 @@
   }
   if(!plain(source)||source.id!==eventId||source.start!==weekStart||!eventId.endsWith(':'+weekStart)||
    !/^pokesleep-tool:[\w \-]+:\d{4}-\d\d-\d\d$/.test(eventId)||
-   typeof source.upstreamRevision!=='string'||!source.upstreamRevision||
+   typeof source.upstreamRevision!=='string'||!source.upstreamRevision.trim()||
+   Object.hasOwn(source,'sourceKey')&&(typeof source.sourceKey!=='string'||
+    eventId!=='pokesleep-tool:'+source.sourceKey+':'+weekStart)||
    !plain(source.verifiedEffects)||!plain(source.verifiedTarget))
    return fail('M1_EVENT_PROVENANCE_MISMATCH');
   if(source.end!=null){
@@ -141,7 +143,7 @@
   const reasons={
    M1_EVENT_OWNER_MISSING:'対象週とイベントを確認してください。',
    M1_EVENT_SOURCE_REQUIRED:'イベントの補正データを確認できません。イベントを選択し直してください。',
-   M1_EVENT_PROVENANCE_MISMATCH:'イベント補正を原典と照合できません。イベントの最新データを確認してください。',
+   M1_EVENT_PROVENANCE_MISMATCH:'イベント補正を原典と照合できません。作戦タブで最新の補正を選択し、イベント条件を保存してください。',
    M1_EVENT_TARGET_UNVERIFIED:'補正対象のポケモンを確認できません。イベントの最新データを確認してください。',
    M1_EVENT_FIELD_INVALID:'フィールドを確認し、イベント条件を保存してください。',
    M1_EVENT_FIELD_REQUIRED:'補正の適用判定にフィールドが必要です。フィールドを選択してください。',

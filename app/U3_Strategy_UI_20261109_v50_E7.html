@@ -837,11 +837,12 @@ function currentEventChoice(){
 function updateF2SourceOffer(){
  const button=$('#f2-update-source'),old=eventInfo.source;
  const latest=old&&eventCandidates.find(x=>x.id===old.id&&x.start===eventInfo.start);
- const changed=!!latest&&latest.upstreamRevision&&
+ const changed=!!latest&&latest.upstreamRevision&&(
+  eventLite.inspectEvent(eventModelInput(eventInfo)).reason==='M1_EVENT_PROVENANCE_MISMATCH'||
   JSON.stringify({name:latest.name,effects:latest.verifiedEffects,target:latest.verifiedTarget,
    fields:latest.eligibleFields,fixed:latest.fixedBerryFields,foodAll:latest.foodAll,daily:latest.dailyDrowsy})!==
   JSON.stringify({name:old.name,effects:old.verifiedEffects,target:old.verifiedTarget,
-   fields:old.eligibleFields,fixed:old.fixedBerryFields,foodAll:old.foodAll,daily:old.dailyDrowsy});
+   fields:old.eligibleFields,fixed:old.fixedBerryFields,foodAll:old.foodAll,daily:old.dailyDrowsy}));
  button.hidden=!changed||!!pendingEventSource||manualSourceRequested;
 }
 function populateEventOptions(){
@@ -1605,7 +1606,14 @@ $('#event-save').onclick=()=>{
  try{
   const prev=e3Ledger()||E1.newConditionLedger(e3Selected);
   const fields={field:info.field,food:info.food,camp:info.camp,source:info.source||null};
-  const edited=E1.stageConditionEdits(prev,{fields,revision:e3Revision(fields),
+  let revision=e3Revision(fields);
+  // A damaged source may still carry the revision of its original valid fields.
+  // An explicit catalog repair gets a fresh revision without bypassing the ledger guard.
+  if(same&&pendingEventSource&&prev.confirmed?.revision===revision&&
+   eventLite.inspectEvent(eventModelInput(before.info)).reason==='M1_EVENT_PROVENANCE_MISMATCH'&&
+   eventLite.inspectEvent(eventModelInput(info)).reason!=='M1_EVENT_PROVENANCE_MISMATCH')
+   revision+='-source-repair';
+  const edited=E1.stageConditionEdits(prev,{fields,revision,
    savedAt:new Date().toISOString(),missingFields:missing});
   const confirmed=E1.confirmEventConditions(edited,{userConfirmed:true});
   if(!storeState())throw Error('Plan write failed');

@@ -82,6 +82,20 @@ test('M3: use verified ingredient rate only for adopted forecast, raw roster unc
  assert.equal(m3.adjust(input.roster.profiles,{status:'BLOCKED'},m1,
   {skillValue:()=>null}).status,'BLOCKED');
 });
+test('M14-I01: F3 restores bundled and legacy Halloween sources and rejects damaged identifiers',()=>{
+ const weekStart='2026-10-26',eventId='pokesleep-tool:halloween 2026:'+weekStart;
+ const source={id:eventId,start:weekStart,end:'2026-11-02',sourceKey:'halloween 2026',
+  upstreamRevision:'verified-bundled-20261113',verifiedTarget:{type:['ghost']},
+  verifiedEffects:{ingredient:1,skillTrigger:1.25,skillLevel:3,fixedBerries:['ghost',null,null],fixedAreas:[0,7]}};
+ const setup=source=>m3.resolveSaved({weekStart,eventId,fields:{field:'ワカクサ本島',source},potCapacity:57,
+  planRaw:JSON.stringify({version:1,weekStart,eventInfo:{start:weekStart,field:'ワカクサ本島',source,
+   berrySetup:{types:['ghost','fire','water']}}})},m1);
+ assert.equal(setup(source).effectivePot,57);
+ const legacy={...source};delete legacy.sourceKey;
+ assert.equal(setup(legacy).effectivePot,57);
+ for(const patch of [{upstreamRevision:' '},{sourceKey:'holiday 2026'}])
+  assert.equal(setup({...source,...patch}).reason,'M1_EVENT_PROVENANCE_MISMATCH');
+});
 test('M3 UI: load before prep settings and keep asynchronous event and inventory protection',()=>{
  const html=read('app/U2_Prep_Local_Ingredients_20261109_v50_E7.html');
  const settings=read('app/e7-prep-settings-v120.js');

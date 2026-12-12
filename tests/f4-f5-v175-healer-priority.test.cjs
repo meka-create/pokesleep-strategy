@@ -805,6 +805,7 @@ test('Maintenance 08: final F4/F5 candidates use the same extra food score as th
 test('Maintenance 14: legal F4 and F5 reference predictions retain the applied bonuses',()=>{
  const fixed={
   id:'pokesleep-tool:synthetic fixed event:'+W,start:W,end:'2026-12-14',
+  sourceKey:'synthetic fixed event',
   upstreamRevision:'a'.repeat(40),eligibleFields:['ワカクサ本島'],
   verifiedTarget:{type:['grass']},verifiedEffects:{fixedBerries:['grass','fire',null],ingredient:1,dish:1.25}
  };
@@ -812,6 +813,11 @@ test('Maintenance 14: legal F4 and F5 reference predictions retain the applied b
  const build=(at,source)=>v177Context(A,at,{f:field,source,types,stock});
  const withOmission={...fixed,verifiedEffects:{...fixed.verifiedEffects,berryBurst:1.4}};
  const withoutBonuses={...fixed,verifiedEffects:{fixedBerries:['grass','fire',null]}};
+ for(const patch of [{upstreamRevision:' '},{sourceKey:'another event'}]){
+  const invalid={...withOmission,...patch};
+  assert.equal(full(build(PRE,invalid)).result.reason,'M1_EVENT_PROVENANCE_MISMATCH');
+  assert.equal(remaining(build(MID,invalid)).reason,'M1_EVENT_PROVENANCE_MISMATCH');
+ }
  const before=full(build(PRE,fixed)).result;
  const reference=full(build(PRE,withOmission)).result;
  const neutral=full(build(PRE,withoutBonuses)).result;

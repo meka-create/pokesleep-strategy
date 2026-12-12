@@ -275,6 +275,7 @@ test('Maintenance 14: classify independent, out-of-model and unsafe effects',()=
 test('Maintenance 14: Holiday 2026 field scope and profile expectations including EX stacking',()=>{
  const week='2026-12-21',id='pokesleep-tool:holiday 2026:'+week;
  const source={id,start:week,end:'2026-12-28',upstreamRevision:'59b08da54e29bcda9f877be31dc832a4618bdc1a',
+  sourceKey:'holiday 2026',
   verifiedTarget:{type:['ice']},verifiedEffects:{ingredient:1,skillTrigger:1.25,skillLevel:3,
    dreamShard:2,fixedBerries:['ice',null,null],fixedAreas:[0,7]}};
  const master={types:{ice:'こおり',fire:'ほのお',water:'みず',fairy:'フェアリー',flying:'ひこう'}};
@@ -285,6 +286,13 @@ test('Maintenance 14: Holiday 2026 field scope and profile expectations includin
  assert.equal(ready('ワカクサ本島',['ice','','']).reason,'EVENT_FAVORITE_BERRIES_UNKNOWN');
  assert.equal(ready('ワカクサ本島',['ice','ice','water']).status,'BLOCKED');
  assert.equal(ready('ワカクサ本島',['fire','ice','water']).status,'BLOCKED');
+ const resolve=metadata=>ready('ワカクサ本島',undefined,undefined,metadata);
+ for(const revision of ['', ' ', '   ', '\t\n'])
+  assert.equal(resolve({...source,upstreamRevision:revision}).reason,'M1_EVENT_PROVENANCE_MISMATCH');
+ for(const sourceKey of ['halloween 2026','holiday 2026:2026-12-28','',null,['holiday 2026']])
+  assert.equal(resolve({...source,sourceKey}).reason,'M1_EVENT_PROVENANCE_MISMATCH');
+ const legacy={...source};delete legacy.sourceKey;
+ assert.equal(resolve(legacy).status,'EVENT_READY');
  assert.equal(ready('ワカクサ本島',undefined,undefined,{...source,end:'2026-12-29'}).status,'BLOCKED');
  assert.equal(ready('ワカクサ本島',undefined,undefined,{
   ...source,verifiedEffects:{...source.verifiedEffects,skillLevel:2}}).reason,'M1_EVENT_PROVENANCE_MISMATCH');
