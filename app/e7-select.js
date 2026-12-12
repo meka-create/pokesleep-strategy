@@ -66,9 +66,15 @@ function stopObserving(){
 function refreshSelect(id){const item=customMenus.get(id);if(!item)return;
  const {native,button,menu}=item;
  if(!native.isConnected){closeSelect(item);customMenus.delete(id);return;}
+ button.disabled=native.disabled;
+ if(native.disabled&&openSelect===item)closeSelect(item);
  menu.textContent='';const index=Math.max(0,native.selectedIndex);
  button.textContent=native.options[index]?.textContent||'選択';item.active=index;
- if(native.id.startsWith('e6-berry-'))button.dataset.berryType=native.value;
+ if(native.id.startsWith('e6-berry-')){
+  button.dataset.berryType=native.value;
+  if(native.disabled)button.setAttribute('aria-description',button.textContent+'。イベントの確定きのみ');
+  else button.removeAttribute('aria-description');
+ }
  [...native.options].forEach((opt,i)=>{
   const entry=document.createElement('button');entry.type='button';entry.className='custom-opt';entry.role='option';
   entry.id=id+'-option-'+i;entry.textContent=opt.textContent;entry.dataset.index=String(i);
@@ -117,7 +123,7 @@ function openDropdown(item){
  if(!placeMenu(item))return;
  observeOpen(item);highlightOptions(item);
 }
-function chooseOption(item,i){const opt=item.native.options[i];if(!opt)return;
+function chooseOption(item,i){const opt=item.native.options[i];if(!opt||item.native.disabled)return;
  // Close before change handlers can remove/rebuild a preparation row.
  closeSelect(item);
  item.native.value=opt.value;item.native.dispatchEvent(new Event('change',{bubbles:true}));

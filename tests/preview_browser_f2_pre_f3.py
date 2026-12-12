@@ -227,6 +227,98 @@ try:
         assert page.locator('#event-source-select').input_value()==EVENT_ID
         assert page.locator('#f2-update-source').is_hidden()
         assert not errors,errors
+
+        # A cold public-catalog failure must still offer the bundled confirmed Holiday.
+        holiday_context=browser.new_context(viewport={'width':320,'height':800},timezone_id='Asia/Tokyo')
+        holiday_context.route('https://api.github.com/repos/nitoyon/pokesleep-tool/commits/main',remote)
+        holiday_context.route('https://raw.githubusercontent.com/nitoyon/pokesleep-tool/**',remote)
+        holiday=holiday_context.new_page()
+        holiday.on('pageerror',lambda error: errors.append(str(error)))
+        url=BASE+'app/U3_Strategy_UI_20261109_v50_E7.html?previewNow=2026-12-12T12:00'
+        holiday.goto(url,wait_until='domcontentloaded')
+        owner='pokesleep-tool:holiday 2026:2026-12-21'
+        base='pokesleep-strategy-u3-e3-v1:2026-12-21:'+quote(owner,safe='')+':'
+        holiday.locator('#event-details').evaluate('(el)=>el.open=true')
+        selection(holiday,owner)
+        assert holiday.locator('#e6-berry-settings').is_hidden()
+        for field in ['シアンの砂浜','トープ洞窟','ウノハナ雪原','ラピスラズリ湖畔','ゴールド旧発電所','アンバー渓谷']:
+            set_value(holiday,'#event-field',field)
+            assert holiday.locator('#e6-berry-settings').is_hidden(),field
+            assert 'このフィールドは対象外' in holiday.locator('#e6-bonus-list').inner_text()
+        set_value(holiday,'#event-field','シアンの砂浜EX')
+        assert holiday.locator('#e6-berry-settings').is_visible()
+        assert holiday.locator('#e6-berry-main').is_enabled()
+        set_value(holiday,'#e6-berry-main','みず')
+        set_value(holiday,'#e6-berry-sub1','くさ')
+        set_value(holiday,'#e6-ex-effect','ingredient')
+        set_value(holiday,'#event-field','ワカクサ本島')
+        fixed=holiday.locator('#e6-berry-main')
+        trigger=holiday.get_by_role('combobox',name='好みのきのみ 1',exact=True)
+        assert fixed.input_value()=='こおり' and fixed.is_disabled()
+        assert trigger.inner_text()=='こおり' and trigger.is_disabled()
+        assert not trigger.evaluate('(el)=>{el.focus();return el===document.activeElement}')
+        assert holiday.locator('#e6-berry-sub1').input_value()=='くさ'
+        assert holiday.locator('#e6-ex-effect-field').is_hidden()
+        set_value(holiday,'#event-food','curry')
+        for width in (320,350,393):
+            holiday.set_viewport_size({'width':width,'height':852})
+            assert trigger.is_visible()
+            assert holiday.evaluate('document.documentElement.scrollWidth===innerWidth')
+        # Saving remains explicit. Duplicate and tampered fixed slots are rejected.
+        assert holiday.evaluate('k=>localStorage.getItem(k)',base+'conditions') is None
+        set_value(holiday,'#e6-berry-sub2','こおり')
+        holiday.locator('#event-save').click()
+        assert holiday.evaluate('k=>localStorage.getItem(k)',base+'conditions') is None
+        set_value(holiday,'#e6-berry-sub2','みず')
+        set_value(holiday,'#e6-berry-main','ほのお')
+        holiday.locator('#event-save').click()
+        assert holiday.evaluate('k=>localStorage.getItem(k)',base+'conditions') is None
+        set_value(holiday,'#event-field','ワカクサ本島EX')
+        assert fixed.input_value()=='こおり' and trigger.is_disabled()
+        assert holiday.locator('#e6-berry-sub1').input_value()=='くさ'
+        set_value(holiday,'#e6-ex-effect','skill')
+        holiday.locator('#event-save').click()
+        saved=holiday.evaluate('k=>JSON.parse(localStorage.getItem(k))',base+'plan')
+        assert saved['eventInfo']['berrySetup']=={'types':['こおり','くさ','みず'],'exEffect':'skill'}
+        assert holiday.evaluate('k=>JSON.parse(localStorage.getItem(k)).confirmed.status',base+'conditions')=='CONFIRMED'
+        holiday.reload(wait_until='domcontentloaded')
+        holiday.locator('#event-details').evaluate('(el)=>el.open=true')
+        assert fixed.input_value()=='こおり' and trigger.is_disabled()
+        assert '作戦計算の対象外' in holiday.locator('#e6-bonus-list').inner_text()
+        holiday.locator('#e7-cal-weeks .e7-cal-event').get_by_text('ホリデー2026',exact=False).click()
+        holiday.wait_for_function('id=>new URL(location.href).searchParams.get("eventId")===id',arg=owner)
+        assert holiday.evaluate('k=>JSON.parse(localStorage.getItem(k))',base+'plan')==saved
+        assert '確定きのみ' in trigger.get_attribute('aria-description')
+        prep_owner='pokesleep-strategy-u2-e6-prep-v1:2026-12-21:'+quote(owner,safe='')
+        holiday.evaluate("""key=>{
+            localStorage.setItem(key,JSON.stringify({version:1,weekStart:'2026-12-21',
+              eventId:'pokesleep-tool:holiday 2026:2026-12-21',prep:{count:1,categories:['curry']}}));
+            localStorage.setItem('pokesleep-strategy-e7-player-v1',JSON.stringify({version:1,pot:57,bag:600}));
+        }""",prep_owner)
+        prep=holiday_context.new_page()
+        prep.on('pageerror',lambda error: errors.append(str(error)))
+        prep_url=BASE+'app/U2_Prep_Local_Ingredients_20261109_v50_E7.html?eventStart=2026-12-21&eventId='+quote(owner,safe='')
+        prep.goto(prep_url,wait_until='domcontentloaded')
+        prep.locator('#f3-prep-status[data-state="ready"]').wait_for(state='attached')
+        assert '備蓄後の空き' in prep.locator('#prep-v121-summary').inner_text()
+        prep.locator('#e6-prep-save').click()
+        assert prep.locator('#f3-v120-controls .prep-v121-row select').first.locator('option').count()>0
+
+        # Legacy fixed-value disagreement needs an explicit repair. Displaying
+        # the corrected form must never silently rewrite the stored conditions.
+        legacy=json.loads(json.dumps(saved))
+        legacy['eventInfo']['berrySetup']['types'][0]='ほのお'
+        holiday.evaluate('([k,obj])=>localStorage.setItem(k,JSON.stringify(obj))',[base+'plan',legacy])
+        holiday.reload(wait_until='domcontentloaded')
+        holiday.locator('#event-details').evaluate('(el)=>el.open=true')
+        assert fixed.input_value()=='こおり' and trigger.is_disabled()
+        assert holiday.locator('#event-save').is_visible()
+        assert holiday.evaluate('k=>JSON.parse(localStorage.getItem(k)).eventInfo.berrySetup',base+'plan')==legacy['eventInfo']['berrySetup']
+        prep.reload(wait_until='domcontentloaded')
+        prep.locator('#f3-prep-status[data-state="blocked"]').wait_for(state='attached')
+        assert '好物きのみ' in prep.locator('#f3-prep-status').inner_text()
+        holiday_context.close()
+        assert not errors,errors
         context.close()
         browser.close()
 finally:

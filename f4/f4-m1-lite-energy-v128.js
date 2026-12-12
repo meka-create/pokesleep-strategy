@@ -12,8 +12,159 @@
  const fail=reason=>Object.freeze({status:'BLOCKED',reason});
  const plain=x=>!!x&&typeof x==='object'&&!Array.isArray(x);
  const valid=(x,a,b)=>typeof x==='number'&&Number.isFinite(x)&&x>=a&&x<=b;
- const known=new Set(['dish','skillTrigger','ingredient','berry','skillLevel',
-  'carryLimitAdd','globalCarryLimitAdd','carryLimitMul','dreamShard','energyFromDish','potSize']);
+ const MULTIPLIERS=['dish','skillTrigger','carryLimitMul','potSize','dreamShard',
+  'skillIngredient','ingredientMagnet','ingredientDraw','berryBurst'];
+ const INTEGERS=['ingredient','berry','skillLevel','carryLimitAdd','globalCarryLimitAdd','energyFromDish'];
+ const OUTSIDE=new Set(['dreamShard']);
+ // These bonuses can be omitted only in a labeled estimate. Ingredient
+ // multipliers below 1 could overstate recipe feasibility and are blocked.
+ const REFERENCE=new Set(['skillIngredient','ingredientMagnet','ingredientDraw','berryBurst','energyFromDish']);
+ const TYPES=new Set(['normal','fire','water','electric','grass','ice','fighting','poison','ground',
+  'flying','psychic','bug','rock','ghost','dragon','dark','steel','fairy']);
+ const FIELD_TYPES=Object.freeze({
+  'シアンの砂浜':['water','fairy','flying'],
+  'トープ洞窟':['fire','ground','rock'],
+  'ウノハナ雪原':['ice','normal','dark'],
+  'ラピスラズリ湖畔':['grass','fighting','psychic'],
+  'ゴールド旧発電所':['electric','ghost','steel'],
+  'アンバー渓谷':['poison','bug','dragon']
+ });
+ // Pinned upstream field IDs are used only to check an independently supplied scope.
+ const AREA_FIELDS=['ワカクサ本島',...Object.keys(FIELD_TYPES),'ワカクサ本島EX','シアンの砂浜EX'];
+ const RANDOM_FIELDS=new Set(['ワカクサ本島','ワカクサ本島EX','シアンの砂浜EX']);
+ const HOLIDAY_ID='pokesleep-tool:holiday 2026:2026-12-21';
+ const GREENGRASS=Object.freeze(['ワカクサ本島','ワカクサ本島EX']);
+ const holiday=Object.freeze({
+  end:'2026-12-28',fields:GREENGRASS,type:'ice',
+  effects:Object.freeze({ingredient:1,skillTrigger:1.25,skillLevel:3,dreamShard:2,
+   fixedBerries:Object.freeze(['ice',null,null]),fixedAreas:Object.freeze([0,7])}),
+  url:'https://www.pokemonsleep.net/news/343734363633303739343630373332393334/'
+ });
+ const confirmedFixedEvents=new Map([
+  [HOLIDAY_ID,holiday],
+  ['pokesleep-tool:halloween 2026:2026-10-26',{
+   end:'2026-11-02',fields:GREENGRASS,type:'ghost',
+   effects:{ingredient:1,skillTrigger:1.25,skillLevel:3,fixedBerries:['ghost',null,null],fixedAreas:[0,7]},
+   url:'https://www.pokemonsleep.net/news/343433383634343334313633353830393330/'
+  }]
+ ]);
+ const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+ const unique=x=>new Set(x).size===x.length;
+ const validFields=x=>Array.isArray(x)&&x.length>0&&unique(x)&&x.every(f=>AREA_FIELDS.includes(f));
+ const code=(v,master)=>TYPES.has(v)?v:Object.keys(master?.types??{}).find(k=>TYPES.has(k)&&master.types[k]===v);
+ function verifiedScope(source){
+  const rule=confirmedFixedEvents.get(source.id);
+  if(!rule)return null;
+  const fx=source.verifiedEffects;
+  const matchingFields=scope=>scope==null||validFields(scope)&&same([...scope].sort(),[...rule.fields].sort());
+  const matches=source.end===rule.end&&!source.foodAll&&
+   (source.officialSource==null||source.officialSource===rule.url)&&same(source.verifiedTarget,{type:[rule.type]})&&
+   plain(fx)&&Object.keys(fx).every(k=>Object.hasOwn(rule.effects,k))&&
+   Object.entries(rule.effects).every(([k,v])=>k==='fixedAreas'&&!Object.hasOwn(fx,k)||same(fx[k],v))&&
+   matchingFields(source.eligibleFields)&&matchingFields(source.fixedBerryFields);
+  return matches?{fields:[...rule.fields],url:rule.url}:fail('M1_EVENT_PROVENANCE_MISMATCH');
+ }
+ function inspectEvent({weekStart,eventId,fields}){
+  const {field,source}=fields??{};
+  if(typeof weekStart!=='string'||typeof eventId!=='string')return fail('M1_EVENT_OWNER_MISSING');
+  if(field&&!AREA_FIELDS.includes(field))return fail('M1_EVENT_FIELD_INVALID');
+  if(source==null){
+   const prefix='manual:'+weekStart,suffix=eventId.slice(prefix.length);
+   return eventId===prefix||eventId.startsWith(prefix)&&/^-[1-9][0-9]*$/.test(suffix)?
+    {status:'EVENT_READY',applicable:false,fixed:[],rows:[],unmodeled:[]}:fail('M1_EVENT_SOURCE_REQUIRED');
+  }
+  if(!plain(source)||source.id!==eventId||source.start!==weekStart||!eventId.endsWith(':'+weekStart)||
+   !/^pokesleep-tool:[\w \-]+:\d{4}-\d\d-\d\d$/.test(eventId)||
+   typeof source.upstreamRevision!=='string'||!source.upstreamRevision||
+   !plain(source.verifiedEffects)||!plain(source.verifiedTarget))
+   return fail('M1_EVENT_PROVENANCE_MISMATCH');
+  if(source.end!=null){
+   const start=Date.parse(weekStart+'T00:00:00Z'),end=Date.parse(source.end+'T00:00:00Z');
+   if(end-start!==7*86400000)return fail('M1_EVENT_PROVENANCE_MISMATCH');
+  }
+  const fx=source.verifiedEffects,target=source.verifiedTarget,verified=verifiedScope(source);
+  if(verified?.status==='BLOCKED')return verified;
+  if(Object.keys(target).some(k=>!['specialty','type'].includes(k))||
+   Object.hasOwn(target,'specialty')&&!['Berries','Ingredients','Skills','All'].includes(target.specialty)||
+   Object.hasOwn(target,'type')&&(!Array.isArray(target.type)||!target.type.length||
+    !unique(target.type)||target.type.some(t=>!TYPES.has(t))))
+   return fail('M1_EVENT_TARGET_UNVERIFIED');
+  if(MULTIPLIERS.some(k=>Object.hasOwn(fx,k)&&!valid(fx[k],.05,20))||
+   INTEGERS.some(k=>Object.hasOwn(fx,k)&&(!Number.isSafeInteger(fx[k])||fx[k]<0||fx[k]>1000)))
+   return fail('M1_EVENT_EFFECT_INVALID');
+  if(Object.entries(fx).some(([key,value])=>!['fixedBerries','fixedAreas'].includes(key)&&
+   (!/^[a-zA-Z][a-zA-Z0-9]{0,59}$/.test(key)||
+    !['string','boolean','number'].includes(typeof value)||
+    typeof value==='number'&&!valid(value,-10000,10000)||
+    typeof value==='string'&&value.length>100||
+    REFERENCE.has(key)&&key!=='energyFromDish'&&value<1||
+    ['extraIng','bigBerry'].includes(key)&&(typeof value!=='string'||!value||value.length>80))))
+   return fail('M1_EVENT_EFFECT_INVALID');
+  const scope=verified?.fields??source.eligibleFields;
+  const fixed=Object.hasOwn(fx,'fixedBerries')?fx.fixedBerries:[null,null,null];
+  if(!Array.isArray(fixed)||fixed.length!==3||fixed.some(t=>t!==null&&!TYPES.has(t))||
+   !unique(fixed.filter(Boolean)))return fail('M1_EVENT_EFFECT_INVALID');
+  const hasFixed=fixed.some(Boolean),areas=fx.fixedAreas;
+  if(Object.hasOwn(fx,'fixedAreas')&&(!Array.isArray(areas)||!areas.length||!unique(areas)||
+   areas.some(i=>!Number.isInteger(i)||!AREA_FIELDS[i])))return fail('M1_EVENT_EFFECT_INVALID');
+  if(scope!=null&&!validFields(scope))return fail('M1_EVENT_SCOPE_UNVERIFIED');
+  const berryScope=source.fixedBerryFields??scope;
+  if(areas&&!hasFixed||hasFixed&&(!source.end||!validFields(scope)||!validFields(berryScope)||
+    berryScope.some(f=>!scope.includes(f))||
+   areas&&!same(areas.map(i=>AREA_FIELDS[i]).sort(),[...berryScope].sort())))
+   return fail('M1_EVENT_SCOPE_UNVERIFIED');
+  if((scope||hasFixed)&&!field)return fail('M1_EVENT_FIELD_REQUIRED');
+  const applicable=!scope||scope.includes(field),fixedHere=hasFixed&&berryScope.includes(field);
+  if(fixedHere&&EX_FIELDS[field]?.mainTypes&&fixed[0]&&!EX_FIELDS[field].mainTypes.includes(fixed[0]))
+   return fail('M1_EVENT_FAVORITES_CONFLICT');
+  const rows=Object.entries(fx).filter(([key])=>key!=='fixedAreas').map(([key,value])=>{
+   let state;
+   if(!applicable||key==='fixedBerries'&&!fixedHere)state='OUTSIDE_FIELD';
+   else if(OUTSIDE.has(key))state='OUTSIDE_MODEL';
+   else if(REFERENCE.has(key))state=value===(key==='energyFromDish'?0:1)?'APPLIED':'REFERENCE';
+   else if(MULTIPLIERS.includes(key)||INTEGERS.includes(key)||key==='fixedBerries')state='APPLIED';
+   else state='BLOCKED';
+   return {key,value,state};
+  });
+  const blocked=rows.filter(row=>row.state==='BLOCKED').map(row=>row.key);
+  if(blocked.length)return {...fail('M1_EVENT_EFFECT_UNMODELED'),rows,unmodeled:blocked,fixed:fixedHere?fixed:[]};
+  return {status:'EVENT_READY',applicable,fixed:fixedHere?fixed:[],rows,
+   unmodeled:rows.filter(row=>row.state==='REFERENCE').map(row=>row.key)};
+ }
+ function omissionNames(keys){
+  const labels={skillIngredient:'食材獲得系スキルの個数補正',ingredientMagnet:'食材ゲットSの個数補正',
+   ingredientDraw:'食材セレクトSの個数補正',berryBurst:'きのみバースト倍率',energyFromDish:'料理のげんき回復'};
+  return keys.map(key=>Object.hasOwn(labels,key)?labels[key]:key).join('、');
+ }
+ function eventIssue(result){
+  const reasons={
+   M1_EVENT_OWNER_MISSING:'対象週とイベントを確認してください。',
+   M1_EVENT_SOURCE_REQUIRED:'イベントの補正データを確認できません。イベントを選択し直してください。',
+   M1_EVENT_PROVENANCE_MISMATCH:'イベント補正を原典と照合できません。イベントの最新データを確認してください。',
+   M1_EVENT_TARGET_UNVERIFIED:'補正対象のポケモンを確認できません。イベントの最新データを確認してください。',
+   M1_EVENT_FIELD_INVALID:'フィールドを確認し、イベント条件を保存してください。',
+   M1_EVENT_FIELD_REQUIRED:'補正の適用判定にフィールドが必要です。フィールドを選択してください。',
+   M1_EVENT_SCOPE_UNVERIFIED:'補正の適用範囲を確認できません。イベントの最新データを確認してください。',
+   M1_EVENT_EFFECT_INVALID:'補正の値または形式が不正です。イベントの最新データを確認してください。',
+   M1_EVENT_EFFECT_UNMODELED:'安全に分離できない補正があります。イベントの最新データを確認してください。',
+   M1_EVENT_FAVORITES_CONFLICT:'イベントの確定きのみとフィールドの条件が競合しています。',
+   EVENT_FAVORITE_BERRIES_UNKNOWN:'好物きのみ3種を確認し、イベント条件を保存してください。',
+   EX_EVENT_CONDITIONS_UNVERIFIED:'EXの好物きのみと週替わり効果を確認し、保存してください。'
+  };
+  return reasons[result?.reason]||'';
+ }
+ function needsBerrySetup(field,inspection){
+  return !!field&&(RANDOM_FIELDS.has(field)||!!inspection.fixed?.length);
+ }
+ function favoriteTypes(ctx,master,inspection=inspectEvent(ctx)){
+  if(inspection.status!=='EVENT_READY')return null;
+  const field=ctx.fields?.field;
+  const chosen=needsBerrySetup(field,inspection)?
+   ctx.savedBerrySetup?.types:FIELD_TYPES[field];
+  if(!Array.isArray(chosen)||chosen.length!==3)return null;
+  const types=chosen.map(v=>code(v,master));
+  return types.every(Boolean)&&unique(types)&&inspection.fixed.every((type,i)=>!type||type===types[i])?types:null;
+ }
  const neutral=Object.freeze({status:'EVENT_READY',official:false,dish:1,
   skillTrigger:1,ingredient:0,berry:0,skillLevel:0,potSize:1,
   carryLimitAdd:0,globalCarryLimitAdd:0,carryLimitMul:1,
@@ -41,55 +192,26 @@
    effect:setup.exEffect,...rules});
  }
  function event(ctx,master){
+  const verified=inspectEvent(ctx??{});
+  if(verified.status!=='EVENT_READY')return verified;
   const ex=exField(ctx,master);
   if(ex?.status==='BLOCKED')return ex;
-  if(typeof ctx?.weekStart!=='string'||typeof ctx?.eventId!=='string')
-   return fail('M1_EVENT_OWNER_MISSING');
-  const source=ctx.fields?.source;
-  if(source==null){
-   const prefix='manual:'+ctx.weekStart;
-   const suffix=ctx.eventId.slice(prefix.length);
-   // Multiple distinct user-created events can share the same week.
-   // Only same-week numeric suffixes are neutral manual events; never
-   // reinterpret an official/mismatched ID as a manual event.
-   if(ctx.eventId!==prefix&&
-    !(ctx.eventId.startsWith(prefix)&&/^-[1-9][0-9]*$/.test(suffix)))
-    return fail('M1_EVENT_SOURCE_REQUIRED');
-   return ex?Object.freeze({...neutral,ex}):neutral;
-  }
-  if(!plain(source)||source.id!==ctx.eventId||source.start!==ctx.weekStart||
-   !/^pokesleep-tool:[\w \-]+:\d{4}-\d\d-\d\d$/.test(source.id)||
-   typeof source.upstreamRevision!=='string'||!source.upstreamRevision||
-   !plain(source.verifiedEffects)||!plain(source.verifiedTarget))
-   return fail('M1_EVENT_PROVENANCE_MISMATCH');
-  const fx=source.verifiedEffects,unmodeled=Object.keys(fx).filter(k=>!known.has(k));
-  if(unmodeled.length)return Object.freeze({status:'BLOCKED',
-   reason:'M1_EVENT_EFFECT_UNMODELED',unmodeled});
-  const target=source.verifiedTarget;
-  if(Object.keys(target).some(k=>!['specialty','type'].includes(k))||
-   target.specialty!=null&&!['Berries','Ingredients','Skills'].includes(target.specialty)||
-   target.type!=null&&(!Array.isArray(target.type)||!target.type.length||
-    target.type.some(t=>typeof t!=='string')))
-   return fail('M1_EVENT_TARGET_UNVERIFIED');
-  const multipliers=['dish','skillTrigger','carryLimitMul','potSize'];
-  const integers=['ingredient','berry','skillLevel','carryLimitAdd','globalCarryLimitAdd'];
-  if(multipliers.some(k=>fx[k]!=null&&!valid(fx[k],.05,20))||
-   integers.some(k=>fx[k]!=null&&(!Number.isSafeInteger(fx[k])||fx[k]<0||fx[k]>1000)))
-   return fail('M1_EVENT_EFFECT_INVALID');
-  const fields={dish:fx.dish??1,skillTrigger:fx.skillTrigger??1,
-   ingredient:fx.ingredient??0,berry:fx.berry??0,
-   skillLevel:fx.skillLevel??0,carryLimitAdd:fx.carryLimitAdd??0,
-   globalCarryLimitAdd:fx.globalCarryLimitAdd??0,
-   carryLimitMul:fx.carryLimitMul??1,potSize:fx.potSize??1};
-  if(source.unknownEffects===true)return fail('M1_EVENT_SOURCE_UNVERIFIED');
-  return Object.freeze({status:'EVENT_READY',official:true,
-   sourceId:source.id,target:Object.freeze({...target}),
-   ...fields,...(ex?{ex}:{}),unmodeled:[],referenceOnly:true});
+  const favorites=favoriteTypes(ctx,master,verified);
+  if(ctx.fields?.field&&!favorites)return fail('EVENT_FAVORITE_BERRIES_UNKNOWN');
+  const source=ctx.fields?.source,fx=verified.applicable?source.verifiedEffects:{};
+  if(!verified.applicable)return Object.freeze({...neutral,...(ex?{ex}:{}),
+   ...(favorites?{favoriteTypes:favorites}:{}),...(source?{sourceId:source.id}:{}),rows:verified.rows});
+  return Object.freeze({...neutral,official:true,sourceId:source.id,target:source.verifiedTarget,
+   dish:fx.dish??1,skillTrigger:fx.skillTrigger??1,ingredient:fx.ingredient??0,berry:fx.berry??0,
+   skillLevel:fx.skillLevel??0,carryLimitAdd:fx.carryLimitAdd??0,globalCarryLimitAdd:fx.globalCarryLimitAdd??0,
+   carryLimitMul:fx.carryLimitMul??1,potSize:fx.potSize??1,
+   ...(ex?{ex}:{}),...(favorites?{favoriteTypes:favorites}:{}),
+   rows:verified.rows,unmodeled:verified.unmodeled});
  }
  const applies=(p,event)=>{
   if(!event.official)return false;
   const target=event.target;
-  return (target.specialty==null||p.skillSpecialty===target.specialty)&&
+  return (target.specialty==null||p.skillSpecialty===target.specialty||p.skillSpecialty==='All')&&
    (target.type==null||Array.isArray(target.type)&&
     typeof p.pokemonType==='string'&&target.type.includes(p.pokemonType));
  };
@@ -495,5 +617,5 @@
    successEnergy:day===6?level.sundaySuccess:level.weekdaySuccess,
    day,useCritical:true});
  }
- return Object.freeze({event,exField,applies,skillLevelBonus,withEvent,recipeEnergy,expectedTastyCast,extraFoodPolicy,keepsMeal,nextMealCredit,strategyMealCredit,potLimit,potCast,potProbability,spendPot,mixTasty,cook,forecastDraw,drawMean,windowDraw,mergeHeldDraws,collectDraws,mealFoodChance});
+ return Object.freeze({event,inspectEvent,eventIssue,omissionNames,favoriteTypes,needsBerrySetup,verifiedScope,HOLIDAY_ID,HOLIDAY_EFFECTS:holiday.effects,exField,applies,skillLevelBonus,withEvent,recipeEnergy,expectedTastyCast,extraFoodPolicy,keepsMeal,nextMealCredit,strategyMealCredit,potLimit,potCast,potProbability,spendPot,mixTasty,cook,forecastDraw,drawMean,windowDraw,mergeHeldDraws,collectDraws,mealFoodChance});
 });

@@ -245,3 +245,110 @@ test('C13-01: malformed roll distributions fail closed only when food bonus appl
  assert.equal(zero.status,'ROSTER_READY',zero.reason);
  assert.equal(Object.keys(zero.profiles[0].ratesByTeammateBonus[0].ingredientCountsPerHelp).length,0);
 });
+
+
+test('Maintenance 14: classify independent, out-of-model and unsafe effects',()=>{
+ const cases=[
+  [{dish:1.25,ingredient:1},'EVENT_READY',['APPLIED','APPLIED'],[]],
+  [{dreamShard:2},'EVENT_READY',['OUTSIDE_MODEL'],[]],
+  [{dish:1.25,skillIngredient:1.5},'EVENT_READY',['APPLIED','REFERENCE'],['skillIngredient']],
+  [{berryBurst:1.4},'EVENT_READY',['REFERENCE'],['berryBurst']],
+  [{energyFromDish:5},'EVENT_READY',['REFERENCE'],['energyFromDish']],
+  [{dish:1.25,futureBonus:true},'BLOCKED',['APPLIED','BLOCKED'],['futureBonus']],
+  [{futureBonus:true},'BLOCKED',['BLOCKED'],['futureBonus']],
+  [{bigBerry:'dependent',carryLimitAdd:8},'BLOCKED',['BLOCKED','APPLIED'],['bigBerry']],
+  [{extraIng:'nuts'},'BLOCKED',['BLOCKED'],['extraIng']],
+  [{dish:null},'BLOCKED',[],[]],
+  [{berryBurst:.5},'BLOCKED',[],[]],
+  [{dreamShard:'2'},'BLOCKED',[],[]]
+ ];
+ for(const [effects,status,states,unmodeled] of cases){
+  const result=event(effects);
+  assert.equal(result.status,status,JSON.stringify(effects));
+  assert.deepEqual(Array.from(result.rows??[],x=>x.state),states);
+  assert.deepEqual([...(result.unmodeled??[])],unmodeled);
+ }
+ assert.equal(event({dish:1.5},{type:['invalid']}).reason,'M1_EVENT_TARGET_UNVERIFIED');
+ assert.equal(event({dish:1.5,skillIngredient:1.5}).dish,1.5);
+});
+
+test('Maintenance 14: Holiday 2026 field scope and profile expectations including EX stacking',()=>{
+ const week='2026-12-21',id='pokesleep-tool:holiday 2026:'+week;
+ const source={id,start:week,end:'2026-12-28',upstreamRevision:'59b08da54e29bcda9f877be31dc832a4618bdc1a',
+  verifiedTarget:{type:['ice']},verifiedEffects:{ingredient:1,skillTrigger:1.25,skillLevel:3,
+   dreamShard:2,fixedBerries:['ice',null,null],fixedAreas:[0,7]}};
+ const master={types:{ice:'こおり',fire:'ほのお',water:'みず',fairy:'フェアリー',flying:'ひこう'}};
+ const ready=(field,types=['ice','fire','water'],exEffect='skill',metadata=source)=>
+  lite.event({weekStart:week,eventId:id,fields:{field,source:metadata},
+   savedBerrySetup:{types,exEffect}},master);
+ assert.equal(ready('').reason,'M1_EVENT_FIELD_REQUIRED');
+ assert.equal(ready('ワカクサ本島',['ice','','']).reason,'EVENT_FAVORITE_BERRIES_UNKNOWN');
+ assert.equal(ready('ワカクサ本島',['ice','ice','water']).status,'BLOCKED');
+ assert.equal(ready('ワカクサ本島',['fire','ice','water']).status,'BLOCKED');
+ assert.equal(ready('ワカクサ本島',undefined,undefined,{...source,end:'2026-12-29'}).status,'BLOCKED');
+ assert.equal(ready('ワカクサ本島',undefined,undefined,{
+  ...source,verifiedEffects:{...source.verifiedEffects,skillLevel:2}}).reason,'M1_EVENT_PROVENANCE_MISMATCH');
+ const profile={id:'p0',skillCode:'Charge Strength M',skillSpecialty:'Skills',pokemonType:'ice',
+  selectedMainSkillLevel:2,carryLimit:42,berryEnergyPerItem:100,
+  ratesByTeammateBonus:[{helpSeconds:3000,skillProbabilityPerEligibleHelp:.16,
+   ingredientProbabilityPerHelp:.25,ingredientCountsPerHelp:{apple:.5},
+   ingredientRollsPerHelp:{apple:.25},berryItemsPerHelp:1,berryCountPerBerryHelp:1,berryEnergyPerHelp:100}]};
+ const p=(field,types,exEffect,base=profile)=>{
+  const applied=ready(field,types,exEffect);
+  assert.equal(applied.status,'EVENT_READY',applied.reason);
+  const roster=lite.withEvent([base],applied,values);
+  assert.equal(roster.status,'ROSTER_READY',roster.reason);
+  return roster.profiles[0];
+ };
+ const normal=p('ワカクサ本島'),ex=p('ワカクサ本島EX'),cyan=p('シアンの砂浜EX',['water','fire','ice'],'berry');
+ assert.equal(normal.ratesByTeammateBonus[0].skillProbabilityPerEligibleHelp,.20);
+ assert.equal(normal.ratesByTeammateBonus[0].ingredientCountsPerHelp.apple,.75);
+ assert.equal(normal.selectedMainSkillLevel,5);
+ assert.equal(ex.ratesByTeammateBonus[0].helpSeconds,2700);
+ assert.equal(ex.ratesByTeammateBonus[0].skillProbabilityPerEligibleHelp,.20);
+ assert.equal(ex.selectedMainSkillLevel,6);
+ const exIngredient=p('ワカクサ本島EX',undefined,'ingredient',{...profile,skillSpecialty:'All'});
+ assert.equal(exIngredient.ratesByTeammateBonus[0].ingredientCountsPerHelp.apple,.875);
+ const capped=p('ワカクサ本島EX',undefined,'skill',{...profile,selectedMainSkillLevel:7});
+ assert.equal(capped.selectedMainSkillLevel,7);
+ assert.equal(cyan.ratesByTeammateBonus[0].ingredientCountsPerHelp.apple,.5);
+ assert.equal(cyan.ratesByTeammateBonus[0].skillProbabilityPerEligibleHelp,.16);
+ assert.equal(cyan.berryEnergyPerItem,120);
+ assert.equal(cyan.selectedMainSkillLevel,2);
+ const fields={
+  'シアンの砂浜':['water','fairy','flying'],'トープ洞窟':['fire','ground','rock'],
+  'ウノハナ雪原':['ice','normal','dark'],'ラピスラズリ湖畔':['grass','fighting','psychic'],
+  'ゴールド旧発電所':['electric','ghost','steel'],'アンバー渓谷':['poison','bug','dragon']
+ };
+ for(const [field,favorites] of Object.entries(fields)){
+  const result=ready(field);
+  assert.equal(result.status,'EVENT_READY',result.reason);
+  assert.deepEqual([...result.favoriteTypes],favorites);
+  assert(result.rows.every(r=>r.state==='OUTSIDE_FIELD'));
+  assert.equal(p(field),profile);
+ }
+});
+
+test('Maintenance 14: verified two-slot rule, range mismatches and F3 feasibility boundary',()=>{
+ const m3=load('f3/f3-m3-event-v131.js'),field='トープ洞窟';
+ const ctx=official({fixedBerries:['fire',null,'ice'],fixedAreas:[2],potSize:1.5});
+ const s=ctx.fields.source;
+ s.eligibleFields=[field];
+ s.end='2026-08-17';
+ ctx.fields.field=field;
+ ctx.savedBerrySetup={types:['fire','ghost','ice']};
+ const m3Input={weekStart:ctx.weekStart,eventId:ctx.eventId,source:s,field,berrySetup:ctx.savedBerrySetup,potCapacity:57};
+ const result=m3.resolve(m3Input,lite);
+ assert.equal(result.effectivePot,85);
+ assert.deepEqual([...result.event.favoriteTypes],['fire','ghost','ice']);
+ assert.equal(m3.resolve({...m3Input,berrySetup:{types:['fire','ice','ghost']}},lite).status,'BLOCKED');
+ assert.equal(m3.resolve({...m3Input,source:{...s,eligibleFields:null}},lite).reason,'M1_EVENT_SCOPE_UNVERIFIED');
+ assert.equal(m3.resolve({...m3Input,source:{...s,eligibleFields:['ワカクサ本島']}},lite).reason,'M1_EVENT_SCOPE_UNVERIFIED');
+ assert.equal(m3.resolve({...m3Input,source:{...s,verifiedEffects:{fixedBerries:['fire',null,'fire']}}},lite).reason,'M1_EVENT_EFFECT_INVALID');
+ const reference=m3.resolve({...m3Input,source:{...s,verifiedEffects:{...s.verifiedEffects,ingredientDraw:1.5}}},lite);
+ assert.equal(reference.effectivePot,85);
+ assert.equal(m3.adjust([],reference.event,lite,values).reason,'M3_PRODUCTION_REFERENCE_ONLY');
+ const all=event({skillTrigger:1.25},{specialty:'Berries'});
+ assert.equal(lite.applies({skillSpecialty:'All'},all),true);
+ assert.equal(lite.applies({skillSpecialty:'Ingredients'},all),false);
+});

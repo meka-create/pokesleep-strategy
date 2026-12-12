@@ -838,11 +838,10 @@ function updateF2SourceOffer(){
  const button=$('#f2-update-source'),old=eventInfo.source;
  const latest=old&&eventCandidates.find(x=>x.id===old.id&&x.start===eventInfo.start);
  const changed=!!latest&&latest.upstreamRevision&&
-  (latest.upstreamRevision!==old.upstreamRevision)&&
   JSON.stringify({name:latest.name,effects:latest.verifiedEffects,target:latest.verifiedTarget,
-   bonus:latest.bonus,daily:latest.dailyDrowsy})!==
+   fields:latest.eligibleFields,fixed:latest.fixedBerryFields,foodAll:latest.foodAll,daily:latest.dailyDrowsy})!==
   JSON.stringify({name:old.name,effects:old.verifiedEffects,target:old.verifiedTarget,
-   bonus:old.bonus,daily:old.dailyDrowsy});
+   fields:old.eligibleFields,fixed:old.fixedBerryFields,foodAll:old.foodAll,daily:old.dailyDrowsy});
  button.hidden=!changed||!!pendingEventSource||manualSourceRequested;
 }
 function populateEventOptions(){
@@ -904,17 +903,31 @@ function importPrepFromU2(){
 }
 // User-confirmed weekly values are separate from the event bonus.
 const BERRY_TYPES=['ノーマル','ほのお','みず','でんき','くさ','こおり','かくとう','どく','じめん','ひこう','エスパー','むし','いわ','ゴースト','ドラゴン','あく','はがね','フェアリー'];
-const RANDOM_FIELD=new Set(['ワカクサ本島','ワカクサ本島EX','シアンの砂浜EX']);
-function needBerryEntry(){
- return RANDOM_FIELD.has($('#event-field').value)||Boolean(currentEventChoice()?.changesBerries);
+const BERRY_IDS=['e6-berry-main','e6-berry-sub1','e6-berry-sub2'];
+const eventLite=window.PokeM1LiteEnergyV128;
+function eventModelInput(info){
+ return {weekStart:info.start,eventId:info.source?.id||'manual:'+info.start,
+  fields:{source:info.source,field:info.field},savedBerrySetup:info.berrySetup};
 }
+function formEventInfo(){
+ const start=$('#event-start').value,source=currentEventChoice();
+ return {start,field:$('#event-field').value,source:source?.start===start||pendingEventSource?source:null};
+}
+function berryRules(info){
+ const result=eventLite.inspectEvent(eventModelInput(info));
+ const fixed=result.fixed||[];
+ return {fixed,result,visible:eventLite.needsBerrySetup(info.field,result)};
+}
+function needBerryEntry(){return berryRules(formEventInfo()).visible;}
 function needsEX(){return $('#event-field').value.endsWith('EX');}
-function validBerrySetup(b,field=$('#event-field').value){
- if(field.endsWith('EX'))return PokeM1LiteEnergyV128.exField(
-  {fields:{field},savedBerrySetup:b},PokeMaster)?.status==='EX_READY';
- return b&&Array.isArray(b.types)&&b.types.length===3&&
-  new Set(b.types).size===3&&b.types.every(t=>BERRY_TYPES.includes(t));
+function validBerrySetup(b,info){
+ const input=eventModelInput({...info,berrySetup:b});
+ const rules=berryRules(info);
+ if(!rules.visible)return !b;
+ return !!eventLite.favoriteTypes(input,PokeMaster,{status:'EVENT_READY',fixed:rules.fixed})&&
+  (!info.field.endsWith('EX')||eventLite.exField(input,PokeMaster)?.status==='EX_READY');
 }
+function berryType(value){return PokeMaster.types[value]||value;}
 // Report all selected slots sharing an actual berry type; empty slots are not duplicates.
 // Save rejects only duplicates, while missing weekly fields may still be partially saved.
 function e6DuplicateBerryControlIds(){
@@ -930,24 +943,42 @@ function e6DuplicateBerryControlIds(){
  return ids.filter(id=>duplicated.has(id));
 }
 let berryFormField;
-function showBerrySetup(){
- berryFormField=$('#event-field').value;
- const show=needBerryEntry();
- $('#e6-berry-settings').hidden=!show;
+function showBerrySetup(restoring=false){
+ const info=formEventInfo(),rules=berryRules(info);
+ const previousField=berryFormField;
+ const changedEX=previousField!==info.field&&previousField?.endsWith('EX')&&info.field.endsWith('EX');
+ berryFormField=info.field;
+ const locked=rules.fixed.filter(Boolean).map(berryType);
+ for(const [i,id] of BERRY_IDS.entries()){
+  const select=$('#'+id),fixed=rules.fixed[i],wasFixed=select.dataset.fixed;
+  if(fixed)select.value=berryType(fixed);
+  else if(!rules.visible||!restoring&&(wasFixed||changedEX&&i===0)||locked.includes(select.value))
+   select.value='';
+  if(!restoring&&i===0&&info.field==='シアンの砂浜EX'&&select.value&&
+   !['フェアリー','ひこう','みず'].includes(select.value))select.value='';
+  select.disabled=!!fixed;
+  select.dataset.fixed=fixed||'';
+  refreshSelect(id);
+ }
+ const ex=$('#e6-ex-effect');
+ if(!needsEX()||!restoring&&previousField&&previousField!==info.field)ex.value='';
+ refreshSelect('e6-ex-effect');
+ $('#e6-berry-settings').hidden=!rules.visible;
  $('#e6-ex-effect-field').hidden=!needsEX();
 }
 function readBerryEntry(){
  if(!needBerryEntry())return null;
- return {types:['#e6-berry-main','#e6-berry-sub1','#e6-berry-sub2'].map(id=>$(id).value),
+ return {types:BERRY_IDS.map(id=>$('#'+id).value),
   exEffect:needsEX()?$('#e6-ex-effect').value:null};
 }
 function applySavedBerryEntry(){
  const b=eventInfo.berrySetup;
- for(const [i,id] of ['#e6-berry-main','#e6-berry-sub1','#e6-berry-sub2'].entries())
-  $(id).value=Array.isArray(b?.types)&&BERRY_TYPES.includes(b.types[i])?b.types[i]:'';
+ for(const [i,id] of BERRY_IDS.entries()){
+  const value=berryType(b?.types?.[i]);
+  $('#'+id).value=BERRY_TYPES.includes(value)?value:'';
+ }
  $('#e6-ex-effect').value=['berry','ingredient','skill'].includes(b?.exEffect)?b.exEffect:'';
- showBerrySetup();
- for(const id of ['e6-berry-main','e6-berry-sub1','e6-berry-sub2','e6-ex-effect'])refreshSelect(id);
+ showBerrySetup(true);
 }
 for(const id of ['e6-berry-main','e6-berry-sub1','e6-berry-sub2']){
  const el=$('#'+id);
@@ -957,7 +988,7 @@ for(const id of ['e6-berry-main','e6-berry-sub1','e6-berry-sub2']){
 function conditionBlocksForPlanning(){
  if(!e3Selected||!validWeek(eventInfo.start))return true;
  return eventBlockers().length>0||!e3Conditions()||
-  (needBerryEntry()&&!validBerrySetup(eventInfo.berrySetup));
+  !validBerrySetup(eventInfo.berrySetup,eventInfo);
 }
 function planningWindow(){return eventPhase()!=='ended';}
 function canPlanNow(){return planningWindow()&&!conditionBlocksForPlanning()&&hasFutureSlot();}
@@ -985,13 +1016,26 @@ function updateEventConditionSummary(){
  const source=currentEventChoice(),panel=$('#e6-bonus-panel');
  const list=$('#e6-bonus-list');list.replaceChildren();
  if(!source){panel.hidden=true;return;}
- const items=(typeof source.bonus==='string'?source.bonus:'').split('／').map(v=>v.trim()).filter(Boolean);
- for(const item of items){
-  const li=document.createElement('li');li.textContent=item;list.append(li);
+ const checked=berryRules(formEventInfo()).result;
+ const add=value=>{const li=document.createElement('li');li.textContent=value;list.append(li);};
+ const target=source.verifiedTarget;
+ if(checked.rows&&target?.type?.length)add('対象タイプ：'+target.type.map(berryType).join('・'));
+ if(checked.rows&&target?.specialty)add('対象のとくい：'+({
+  Skills:'スキル',Ingredients:'食材',Berries:'きのみ',All:'オール'
+ })[target.specialty]);
+ if(source.foodAll&&checked.status==='EVENT_READY'&&checked.applicable)add('すべての料理カテゴリで調理可能');
+ const states={OUTSIDE_FIELD:'（このフィールドは対象外）',OUTSIDE_MODEL:'（作戦計算の対象外）',
+  REFERENCE:'（計算に未反映）',BLOCKED:'（安全に分離できないため計算不可）'};
+ for(const {key,value,state} of checked.rows||[]){
+  const name=PokeE7F2Catalog.effectLabel(key);
+  const detail=key==='fixedBerries'?value.map(t=>t?berryType(t)+(t==='ice'?'（チーゴのみ）':''):'未確定').join('、'):
+   typeof value==='number'?(value>0&&['dish','potSize','skillTrigger','dreamShard','skillIngredient','ingredientMagnet','ingredientDraw','berryBurst','carryLimitMul'].includes(key)?'×':'＋')+value:
+   String(value);
+  add(name+' '+detail+(states[state]||'（計算に反映）'));
  }
- if(source.unknownEffects&&!items.includes('その他の補正あり')&&!items.includes('補正内容は要確認')){
-  const li=document.createElement('li');li.textContent='その他の補正あり';list.append(li);
- }
+ const issue=eventLite.eventIssue(checked);
+ if(issue)add(issue);
+ if(!list.children.length)add('補正の追加なし');
  if(Array.isArray(source.dailyDrowsy)&&source.dailyDrowsy.length){
    const li=document.createElement('li');
    li.textContent='日別ねむけパワー補正：'+source.dailyDrowsy.map(x=>x.day.slice(5).replace('-','/')+' ×'+x.bonus).join('、')+'（週間エナジーには未加算）';
@@ -1007,8 +1051,7 @@ $('#event-source-select').addEventListener('change',()=>{
   if(validWeek(date)&&e7TryRecall({weekStart:date,id:'manual:'+date},populateEventOptions))return;
   pendingEventSource=null;
   manualSourceRequested=Boolean(eventInfo.source);
-  for(const id of ['#e6-berry-main','#e6-berry-sub1','#e6-berry-sub2','#e6-ex-effect'])$(id).value='';
-  showBerrySetup();
+
  }else{
   const source=eventCandidates.find(x=>x.id===id)||
    (eventInfo.source?.id===id?eventInfo.source:null)||
@@ -1024,10 +1067,6 @@ $('#event-source-select').addEventListener('change',()=>{
   manualSourceRequested=false;
   $('#event-start').value=eventStartBeforeChange=source.start;
   if(source.foodAll)$('#event-food').value='all';
-  if(source.id!==eventInfo.source?.id){
-   for(const id of ['#e6-berry-main','#e6-berry-sub1','#e6-berry-sub2','#e6-ex-effect'])$(id).value='';
-  }
-  showBerrySetup();
   if(before&&before!==source.start){
    // A new event must not inherit old field/food; known all-category override is safe.
    $('#event-food').value=source.foodAll?'all':'';
@@ -1035,6 +1074,7 @@ $('#event-source-select').addEventListener('change',()=>{
    refreshSelect('event-food');refreshSelect('event-field');
   }
  }
+ showBerrySetup();
  updateEventConditionSummary();
  e6UpdateFieldArt();
  render();
@@ -1055,6 +1095,8 @@ function activateF2Catalog(catalog){
   try{return {...base,...F2.candidate(source,catalog)};}catch(e){return null;}
  }).filter(Boolean);
  if(!enriched.length)throw Error('No validated F2 event candidates');
+ if(!enriched.some(x=>x.id===eventLite.HOLIDAY_ID))enriched.push(F2.holidayCandidate());
+ enriched.sort((a,b)=>a.start.localeCompare(b.start)||a.name.localeCompare(b.name));
  eventCandidates=enriched;
  // Catalog refresh never mutates e3Selected, eventInfo, ledger, adopted plan or stock.
  populateEventOptions();
@@ -1080,6 +1122,7 @@ $('#f2-update-source').addEventListener('click',()=>{
  if(!latest||!latest.upstreamRevision)return;
  pendingEventSource=structuredClone(latest);
  manualSourceRequested=false;
+ showBerrySetup();
  updateEventConditionSummary();
  render(); // The existing Save button explicitly confirms updated metadata.
 });
@@ -1435,7 +1478,11 @@ function eventBlockers(){
  if(!validWeek(eventInfo.start))missing.push('対象週');
  if(!eventInfo.field)missing.push('フィールド');
  if(!['curry','salad','dessert','all'].includes(eventInfo.food))missing.push('料理カテゴリ');
- if(needBerryEntry()&&!validBerrySetup(eventInfo.berrySetup))missing.push(needsEX()?'きのみ・EXの週条件':'きのみ');
+ if(eventInfo.field){
+  const checked=berryRules(eventInfo).result;
+  if(checked.status!=='EVENT_READY')missing.push('イベント補正');
+  else if(!validBerrySetup(eventInfo.berrySetup,eventInfo))missing.push(needsEX()?'きのみ・EXの週条件':'きのみ');
+ }
  return missing;
 }
 // The E3/E4 state wrapper replaces render after listeners are registered.
@@ -1453,12 +1500,6 @@ function eventBlockers(){
       }))return;
    eventStartBeforeChange=date;
   }
-  const field=$('#event-field').value;
-  if(field!==berryFormField&&(field.endsWith('EX')||berryFormField?.endsWith('EX'))){
-   for(const id of ['e6-berry-main','e6-berry-sub1','e6-berry-sub2','e6-ex-effect']){
-    $('#'+id).value='';refreshSelect(id);
-   }
-  }
   showBerrySetup();updateEventConditionSummary();e6UpdateFieldArt();render();
  }));
  ['e6-berry-main','e6-berry-sub1','e6-berry-sub2','e6-ex-effect'].forEach(id=>$('#'+id).addEventListener('change',()=>render()));
@@ -1468,6 +1509,10 @@ $('#event-save').onclick=()=>{
  const d=$('#event-start').value;
  if(!validWeek(d)||(pendingEventSource&&pendingEventSource.start!==d)){
   $('#event-details').dataset.validate='true';e6RevealConditionIssues('SET_EVENT');return;
+ }
+ const rules=berryRules(formEventInfo());
+ if(rules.fixed.some((type,i)=>type&&$('#'+BERRY_IDS[i]).value!==berryType(type))){
+  showToast('イベントの確定きのみと選択値が一致しません。イベント条件を開き直してください。',true);return;
  }
  const dup=e6DuplicateBerryControlIds();
  if(dup.length){
@@ -1489,7 +1534,7 @@ $('#event-save').onclick=()=>{
  const next={start:d,field:$('#event-field').value,food:$('#event-food').value,camp:switchOn('event-camp'),
   source,prep,berrySetup:readBerryEntry()};
  if(next.start!==eventInfo.start){
-  if(next.field===eventInfo.field)next.field='';
+  if(next.field===eventInfo.field){next.field='';next.berrySetup=null;}
   if(next.food===eventInfo.food)next.food='';
  }
  const changed=JSON.stringify(next)!==JSON.stringify(eventInfo);
@@ -1554,8 +1599,7 @@ $('#event-save').onclick=()=>{
  const info=eventInfo,missing=[];
  if(!info.field)missing.push('フィールド');
  if(!['curry','salad','dessert','all'].includes(info.food))missing.push('料理カテゴリ');
- const need=RANDOM_FIELD.has(info.field)||Boolean(info.source?.changesBerries),b=info.berrySetup;
- if(need&&!validBerrySetup(b,info.field))
+ if(info.field&&!validBerrySetup(info.berrySetup,info))
   missing.push(info.field.endsWith('EX')?'きのみ・EXの週条件':'きのみ');
  let wrotePlan=false,wroteLedger=false;
  try{
