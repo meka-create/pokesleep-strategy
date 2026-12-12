@@ -339,9 +339,13 @@ test('C13-03-01: regular and both EX use already-adjusted skill level/rate, no f
   assert(Math.abs(q.ratesByTeammateBonus[0].skillProbabilityPerEligibleHelp-.15)<1e-9);
   assert(Math.abs(skillValues.ingredientMagnetReference(q,.6,mean)-.6*24*mean)<1e-9);
  }
- const bad=lite.event({weekStart,eventId,fields:{source:{id:eventId,start:weekStart,
+ const reference=lite.event({weekStart,eventId,fields:{field:'シアンの砂浜',source:{id:eventId,start:weekStart,
   upstreamRevision:'fixed',verifiedEffects:{ingredientMagnet:2},verifiedTarget:{},unknownEffects:false}}},master);
- assert.equal(bad.status,'BLOCKED');
+ assert.equal(reference.status,'EVENT_READY',reference.reason);
+ assert.deepEqual([...reference.unmodeled],['ingredientMagnet']);
+ const result=lite.withEvent([p],reference,skillValues);
+ assert.equal(result.status,'ROSTER_READY',result.reason);
+ assert(Math.abs(skillValues.ingredientMagnetReference(result.profiles[0],.6,mean)-.6*21*mean)<1e-9);
 });
 
 test('I01/I02: actual game-week collection boundaries distinguish current production from carry',()=>{

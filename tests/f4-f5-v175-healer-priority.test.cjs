@@ -800,3 +800,34 @@ test('Maintenance 08: final F4/F5 candidates use the same extra food score as th
  assert.equal(mealCount(midB),14);
  assert.deepEqual([...midA.slots.slice(0,midA.anchorIndex)],[...midB.slots.slice(0,midB.anchorIndex)]);
 });
+
+
+test('Maintenance 14: legal F4 and F5 reference predictions retain the applied bonuses',()=>{
+ const fixed={
+  id:'pokesleep-tool:synthetic fixed event:'+W,start:W,end:'2026-12-14',
+  upstreamRevision:'a'.repeat(40),eligibleFields:['ワカクサ本島'],
+  verifiedTarget:{type:['grass']},verifiedEffects:{fixedBerries:['grass','fire',null],ingredient:1,dish:1.25}
+ };
+ const stock=flatStock,field='ワカクサ本島',types=['grass','fire','water'];
+ const build=(at,source)=>v177Context(A,at,{f:field,source,types,stock});
+ const withOmission={...fixed,verifiedEffects:{...fixed.verifiedEffects,berryBurst:1.4}};
+ const withoutBonuses={...fixed,verifiedEffects:{fixedBerries:['grass','fire',null]}};
+ const before=full(build(PRE,fixed)).result;
+ const reference=full(build(PRE,withOmission)).result;
+ const neutral=full(build(PRE,withoutBonuses)).result;
+ for(const plan of [before,reference,neutral])assertProposal(plan);
+ assert.deepEqual([...reference.favoriteTypes],types);
+ assert.deepEqual([...reference.eventOmissions],['berryBurst']);
+ assert(!before.eventOmissions);
+ assert.equal(reference.expectedEnergy,before.expectedEnergy);
+ assert.equal(JSON.stringify(reference.slots),JSON.stringify(before.slots));
+ assert(reference.expectedEnergy>neutral.expectedEnergy);
+ const adopted=remaining(build(MID,fixed));
+ const during=remaining(build(MID,withOmission));
+ const midNeutral=remaining(build(MID,withoutBonuses));
+ for(const plan of [adopted,during,midNeutral])assertProposal(plan);
+ assert.deepEqual([...during.eventOmissions],['berryBurst']);
+ assert.equal(during.expectedRemainingEnergy,adopted.expectedRemainingEnergy);
+ assert.equal(JSON.stringify(during.slots),JSON.stringify(adopted.slots));
+ assert(during.expectedRemainingEnergy>midNeutral.expectedRemainingEnergy);
+});

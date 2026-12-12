@@ -1207,6 +1207,129 @@ try:
         expect(replan).to_be_hidden()
         reconfirm_context.close()
         print('F-I01 Chromium: 178 apples / 86 breakfast, same-count reconfirmation, partial undo and new F5 PASS')
+
+        # Maintenance 14: same real F4/F5 entry points, with a verified
+        # independent omitted multiplier and a scoped source update.
+        ref_context=browser.new_context(viewport={'width':350,'height':852},timezone_id='Asia/Tokyo')
+        ref=ref_context.new_page()
+        ref_id='pokesleep-tool:synthetic separation:'+week
+        ref_source={
+            'id':ref_id,'start':week,'end':'2026-11-23','name':'補正分類テスト',
+            'upstreamRevision':'a'*40,'verifiedTarget':{},
+            'verifiedEffects':{'dish':1.25,'berryBurst':1.4},'eligibleFields':None
+        }
+        ref_seed={
+            **seed,'pokesleep-strategy-u3-e3-v1:selected':json.dumps({'weekStart':week,'id':ref_id}),
+            key('conditions',ref_id):json.dumps(record(ref_id,ref_source)),
+            key('plan',ref_id):json.dumps(plan(ref_id,ref_source))
+        }
+        ref_timeline=timeline_key.replace(quote(event,safe=''),quote(ref_id,safe=''))
+        ref_seed[ref_timeline]=json.dumps(inventory(ref_id))
+        ref_context.route('https://api.github.com/repos/nitoyon/pokesleep-tool/commits/main',
+                          lambda route:route.fulfill(status=503))
+        ref.goto(BASE,wait_until='domcontentloaded')
+        ref.evaluate('entries=>Object.entries(entries).forEach(([k,v])=>localStorage.setItem(k,v))',ref_seed)
+        ref.reload(wait_until='domcontentloaded')
+        expect(ref.get_by_text('参考計算。きのみバースト倍率は未反映です。',exact=False)).to_be_visible()
+        ref.locator('#e3-next').click()
+        expect(ref.locator('#review-dialog')).to_contain_text('きのみバースト倍率は未反映')
+        take=ref.locator('#review-adopt')
+        expect(take).to_have_text('未反映の補正を了承して採用')
+        real_key=ref.evaluate('([w,id])=>PokeF4CRealStoreV112.key("plan",w,id)',[week,ref_id])
+        assert ref.evaluate('k=>localStorage.getItem(k)',real_key) is None
+        take.click()
+        expect(ref.locator('#review-dialog')).to_be_hidden()
+        ref_saved=ref.evaluate('k=>localStorage.getItem(k)',real_key)
+        assert json.loads(ref_saved)['eventOmissions']==['berryBurst']
+        ref.reload(wait_until='domcontentloaded')
+        expect(ref.locator('#week-plan-body')).to_be_visible()
+        ref.locator('#e161-energy-toggle').click()
+        expect(ref.locator('#e159-adopted-energy')).to_contain_text('きのみバースト倍率は未反映')
+        ref.evaluate("""k=>{
+            const data=JSON.parse(localStorage.getItem(k));
+            data.currentInventory.savedAt='2026-11-18T13:35:00+09:00';
+            data.currentInventory.revision='fresh-reference-stock';
+            localStorage.setItem(k,JSON.stringify(data));
+        }""",ref_timeline)
+        ref.goto(BASE.replace('2026-11-16T00:10','2026-11-18T13:40'),wait_until='domcontentloaded')
+        ref.locator('#e3-next[data-action="F5_REPROPOSE"]').click()
+        expect(take).to_have_text('未反映の補正を了承して採用')
+        take.click()
+        expect(ref.locator('#review-dialog')).to_be_hidden()
+        partial_key=ref.evaluate('([w,id])=>PokeF5MidweekV119.key({weekStart:w,eventId:id})',[week,ref_id])
+        partial=ref.evaluate('k=>JSON.parse(localStorage.getItem(k))',partial_key)
+        assert partial['eventOmissions']==['berryBurst']
+        assert partial['priorEventOmissions']==['berryBurst']
+        assert ref.evaluate('k=>localStorage.getItem(k)',real_key)==ref_saved
+        baseline=json.loads(ref_saved)
+        for i in range(partial['anchorIndex']+1):
+            assert partial['slots'][i]['teamIds']==baseline['slots'][i]['teamIds']
+            assert partial['slots'][i]['recipeId']==baseline['slots'][i]['recipeId']
+            if i<partial['anchorIndex']:
+                assert partial['slots'][i].get('energyForecast')==baseline['slots'][i].get('energyForecast')
+
+        # A catalog refresh can change the offered calculation without changing
+        # any conditions, notifications, predictions, or stock already saved.
+        update={'sha':'b'*40,'effects':{'dish':1.5,'unknownTradeoff':True}}
+        def reference_update(route):
+            url=route.request.url
+            if url.endswith('/commits/main'):
+                payload={'sha':update['sha']}
+            elif url.endswith('/src/data/event.json'):
+                payload={'bonus':[{'name':'synthetic separation','start':week+'T04:00:00',
+                    'end':'2026-11-23T04:00:00','target':{},'effects':update['effects']}],'drowsy':[]}
+            else:
+                payload={'events':{'synthetic separation':'補正分類テスト'}}
+            route.fulfill(json=payload,headers={'access-control-allow-origin':'*'})
+        commits='https://api.github.com/repos/nitoyon/pokesleep-tool/commits/main'
+        ref_context.unroute(commits)
+        ref_context.route(commits,reference_update)
+        ref_context.route('https://raw.githubusercontent.com/nitoyon/pokesleep-tool/**',reference_update)
+        dot=ref.locator('#e6-footer-plan')
+        offer=ref.locator('#f2-update-source')
+        stock_before=ref.evaluate('k=>localStorage.getItem(k)',ref_timeline)
+        saved_conditions=ref.evaluate('k=>localStorage.getItem(k)',key('conditions',ref_id))
+        def reload_with_offer():
+            ref.reload(wait_until='domcontentloaded')
+            ref.locator('#week-plan-body').wait_for(state='visible')
+            ref.locator('#event-details').evaluate('(el)=>el.open=true')
+            offer.wait_for(state='visible')
+        reload_with_offer()
+        expect(dot).to_have_attribute('data-reproposal','false')
+        assert ref.evaluate('k=>localStorage.getItem(k)',key('conditions',ref_id))==saved_conditions
+        assert ref.evaluate('k=>JSON.parse(localStorage.getItem(k))',partial_key)==partial
+        offer.click()
+        expect(dot).to_have_attribute('data-reproposal','false')
+        ref.locator('#event-save').click()
+        expect(dot).to_have_attribute('data-reproposal','true')
+        ref.locator('#e3-next[data-action="F5_REPROPOSE"]').click()
+        expect(ref.locator('#e3-warning')).to_contain_text('安全に分離できない補正')
+        assert ref.locator('#review-dialog').is_hidden()
+        assert ref.evaluate('k=>JSON.parse(localStorage.getItem(k))',partial_key)==partial
+        assert ref.evaluate('k=>localStorage.getItem(k)',ref_timeline)==stock_before
+        ref.locator('#e3-undo').click()
+        ref.locator('#e7-feedback-ok').click()
+        expect(dot).to_have_attribute('data-reproposal','false')
+        assert ref.evaluate('k=>localStorage.getItem(k)',key('conditions',ref_id))==saved_conditions
+
+        update.update(sha='c'*40,effects={'dish':1.5})
+        reload_with_offer()
+        expect(dot).to_have_attribute('data-reproposal','false')
+        offer.click()
+        ref.locator('#event-save').click()
+        expect(dot).to_have_attribute('data-reproposal','true')
+        ref.locator('#e3-next[data-action="F5_REPROPOSE"]').click()
+        expect(take).to_have_text('この作戦を採用')
+        expect(ref.locator('#review-dialog')).to_contain_text('過去・活動中の予測に参考計算を含みます')
+        take.click()
+        expect(ref.locator('#review-dialog')).to_be_hidden()
+        next_f5=ref.evaluate('k=>JSON.parse(localStorage.getItem(k))',partial_key)
+        assert 'eventOmissions' not in next_f5 and next_f5['priorEventOmissions']==['berryBurst']
+        assert ref.evaluate('k=>localStorage.getItem(k)',real_key)==ref_saved
+        assert ref.evaluate('k=>localStorage.getItem(k)',ref_timeline)==stock_before
+        expect(dot).to_have_attribute('data-reproposal','false')
+        ref_context.close()
+        print('Maintenance 14 Chromium: reference adoption, reload, protected history, catalog update and undo PASS')
         browser.close()
 finally:
     server.shutdown()

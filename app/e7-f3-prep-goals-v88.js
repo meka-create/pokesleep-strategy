@@ -82,23 +82,14 @@ async function refreshProduction(ctx,base,token){
   const deps=await sourceModels();
   if(token!==renderToken)return;
   let result;
-  if(ctx.field?.endsWith('EX')){
-   const lite=window.PokeM1LiteEnergyV128,master=window.PokeMaster;
-   const key='pokesleep-strategy-u3-e3-v1:'+ctx.week+':'+encodeURIComponent(ctx.id)+':plan';
-   const saved=JSON.parse(localStorage.getItem(key)||'null');
-   const info=saved?.eventInfo;
-   const event=lite.event({weekStart:ctx.week,eventId:ctx.id,fields:ctx.fields,
-    savedBerrySetup:saved?.weekStart===ctx.week&&info?.field===ctx.field&&
-     (info.source?.id??'manual:'+ctx.week)===ctx.id?info.berrySetup:null},master);
-   if(event.status!=='EVENT_READY'){
-    productionBody.textContent='作戦タブでEXの好物きのみと週替わり効果を保存してください。';return;
-   }
+  if(ctx.event.ex||ctx.event.official){
+   const lite=window.PokeM1LiteEnergyV128,master=window.PokeMaster,event=ctx.event;
    const roster=window.PokeF4F1RosterAdapter.adapt({items:box.items,camp:ctx.camp,
-    fieldBonus:0,favoriteTypes:event.ex.types,forIngredientRecommendations:true},{...deps,master});
+    fieldBonus:0,favoriteTypes:event.favoriteTypes,forIngredientRecommendations:true},{...deps,master});
    const adjusted=roster.status==='READY'?
     lite.withEvent(roster.profiles,event,window.PokeF1SkillValues):roster;
    if(adjusted.status!=='ROSTER_READY'){
-    productionBody.textContent='EXの食材生産候補を照合できません。';return;
+    productionBody.textContent='イベント条件で食材生産候補を照合できません。';return;
    }
    const byIngredient={};
    for(const [food,needed] of Object.entries(base.demand)){
@@ -161,12 +152,12 @@ function readContext(){
  const playerRaw=localStorage.getItem('pokesleep-strategy-e7-player-v1');
  const player=playerRaw?JSON.parse(playerRaw):null;
  if(player&&player.version!==1)throw Error('プレイヤー情報を確認してください。');
-  const verified=window.PokeF3M3EventV131?.resolve({
-   weekStart:week,eventId:id,source:fields.source,
-   potCapacity:player?.pot},window.PokeM1LiteEnergyV128);
-  if(verified?.status!=='EVENT_READY')
-   throw Error('イベント補正・鍋容量を照合できません：'+
-    (verified?.reason||'M3_EVENT_SOURCE_UNAVAILABLE'));
+ const lite=window.PokeM1LiteEnergyV128;
+ const verified=window.PokeF3M3EventV131?.resolveSaved({
+  weekStart:week,eventId:id,fields,potCapacity:player?.pot,
+  planRaw:localStorage.getItem('pokesleep-strategy-u3-e3-v1:'+suffix+':plan')},lite,window.PokeMaster);
+ if(verified?.status!=='EVENT_READY')
+  throw Error(lite?.eventIssue(verified)||'作戦タブのイベント条件とプレイヤー設定の鍋容量を確認してください。');
  // Inventory is optional for the independent preparation target. Keep an
  // unreadable record intact; never treat it as observed zero inventory.
  let current=null;
@@ -274,12 +265,12 @@ async function applyAdoptedOpening(ctx,base,token){
    explanation('フィールドボーナスが未確定のため、生産予測を控除していません。');return;
   }
   const lite=window.PokeM1LiteEnergyV128;
-  const event=c.fields.field.endsWith('EX')?lite.event(c,window.PokeMaster):ctx.event;
+  const event=lite.event(c,window.PokeMaster);
   if(event.status!=='EVENT_READY'){
-   explanation('EX条件を照合できないため、生産予測を控除していません。');return;
+   explanation(lite.eventIssue(event)||'条件を照合できないため、生産予測は未控除です。');return;
   }
   const roster=Adapter.adapt({items:c.privateBoxRows,camp:c.fields.camp,
-   fieldBonus:bonus,favoriteTypes:event.ex?.types??[]},{
+   fieldBonus:bonus,favoriteTypes:event.favoriteTypes},{
    snapshot:model.snapshot,traits:model.traits,legal:model.legal,
    rates:model.rates,master:window.PokeMaster});
   if(roster.status!=='READY'){
@@ -367,12 +358,16 @@ function render(){
   if(result.status!=='PROVISIONAL')throw Error(result.message);
   drawGoals(result.goals);
   syncFreeCapacity(result.goals,ctx.bag);
-  status.textContent=ctx.draft?'未保存の目標プレビュー':ctx.foodUnconfirmed?'料理未確定':'';
+  const caveat=ctx.event.unmodeled.length>0;
+  const baseNote=ctx.draft?'未保存の目標プレビュー':ctx.foodUnconfirmed?'料理未確定の備蓄目安':'';
+  const reference=caveat?'参考の備蓄目安。'+window.PokeM1LiteEnergyV128.omissionNames(ctx.event.unmodeled)+
+   'を反映できないため、生産は控除していません。':'';
+  status.textContent=[baseNote,reference].filter(Boolean).join('。');
   status.dataset.state='ready';
-  currentScenario={ctx,base:result,token};
-  if(!ctx.draft)void applyAdoptedOpening(ctx,result,token);
-  productionDetails.hidden=false;
-  if(productionDetails.open)requestOpenScenario();
+  currentScenario=caveat?null:{ctx,base:result,token};
+  if(!ctx.draft&&!caveat)void applyAdoptedOpening(ctx,result,token);
+  productionDetails.hidden=caveat;
+  if(productionDetails.open&&!caveat)requestOpenScenario();
   else productionBody.replaceChildren();
  }catch(error){
   drawGoals({});

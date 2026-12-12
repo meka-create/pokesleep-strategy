@@ -312,6 +312,8 @@ function refusalMessage(result,action){
   CONCURRENT_PLAN_EDIT:'提案後に作戦が変更されました。再提案してください。'
  };
  if(Object.hasOwn(reasons,result.reason))return reasons[result.reason];
+ const issue=deps.m1Lite.eventIssue(result);
+ if(issue)return issue;
  return action==='adopt'?'作戦を安全に採用できませんでした。保存条件を確認し、再提案してください。':
   '残期間の作戦を提案できませんでした。現在庫・ボックス・睡眠編成・イベント条件を確認してください。';
 }
@@ -583,6 +585,16 @@ function viewForDraft(){
   teamIndices:w.team.map(s=>Number(s.slice(1)))}));
  return {slots:ids};
 }
+function eventReferenceNote(keys,previous=false){
+ if(!Array.isArray(keys)||!keys.length)return '';
+ return (previous?'過去・活動中の予測に参考計算を含みます。':'参考計算。')+
+  deps.m1Lite.omissionNames(keys)+'は未反映です。軽量計算で評価できないため、編成や予測エナジーに差が出ることがあります。';
+}
+function planningEventNote(c){
+ if(c?.status!=='CONTEXT_READY')return '';
+ const evaluated=deps.m1Lite.event(c,deps.master);
+ return deps.m1Lite.eventIssue(evaluated)||eventReferenceNote(evaluated.unmodeled);
+}
 function drawEnergy(container,source){
  if(!container)return;
  container.replaceChildren();
@@ -598,6 +610,10 @@ function drawEnergy(container,source){
  heading.append(textNode('span',partial&&!full?'残期間予測総エナジー':'週間予測総エナジー'),
   textNode('b',fmt(total),'forecast-total'));
  container.append(heading);
+ const prior=source?.priorEventOmissions?.filter(key=>!source.eventOmissions?.includes(key));
+ for(const message of [eventReferenceNote(source?.eventOmissions),eventReferenceNote(prior,true)]){
+  if(message)container.append(textNode('p',message,'forecast-warning'));
+ }
  if(whole&&total>0){
   const bar=textNode('div',undefined,'forecast-bar');bar.setAttribute('aria-hidden','true');
   for(let i=0;i<3;i++){
@@ -648,7 +664,7 @@ function drawReview(){
  if(note&&present.size)note.append(textNode('p',[...present].join('・')+'は予測に未反映','forecast-warning'));
  const adopt=q('review-adopt');
  adopt.disabled=alignment.status!=='ALIGNMENT_READY';
-  adopt.textContent='この作戦を採用';
+ adopt.textContent=draft.eventOmissions?.length?'未反映の補正を了承して採用':'この作戦を採用';
  nav('review-day-nav',reviewDay,day=>{reviewDay=day;drawReview();});
  drawSlots(q('review-slots'),viewForDraft(),reviewDay);
 }
@@ -721,9 +737,9 @@ function drawAdopted(){
   button.disabled=pending||!bound||Boolean(plan.frozen&&data?.clock?.phase==='DURING');
   const anchorProblem=data?.status==='CONTEXT_READY'&&data.clock.phase==='DURING'?
    mid.anchorIssue(data.clock,Date.parse(data.inventorySavedAt)):null;
-  flash(error||(anchorProblem?refusalMessage(anchorProblem,'propose'):''),
+  flash(error||(anchorProblem?refusalMessage(anchorProblem,'propose'):planningEventNote(data)),
    Boolean(error||anchorProblem));
- }else flash(error,Boolean(error));
+ }else flash(error||eventReferenceNote(plan.plan.eventOmissions)||eventReferenceNote(plan.plan.priorEventOmissions,true),Boolean(error));
  q('current-state-title').textContent='週間編成';
  drawAdoptedDay();
  // No unverified weekly energy exposed as an authoritative figure.
@@ -1012,8 +1028,7 @@ function renderEffective(){
  button.textContent=data.clock.phase==='DURING'?'残期間の作戦を提案':'作戦を提案';
  button.dataset.action='F4C_PROPOSE';
  button.disabled=pending;
- if(error)flash(error,true);
- else flash('');
+ flash(error||planningEventNote(data),Boolean(error));
 }
 function dataFingerprint(c){
  return JSON.stringify([c?.status,c?.eventId,c?.weekStart,c?.prepPreferenceRevision,c?.conditionRevision,
@@ -1197,7 +1212,7 @@ async function propose(){
     HEALER_PAIR_RECOVERY_INSUFFICIENT:'主・副ヒーラーの回復期待値が不足しています。スキルLvや個体構成を確認してください。',
     FOUR_NON_HEALERS_MISSING:'ボックスにヒーラー以外の個体が4匹必要です。',
     PLAYER_VALUES_UNCONFIRMED:'プレイヤー情報の鍋・バッグ・フィールドボーナスを確認してください。'
-   }[result.reason]||('今回の条件では自動提案できません：'+result.reason);
+   }[result.reason]||deps.m1Lite.eventIssue(result)||'今回の条件では自動提案できません。イベント条件・在庫・ボックスを確認してください。';
    error=reason;return;
   }
   // Capture the saved plan when the review actually begins.

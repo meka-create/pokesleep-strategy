@@ -73,7 +73,11 @@ test('M3: use verified ingredient rate only for adopted forecast, raw roster unc
  assert.equal(adjusted.profiles[1].ratesByTeammateBonus[0].ingredientCountsPerHelp.apple,0);
  const result=v124.calculate({...input,roster:{...input.roster,profiles:adjusted.profiles}});
  assert.equal(result.status,'PROVISIONAL',result.reason);
- assert(result.goals.apple<=raw.goals.apple,'verified expected yield should not raise opening targets');
+ // 07:30 to noon: 4.5h / (1h × 0.45) = 10 helps before collection.
+ // Ten baseline apples leave 14. Fifteen boosted apples meet the noon meal.
+ assert.equal(raw.goals.apple,14);
+ assert.equal(result.goals.apple,12);
+ assert.equal(result.deductedExpected.apple,12);
  assert.equal(result.productionCertified,false);
  assert.equal(m3.adjust(input.roster.profiles,{status:'BLOCKED'},m1,
   {skillValue:()=>null}).status,'BLOCKED');

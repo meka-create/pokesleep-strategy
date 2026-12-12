@@ -264,7 +264,7 @@
    const event=m1?deps.m1Lite.event(ctx,deps.master):null;
    if(m1&&event.status!=='EVENT_READY')
     return fail(event.reason||'F5_M1_EVENT_UNMODELED');
-   const favorite=event?.ex?.types??deps.auto.favorites(ctx,deps.master);
+   const favorite=event?.favoriteTypes??deps.auto.favorites(ctx,deps.master);
    if(!favorite||ctx.fields.field.endsWith('EX')&&!event?.ex)
     return fail('F5_BERRY_OR_EX_MODEL_UNVERIFIED');
    const player=ctx.player,fieldBonus=player?.bonuses?.[ctx.fields.field];
@@ -819,11 +819,18 @@
    if(slots.length!==29||slots.some((s,i)=>!clockFields(s,clock.windows[i])))
     return fail('F5_OUTPUT_TIMELINE_MISMATCH');
    const breakfastUsed=initial?slots[1].breakfastUsed:null;
+   const eventOmissions=event?.unmodeled??[];
+   // Conditions can change during the week. Earlier and active forecasts retain
+   // the limitations reported when those forecasts were adopted.
+   const priorEventOmissions=[...new Set([
+    ...(previous?.plan?.priorEventOmissions??[]),...(previous?.plan?.eventOmissions??[])])];
    return Object.freeze({
     status:'PROVISIONAL',stage:'F5_REMAINING_V119',weekStart:ctx.weekStart,
     eventId:ctx.eventId,sourceCommit:roster.sourceCommit,
     conditionRevision:ctx.conditionRevision,inventoryRevision:ctx.inventoryRevision,
     inventorySavedAt:ctx.inventorySavedAt,planningBasis:basis(ctx),
+    ...(eventOmissions.length?{eventOmissions}:{}),
+    ...(priorEventOmissions.length?{priorEventOmissions}:{}),
     anchorAt:clock.asOf,anchorIndex,rootPlanRaw:rootRaw,
     ...(opening?{prepForecastFrom:opening.from,openingSkills:opening.summary}:{}),
     expectedPartialRaw:partialRaw,baseRaw:previous?.revision??null,
@@ -853,7 +860,11 @@
   }catch(_){return fail('F5_REFERENCE_INPUT_OR_MODEL_INVALID');}
  }
  function shape(p,clock,recipes,initialAdoption=false){
+  const validOmissions=keys=>keys===undefined||Array.isArray(keys)&&keys.length>0&&
+   keys.length<=20&&new Set(keys).size===keys.length&&
+   keys.every(k=>typeof k==='string'&&/^[a-zA-Z][a-zA-Z0-9]{0,59}$/.test(k));
   if(!plain(p)||p.kind!=='F5_PARTIAL_PLAN_V119'||
+   !validOmissions(p.eventOmissions)||!validOmissions(p.priorEventOmissions)||
    !Array.isArray(p.slots)||p.slots.length!==29||
    !Number.isInteger(p.anchorIndex)||p.anchorIndex<0||p.anchorIndex>=29||
    !Number.isFinite(Date.parse(p.anchorAt))||
@@ -999,6 +1010,8 @@
     primaryId:translate([proposal.selectedPrimary])[0],
     secondaryId:proposal.selectedSecondary===null?null:translate([proposal.selectedSecondary])[0],
     expectedRemainingEnergy:proposal.expectedRemainingEnergy,
+    ...(proposal.eventOmissions?{eventOmissions:proposal.eventOmissions}:{}),
+    ...(proposal.priorEventOmissions?{priorEventOmissions:proposal.priorEventOmissions}:{}),
     candidatePairsChecked:proposal.candidatePairsChecked,
     pastEvidence:'UNOBSERVED_ADOPTED_FORECAST_ONLY',
     actualObservedCount:0,autoSleep:ctx.autoSleep,

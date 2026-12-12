@@ -28,7 +28,7 @@
   const types=master?.types;
   if(!types)return null;
   const source=ctx?.savedBerrySetup?.types;
-  const select=Array.isArray(source)?source:FIXED[ctx?.fields?.field];
+  const select=FIXED[ctx?.fields?.field]??source;
   if(!Array.isArray(select)||select.length!==3)return null;
   const codes=select.map(v=>Object.hasOwn(types,v)?v:
    Object.keys(types).find(k=>types[k]===v));
@@ -313,7 +313,7 @@
    if(m1&&event.status!=='EVENT_READY')
     return fail(event.reason||'M1_EVENT_EFFECT_UNMODELED');
    const magnetMean=m1?(deps.skillValues.averageIngredientEnergy?.(deps.master)??null):null;
-   const favorite=event?.ex?.types??favorites(ctx,deps.master);
+   const favorite=event?.favoriteTypes??favorites(ctx,deps.master);
    if(!favorite)return fail('EVENT_FAVORITE_BERRIES_UNKNOWN');
    const player=ctx.player;
    if(!Number.isSafeInteger(player?.bonuses?.[ctx.fields.field]))
@@ -534,6 +534,7 @@
     officialEffectsExcluded:ctx.fields.source!=null&&!m1,
     ...(m1?{m1Reference:true,eventSourceId:event.sourceId,
      eventDishMultiplier:event.dish}:{}),
+    ...(event?.unmodeled?.length?{eventOmissions:event.unmodeled}:{}),
     slots:slots.map(s=>({day:s.day,slot:s.slot,source:s.source,
      startsAt:s.startsAt,endsAt:s.endsAt,team:[...s.team],
      recipeId:Object.hasOwn(s,'cookedRecipeId')?s.cookedRecipeId:s.recipeId??null,
