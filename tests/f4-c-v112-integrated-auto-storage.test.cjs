@@ -1,11 +1,13 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
-const load=p=>{const sandbox={module:{exports:{}},globalThis:{},TextEncoder};
+const crypto=require('node:crypto').webcrypto;
+const load=p=>{const sandbox={module:{exports:{}},globalThis:{crypto},TextEncoder};
  vm.runInNewContext(fs.readFileSync(path.resolve(__dirname,'..',p),'utf8'),sandbox,{filename:p,timeout:15000});
  return sandbox.module.exports;};
 const auto=load('f4/f4-c-auto-v112.js');
 const safe=load('f4/f4-c-real-storage-v112.js');
+const ids=load('f4/f4-c-stable-box-ids-v1.js');
 const records=Array.from({length:29},(_,i)=>{
  const d=i===0?-1:Math.floor((i-1)/4),
   k=i===0?'sleep':['morning','noon','evening','sleep'][(i-1)%4];
@@ -14,7 +16,159 @@ const records=Array.from({length:29},(_,i)=>{
   startsAt:'win-'+i,endsAt:'end-'+i};
 });
 const player={pot:57,bag:600,bonuses:{'シアンの砂浜':60}};
+test('12-D shares identical display snapshots across windows and F4/F5, preserving an updated future individual',()=>{
+ const old=Array.from({length:5},(_,i)=>({
+  pokemon:'ピカチュウ',nickname:'試験'+i,level:50,skillLevel:5,shiny:false,nature:'てれや'
+ }));
+ const byId=new Map(old.map((_,i)=>['id'+i,i]));
+ const slots=records.map(w=>({...w,teamIds:[...byId.keys()]}));
+ const original={slots,...safe.displaySnapshot(slots,{rows:old,byId})};
+ const rows=[{...old[0],level:51},...old.slice(1)];
+ const partial={slots,...safe.displaySnapshot(slots,{rows,byId},original,12,original)};
+ assert.equal(original.displayIndividuals.length,5);
+ assert.equal(partial.displayIndividuals.length,1);
+ assert.equal(safe.displayAt(partial,12,0,original).level,50);
+ assert.equal(safe.displayAt(partial,13,0,original).level,51);
+ assert.equal(safe.displayAt(partial,13,4,original).nickname,'試験4');
+ assert.equal(safe.displayAt(partial,13,0,original).nature,undefined);
+ assert.ok(Buffer.byteLength(JSON.stringify(safe.displaySnapshot(slots,{rows,byId},original,12,original)))<1000);
+});
+test('12-E a failed Box transaction rolls back and a persisted commit marker recovers the intended IDs',async()=>{
+ const boxKey='pokesleep-strategy-e7-box-v1',ledgerKey=safe.LEDGER;
+ const row={nickname:'試験個体',pokemon:'ピカチュウ',level:50,skillLevel:5,ing1:'とくせんリンゴ',
+  ing2:'あったかジンジャー',ing3:'とくせんリンゴ',mainSkill:'エナジーチャージS',
+  nature:'てれや',mint:false,lv10:'きのみの数S',lv25:'おてつだいボーナス',
+  lv50:'おてつだいスピードS',lv70:'',lv80:'',ribbon:0,shiny:false,favorite:''};
+ const old=JSON.stringify({version:1,items:[row]}),values=new Map([[boxKey,old]]);
+ let failLedger=false;
+ const storage={get length(){return values.size;},key:i=>[...values.keys()][i],
+  getItem:k=>values.get(k)??null,removeItem:k=>values.delete(k),
+  setItem(k,v){if(failLedger&&k===ledgerKey)throw Error('QUOTA');values.set(k,v);}};
+ const deps={identity:ids,crypto:require('node:crypto').webcrypto};
+ const original=await safe.identities(storage,[row],deps);
+ assert.equal(original.status,'IDENTITIES_READY');
+ const newer={version:1,items:[{...row,level:51}]},before=storage.getItem(ledgerKey);
+ failLedger=true;
+ await assert.rejects(safe.replaceBox(storage,old,newer,[0],deps,()=>true),/QUOTA/);
+ assert.equal(storage.getItem(boxKey),old);assert.equal(storage.getItem(ledgerKey),before);
+ assert.equal(storage.getItem(safe.BOX_PENDING),null);
+ failLedger=false;
+ await assert.rejects(safe.replaceBox(storage,old,newer,[0],deps,()=>false),/BOX_CHANGED/);
+ assert.equal(await safe.replaceBox(storage,old,newer,[0],deps,()=>true),true);
+ const box=JSON.parse(storage.getItem(boxKey)),ledger=storage.getItem(ledgerKey);
+ assert.equal(JSON.parse(ledger).ledger.entries[0].id,original.ids[0]);
+ storage.setItem(ledgerKey,before);
+ storage.setItem(safe.BOX_PENDING,JSON.stringify({revision:box.syncRevision,ledger:JSON.parse(ledger)}));
+ safe.recoverBox(storage,ids);
+ assert.equal(storage.getItem(ledgerKey),ledger);
+ assert.equal(storage.getItem(safe.BOX_PENDING),null);
+});
+async function undoFixture(deleteOne){
+ const weekStart='2026-11-16',eventId='manual:'+weekStart,revision='adopted';
+ const owner={weekStart,eventId,revision},box='pokesleep-strategy-e7-box-v1',ledger=safe.LEDGER;
+ const storageKeys={box,ledger,stock:'pokesleep-strategy-u2-e2-v1:'+weekStart+':'+encodeURIComponent(eventId)+':timeline',
+  prep:safe.key('prep-skills',weekStart,eventId),plan:safe.key('plan',weekStart,eventId)};
+ const rows=Array.from({length:7},(_,i)=>({nickname:'試験'+i,pokemon:'ピカチュウ',
+  level:50,skillLevel:5,ing1:'とくせんリンゴ',ing2:'あったかジンジャー',ing3:'とくせんリンゴ',
+  mainSkill:'エナジーチャージS',nature:'てれや',mint:false,lv10:'きのみの数S',lv25:'おてつだいボーナス',
+  lv50:'おてつだいスピードS',lv70:'',lv80:'',ribbon:0,shiny:false,favorite:''}));
+ const toBox=items=>JSON.stringify({version:1,items});
+ const boxBefore=toBox(rows),stockBefore=JSON.stringify({
+  eventId,weekStart,currentInventory:{savedAt:'2026-11-15T17:00:00Z',revision:'1',values:{'とくせんリンゴ':100}}
+ });
+ const deps={identity:ids,crypto};
+ const storage=trackedStorage(new Map([[box,boxBefore],[storageKeys.stock,stockBefore]]));
+ const refs=await safe.identities(storage,rows,deps);
+ assert.equal(refs.status,'IDENTITIES_READY');
+ const ledgerBefore=storage.getItem(ledger),adopted={...owner,teamIds:refs.ids.slice(0,5)};
+ storage.setItem(storageKeys.plan,JSON.stringify(adopted));
+ storage.setItem('pokesleep-strategy-u3-e3-v1:selected',JSON.stringify({weekStart,id:eventId}));
+ storage.setItem(safe.key('undo',weekStart,eventId),JSON.stringify({version:1,...owner,stock:stockBefore}));
+ storage.setItem(safe.SHARED_UNDO,JSON.stringify({version:1,...owner,boxCaptured:false,blocked:[]}));
+ storage.setItem(safe.SLEEP_GLOBAL,JSON.stringify({version:1,kind:'GLOBAL_MANUAL_SLEEP_V126',
+  revision:'manual',teams:Array.from({length:7},()=>refs.ids.slice(0,5))}));
+ const updated=rows.map(row=>({...row,level:51})).slice(0,deleteOne?6:7);
+ await safe.replaceBox(storage,boxBefore,{version:1,items:updated},updated.map((_,i)=>i),deps,()=>true);
+ const writes=[[box,storage.getItem(box),boxBefore],[ledger,storage.getItem(ledger),ledgerBefore]];
+ if(deleteOne){
+  for(const [i,value] of [123,145].entries()){
+   const stock=JSON.parse(stockBefore);
+   stock.currentInventory={savedAt:'2026-11-15T17:0'+(i+1)+':00Z',revision:String(i+2),values:{'とくせんリンゴ':value}};
+   storage.setItem(storageKeys.stock,JSON.stringify(stock));
+  }
+  writes.push([storageKeys.stock,storage.getItem(storageKeys.stock),stockBefore]);
+  storage.setItem(storageKeys.prep,JSON.stringify({potExtra:1,tastyExtra:0}));
+  writes.push([storageKeys.prep,storage.getItem(storageKeys.prep),null]);
+ }
+ return {storage,storageKeys,owner,writes,deps,rows,adopted,refs};
+}
+function trackedStorage(initial){
+ const values=new Map(initial);
+ return {values,afterWrite:null,beforeWrite:null,get length(){return values.size;},
+  key:i=>[...values.keys()][i],getItem:k=>values.get(k)??null,
+  setItem(k,v){this.beforeWrite?.(k);values.set(k,v);this.afterWrite?.(k);},
+  removeItem(k){this.beforeWrite?.(k);values.delete(k);this.afterWrite?.(k);}};
+}
+test('G-I01 restart at every undo write boundary preserves the seven adopted IDs, scope and exact stock time',async t=>{
+ for(const deleteOne of [false,true]){
+  const {storage,storageKeys,owner,writes,deps,rows,adopted,refs}=await undoFixture(deleteOne);
+  const snapshots=new Map();
+  storage.afterWrite=k=>{if(storage.getItem(safe.UNDO_PENDING))snapshots.set(k,new Map(storage.values));};
+  await safe.commitUndo(storage,owner,writes);
+  assert.equal(storage.getItem(safe.UNDO_PENDING),null);
+  for(const [boundary,raw] of snapshots){
+   const restarted=trackedStorage(raw);
+   await safe.recoverUndo(restarted);
+   const untouched=boundary===safe.UNDO_PENDING;
+   for(const [key,before,after] of writes)assert.equal(restarted.getItem(key),untouched?before:after,key);
+   assert.equal(restarted.getItem(safe.UNDO_PENDING),null);
+   if(!untouched){
+    const restored=await safe.identities(restarted,rows,deps);
+    assert.deepEqual(Array.from(restored.ids),Array.from(refs.ids));
+    const teams=safe.readSleep(restarted,{...owner,status:'SLEEP_CONTEXT_READY'},restored);
+    assert.equal(teams.status,'SLEEP_READY');
+    assert.deepEqual(JSON.parse(JSON.stringify(teams.teams[0])),[0,1,2,3,4]);
+    assert.deepEqual(JSON.parse(restarted.getItem(storageKeys.plan)),JSON.parse(JSON.stringify(adopted)));
+   }
+  }
+  assert.equal(snapshots.size,writes.length+1);
+  const journal=snapshots.get(safe.UNDO_PENDING).get(safe.UNDO_PENDING);
+  assert.ok(!journal.includes('ピカチュウ'));
+  t.diagnostic('G-I01 temporary UTF-8 bytes ('+(deleteOne?'compound':'Box only')+'): '+Buffer.byteLength(journal));
+ }
+});
+test('G-I01 recovery can itself restart; conflicts and both kinds of write error leave data protected',async()=>{
+ const {storage,storageKeys,owner,writes}=await undoFixture(true);
+ const before=new Map(storage.values);
+ await assert.rejects(safe.commitUndo(storage,owner,writes,()=>false),/UNDO_SCOPE_CHANGED/);
+ assert.deepEqual(storage.values,before);
+ for(const failKey of [safe.UNDO_PENDING,storageKeys.ledger,storageKeys.stock]){
+  storage.beforeWrite=k=>{if(k===failKey)throw Error('QUOTA');};
+  await assert.rejects(safe.commitUndo(storage,owner,writes),/QUOTA/);
+  assert.deepEqual(storage.values,before);
+ }
+ storage.beforeWrite=null;
+ let interrupted;
+ storage.afterWrite=k=>{if(k===storageKeys.box)interrupted=new Map(storage.values);};
+ await safe.commitUndo(storage,owner,writes);
+ for(const [key,external] of [[storageKeys.stock,'new-observation'],[safe.SHARED_UNDO,'{}'],
+  [safe.UNDO_PENDING,'{}'],[storageKeys.plan,'{}']]){
+  const conflicted=trackedStorage(interrupted);
+  conflicted.setItem(key,external);
+  const protectedState=new Map(conflicted.values);
+  await assert.rejects(safe.recoverUndo(conflicted));
+  assert.deepEqual(conflicted.values,protectedState);
+ }
+ const recovering=trackedStorage(interrupted);
+ let interruptedAgain;
+ recovering.afterWrite=k=>{if(k===storageKeys.ledger)interruptedAgain=new Map(recovering.values);};
+ await safe.recoverUndo(recovering);
+ const restarted=trackedStorage(interruptedAgain);
+ await safe.recoverUndo(restarted);
+ assert.deepEqual(restarted.values,storage.values);
+});
 const getCtx=()=>({
+ teamModel:{roster:fake().deps.roster,skillValues:load('f1/f1-c-skill-values-v1.js')},
  status:'CONTEXT_READY',weekStart:'2026-11-16',
  eventId:'manual:2026-11-16',conditionRevision:'cond-a',
  inventoryRevision:'stock-a',autoSleep:true,
@@ -94,7 +248,13 @@ test('field favorite berry energy can beat higher-healing Pokemon when both reco
 test('a berry favorite change can restore the recovery-strong primary healer at equal saturated priority',()=>{
  const {deps}=fake(.18),c=getCtx();
  c.savedBerrySetup={types:['grass','fire','normal']};
- const p=auto.propose(c,{},deps);
+ const ordinary=auto.propose(c,{},deps);
+ assert.equal(ordinary.status,'PROVISIONAL',ordinary.reason);
+ assert.deepEqual(Array.from(ordinary.favoriteTypes),['water','fairy','flying']);
+ assert.equal(ordinary.selectedPrimary,'p1');
+ const field='ワカクサ本島';
+ const p=auto.propose({...c,fields:{...c.fields,field},
+  player:{...c.player,bonuses:{[field]:60}}},{},deps);
  assert.equal(p.status,'PROVISIONAL',p.reason);
  assert.equal(p.selectedPrimary,'p0');
  assert.deepEqual(Array.from(p.favoriteTypes),['grass','fire','normal']);
@@ -291,7 +451,9 @@ test('v154 when planning becomes ready the exact seven real manual nights feed t
 test('Maintenance 02 keeps planned and observed skill values in separate event and revision scopes',()=>{
  const rows=new Map();
  const storage={getItem:key=>rows.get(key)??null,setItem:(key,value)=>rows.set(key,value)};
- const before=getCtx(),during={...before,clock:{...before.clock,phase:'DURING'}};
+ const before=getCtx(),at='2026-11-18T14:00:00+09:00';
+ const week=load('f4/f4-b-game-week-v1.js');
+ const during={...before,clock:week.build(before.weekStart,at),inventorySavedAt:at};
  const pair=c=>Object.values(safe.readSkills(storage,c));
  assert.deepEqual(pair(before),[200,70]);
  assert.deepEqual(pair(during),[null,null]);
@@ -326,7 +488,7 @@ test('Maintenance 02 keeps planned and observed skill values in separate event a
  assert.deepEqual(pair(during),[7,null]);
  rows.set(actualKey,JSON.stringify({...legacy,tastyExtra:0}));
  assert.deepEqual(pair(during),[null,null]);
- const anchored={...during,inventorySavedAt:'2026-11-18T14:00:00+09:00'};
+ const anchored={...during,inventorySavedAt:at};
  assert.equal(safe.saveSkills(storage,anchored,{potExtra:0,tastyExtra:null}).status,'SAVED');
  assert.deepEqual(pair(anchored),[0,null]);
  assert.deepEqual(pair({...anchored,inventorySavedAt:'2026-11-18T14:10:00+09:00'}),[null,null]);
@@ -334,5 +496,133 @@ test('Maintenance 02 keeps planned and observed skill values in separate event a
  assert.deepEqual(pair(anchored),[null,0]);
  assert.equal(safe.saveSkills(storage,anchored,{potExtra:null,tastyExtra:null}).status,'SAVED');
  assert.deepEqual(pair(anchored),[null,null]);
+ const later='2026-11-18T14:10:00+09:00';
+ const refreshed={...during,clock:week.build(before.weekStart,later),
+  inventorySavedAt:later,inventoryRevision:'stock-b'};
+ assert.equal(safe.readSkillOrigins(storage,refreshed).potExtra.value,0);
+ assert.equal(safe.saveSkills(storage,refreshed,{potExtra:null,tastyExtra:20},['tastyExtra']).status,'SAVED');
+ assert.deepEqual(pair(refreshed),[null,20]);
+ const raw=rows.get(actualKey);
+ assert.equal(safe.saveSkills(storage,refreshed,{potExtra:null,tastyExtra:20},['tastyExtra']).status,'SAVED');
+ assert.equal(rows.get(actualKey),raw);
+ const origins=safe.readSkillOrigins(storage,refreshed);
+ assert.equal(origins.potExtra.at,at);
+ assert.equal(origins.tastyExtra.at,later);
+ assert.equal(safe.saveSkills(storage,during,{potExtra:null,tastyExtra:25},['tastyExtra']).reason,
+  'PREP_SKILLS_OBSERVATION_NEWER');
+ assert.equal(rows.get(actualKey),raw);
+ assert.equal(safe.readSkillOrigins(storage,{...refreshed,conditionRevision:'new'}).tastyExtra,undefined);
+ assert.equal(safe.readSkillOrigins(storage,{...refreshed,inventorySavedAt:'invalid'}).tastyExtra,undefined);
+ assert.equal(safe.saveSkills(storage,refreshed,{potExtra:null,tastyExtra:20},['potExtra'],true).status,'SAVED');
+ assert.equal(safe.readSkillOrigins(storage,refreshed).potExtra,undefined);
+ assert.equal(safe.readSkillOrigins(storage,refreshed).tastyExtra.at,later);
+ const stale={...refreshed,clock:week.build(before.weekStart,'2026-11-18T14:41:00+09:00')};
+ assert.equal(safe.saveSkills(storage,stale,{potExtra:null,tastyExtra:25},['tastyExtra']).reason,
+  'PREP_SKILLS_INVENTORY_REQUIRED');
+ assert.equal(safe.saveSkills(storage,stale,{potExtra:null,tastyExtra:null},['tastyExtra']).status,'SAVED');
+ assert.deepEqual(pair(stale),[null,null]);
+ assert.equal(safe.readSkillOrigins(storage,stale).tastyExtra.at,later);
  assert.equal(safe.readPot(storage,during),30);
+});
+
+test('Stage7 stable duplicate IDs, rollback, settings-only undo and sync lifecycle',async()=>{
+ const {storageKeys:{box,ledger},owner,storage,rows,deps,writes}=await undoFixture(false);
+ await safe.commitUndo(storage,owner,writes);
+ const original=storage.getItem(box),raw=storage.getItem(ledger);
+ const start=await safe.identities(storage,rows,deps);
+ assert.equal(start.exclusionKey,undefined);
+ storage.beforeWrite=k=>{if(k===box)throw Error('QUOTA');};
+ await assert.rejects(safe.setExcluded(storage,start,1,true,deps),/QUOTA/);
+ storage.beforeWrite=null;
+ assert.equal(storage.getItem(box),original);
+ const on=await safe.setExcluded(storage,start,1,true,deps);
+ await assert.rejects(safe.setExcluded(storage,start,2,true,deps),/BOX_CHANGED/);
+ assert.equal(storage.getItem(ledger),raw);
+ assert.deepEqual([...on.excludedIndices],[1]);
+ assert.equal(await safe.boxBasis(on,crypto),await safe.boxBasis(start,crypto));
+ const snapshots=[];
+ storage.afterWrite=k=>{if(storage.getItem(safe.UNDO_PENDING))snapshots.push(new Map(storage.values));};
+ await safe.commitUndo(storage,owner,[[box,on.boxRaw,original],[ledger,raw,raw]]);
+ storage.afterWrite=null;
+ assert.equal(snapshots.length,2);
+ for(const [i,values] of snapshots.entries()){
+  const restart=trackedStorage(values);
+  await safe.recoverUndo(restart);
+  assert.equal(restart.getItem(box),i?original:on.boxRaw);
+  assert.equal(restart.getItem(ledger),raw);
+ }
+ let live=start;
+ for(const flag of [true,false,true])live=await safe.setExcluded(storage,live,1,flag,deps);
+ const items=[{...rows[1],level:55,nickname:rows[0].nickname},rows[0],rows[0]];
+ await safe.replaceBox(storage,live.boxRaw,{version:1,items},[1,null,0],deps,()=>true);
+ const updated=await safe.identities(storage,items,deps);
+ assert.equal(updated.ids[0],start.ids[1]);
+ assert.deepEqual([...updated.excludedIndices],[0]);
+ for(const invalid of [null,{},false,'x',['unknown'],[start.ids[1],start.ids[1]]]){
+  storage.setItem(box,JSON.stringify({version:1,items,excludedIds:invalid}));
+  assert.equal((await safe.identities(storage,items,deps)).status,'BLOCKED');
+  await assert.rejects(safe.replaceBox(storage,storage.getItem(box),{items:[]},[],deps,()=>true));
+ }
+ storage.setItem(box,updated.boxRaw);
+ await safe.replaceBox(storage,updated.boxRaw,{version:1,items:[]},[],deps,()=>true);
+ assert(!Object.hasOwn(JSON.parse(storage.getItem(box)),'excludedIds'));
+ await safe.replaceBox(storage,storage.getItem(box),{version:1,items},[null,null,null],deps,()=>true);
+ const fresh=await safe.identities(storage,items,deps);
+ assert.equal(fresh.excludedIndices.size,0);
+ assert(!fresh.ids.includes(start.ids[1]));
+});
+
+test('S7-I02 empty exclusions match absent settings across empty, populated and cleared Boxes',async()=>{
+ const {storageKeys:{box},rows,deps}=await undoFixture(false);
+ for(const fields of [{},{excludedIds:[]}]){
+  for(const initial of [[],rows]){
+   const storage=trackedStorage(new Map());
+   const seed=items=>storage.setItem(box,JSON.stringify({version:1,items,...fields}));
+   const replace=(items,indices)=>safe.replaceBox(storage,storage.getItem(box),{version:1,items},indices,deps,()=>true);
+   seed(initial);
+   assert.equal(safe.hasExclusions(JSON.parse(storage.getItem(box))),false);
+   await replace(rows,rows.map((_,i)=>i<initial.length?i:null));
+   const first=await safe.identities(storage,rows,deps);
+   assert.equal(first.status,'IDENTITIES_READY');
+   seed(rows);
+   const updated=rows.map(r=>({...r,level:r.level+1})).reverse();
+   await replace(updated,rows.map((_,i)=>i).reverse());
+   const next=await safe.verifyExistingIdentities(storage,updated,deps);
+   assert.deepEqual([...next.ids],[...first.ids].reverse());
+   assert.equal(next.excludedIndices.size,0);
+   await replace([],[]);
+   assert.equal(JSON.parse(storage.getItem(safe.LEDGER)).ledger.entries.length,0);
+   seed([]);
+   await replace(rows,rows.map(()=>null));
+   const readded=await safe.verifyExistingIdentities(storage,rows,deps);
+   assert(readded.ids.every(id=>!first.ids.includes(id)));
+   assert.equal(storage.getItem(safe.BOX_PENDING),null);
+   assert(!Object.hasOwn(JSON.parse(storage.getItem(box)),'excludedIds'));
+  }
+ }
+});
+
+test('S7-I02/I03 invalid settings or unresolved non-empty IDs never fall back to all OFF',async()=>{
+ const {storageKeys:{box},rows,deps,refs}=await undoFixture(false);
+ const id=refs.ids[0];
+ for(const items of [[],rows]){
+  for(const excludedIds of [null,false,0,'',{},[id,id],['unknown'],[id]]){
+   const raw=JSON.stringify({version:1,items,excludedIds});
+   const storage=trackedStorage(new Map([[box,raw]]));
+   if(!Array.isArray(excludedIds))assert.throws(()=>safe.hasExclusions({excludedIds}),/INVALID_EXCLUDED_IDS/);
+   else assert(safe.hasExclusions({excludedIds}));
+   await assert.rejects(safe.replaceBox(storage,raw,{version:1,items:rows},rows.map(()=>null),deps,()=>true));
+   assert.deepEqual([...storage.values],[[box,raw]]);
+  }
+ }
+ const storage=trackedStorage(new Map([[box,JSON.stringify({version:1,items:rows})]]));
+ const live=await safe.identities(storage,rows,deps);
+ const on=await safe.setExcluded(storage,live,0,true,deps);
+ const damaged=JSON.parse(on.ledgerRevision);
+ damaged.ledger.entries.reverse();
+ storage.setItem(safe.LEDGER,JSON.stringify(damaged));
+ const before=[...storage.values];
+ assert.equal((await safe.verifyExistingIdentities(storage,rows,deps)).status,'BLOCKED');
+ await assert.rejects(safe.replaceBox(storage,on.boxRaw,{version:1,items:[]},[],deps,()=>true));
+ assert.deepEqual([...storage.values],before);
 });

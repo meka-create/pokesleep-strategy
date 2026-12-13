@@ -7,8 +7,9 @@ const read=name=>fs.readFileSync(path.join(base,name),'utf8');
 const names=['U2_Prep_Local_Ingredients_20261109_v50_E7.html',
  'U3_Strategy_UI_20261109_v50_E7.html',
  'U4_Box_Preview_20261109_v50_E7.html'];
-// v188 reviews saved-event recall in U3 only; preserve Prep and Box pins.
-const auditedSHA=['694990ad1b4b97a14d936e9f8f1e53aa0a454fa0', '74d0216c4d7a0a80f57b78a1c545976409289809', '0ddb97205289026c1d719c3094fcdebff2651d42'];
+// UI-01: U3 only skips its legacy beforeunload rewrite while a proposal is running.
+// UI02-I01: U2 checks live selection and invalidates stale imports. U3/U4 remain unchanged.
+const auditedSHA=['d4ef272b68cec17fbf8b088ac7b1d19fd8a3c959', 'da1fd762f78e7eaa131f8eec1cb4779ef92f5ae4', '802d4ad858a0d1ecc65ea9194c3eed403dc31f37'];
 const gitBlobSHA=text=>{
  const bytes=Buffer.from(text,'utf8');
  return crypto.createHash('sha1').update(Buffer.from('blob '+bytes.length+'\0','utf8')).update(bytes).digest('hex');
@@ -68,7 +69,8 @@ test('E7 v51 bridge navigates only trusted internal child pages; hides duplicate
  assert.match(s,/window\.parent\.postMessage\(\{protocol:'pokesleep-e7-v51'/);
  assert.match(s,/window\.addEventListener\('message'/);
  assert.match(s,/e\.origin!==location\.origin\|\|e\.source!==window\.parent/);
- assert.match(s,/new MutationObserver/);
+ assert.match(read('../index.html'),/action==='adopted-difference'&&originTab==='plan'/);
+ assert.match(read('e7-f4c-integrated-v112.js'),/function publishDifference\(/);
  assert.match(s,/window\.dispatchEvent\(new Event\('pageshow'\)\)/);
  new vm.Script(s);
 });
@@ -105,6 +107,7 @@ test('v155 normal event deletion revokes stale plan frames and old reset links r
  assert.match(html,/state\[id\]\.hard=true/);
  assert.match(html,/activate\('plan',\{fromHistory:true\}\)/);
  assert.match(plan,/if\(window\.__pokesleepE7ResetRevoked\)return false/);
+ assert(plan.includes("if(event?.type==='beforeunload'&&window.PokeF4CIntegratedUI?.isProposing())return false;"));
  assert.match(plan,/window\.addEventListener\('beforeunload',storeState\)/);
  for(const s of [plan,prep]){
   assert.doesNotMatch(s,/id="e6-dev"|data-e6-stage|id="e6-reset"|id="e6-dev-behavior"|id="e6-dev-css"/);

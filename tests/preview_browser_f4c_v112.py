@@ -5,6 +5,8 @@ from playwright.sync_api import sync_playwright, expect
 from urllib.parse import quote
 import functools, json, threading
 from datetime import datetime
+from csv import writer
+from io import StringIO
 
 ROOT=Path(__file__).resolve().parents[1]
 class Quiet(SimpleHTTPRequestHandler):
@@ -62,6 +64,15 @@ def plan(id,source):
         'start':week,'field':'シアンの砂浜','food':'curry','camp':True,
         'source':source},
         'hasApplied':False,'manualSleep':[mock for _ in range(7)],'autoSleep':True}
+def export_csv(rows):
+    fields=['nickname','pokemon','level','skillLevel','ing1','ing2','ing3','mainSkill','nature','mint',
+            'lv10','lv25','lv50','lv70','lv80','ribbon','shiny','favorite']
+    out=StringIO()
+    csv=writer(out)
+    csv.writerow(['nickname','pokemon','level','skill level','ing 1','ing 2','ing 3','main skill','nature',
+                  'mint','lv10','lv25','lv50','lv70','lv80','ribbon','shiny','favorite'])
+    csv.writerows([str(row[k]).lower() if isinstance(row[k],bool) else row[k] for k in fields] for row in rows)
+    return {'name':'synthetic.csv','mimeType':'text/csv','buffer':out.getvalue().encode()}
 seed={
  'pokesleep-strategy-u3-e3-v1:selected':json.dumps({'weekStart':week,'id':event}),
  key('conditions'):json.dumps(record(event,None)),
@@ -71,9 +82,151 @@ seed={
  'pokesleep-strategy-e7-box-v1':json.dumps(box),
  'pokesleep-strategy-e7-player-v1':json.dumps(player),
 }
-try:
+def stage7_prep(browser):
+    origin=BASE.split('/app/')[0]
+    u4=origin+'/app/U4_Box_Preview_20261109_v50_E7.html'
+    u2=origin+'/app/U2_Prep_Local_Ingredients_20261109_v50_E7.html?previewNow=2026-11-16T00:10'
+    suffix=week+':manual%3A'+week
+    box='pokesleep-strategy-e7-box-v1'
+    ledger='pokesleep-strategy-f4c-v112:box-ledger'
+    plan='pokesleep-strategy-f4c-v112:plan:'+suffix
+    stock='pokesleep-strategy-u2-e2-v1:'+suffix+':timeline'
+    player='pokesleep-strategy-e7-player-v1'
+    apples=[dict(individual('ライチュウ'),nickname='林'+str(i),level=60-i) for i in range(5)]
+    rows=[individual('サーナイト'),individual('ニンフィア'),*apples]
+    settings={k:json.loads(v) for k,v in seed.items()}
+    settings[player]['pot']=7
+    settings[stock]['currentInventory']['values']['とくせんリンゴ']=147
+    settings['pokesleep-strategy-u2-e6-prep-v1:'+suffix]=dict(version=1,weekStart=week,eventId=event,
+        prep=dict(count=1,categories=['curry']))
+    settings['pokesleep-strategy-f3-v120:prep:'+suffix]=dict(version=1,kind='F3_STOCKPILE_PREF_V120',
+        weekStart=week,eventId=event,categories=['curry'],selectedRecipes=dict(curry='apple_curry'),
+        targetMeals=dict(curry=21),allocatedMeals=dict(curry=21),savedAt='2026-11-12T01:30:00Z')
+    ctx=browser.new_context(viewport={'width':393,'height':852},timezone_id='Asia/Tokyo')
+    ctx.set_default_timeout(15000)
+    p=ctx.new_page()
+    p.goto(u4)
+    def setup(items,**extra):
+        p.evaluate("""data=>{localStorage.clear();for(const [k,v] of Object.entries(data))
+          localStorage.setItem(k,JSON.stringify(v))}""",{**settings,box:dict(version=1,items=items,**extra)})
+    def raw(k):
+        return p.evaluate('k=>localStorage.getItem(k)',k)
+    setup([],excludedIds=[])
+    p.goto(u4)
+    p.locator('#box-import-title').click()
+    p.locator('#upload').set_input_files(export_csv(rows+[individual('ゲンガー'),individual('エーフィ')]))
+    p.locator('#box-commit').click()
+    p.locator('#e7-feedback-ok').click()
+    expect(p.locator('#e7-feedback-toast')).to_contain_text('個体を追加しました')
+    assert len(json.loads(raw(box))['items'])==9
+    assert 'excludedIds' not in json.loads(raw(box))
+    top='林0 Lv.60 ／ 林1 Lv.59 ／ 林2 Lv.58'
+    next_three='林1 Lv.59 ／ 林2 Lv.58 ／ 林3 Lv.57'
+    for extra in ({},{'excludedIds':[]}):
+        setup(apples,**extra)
+        p.goto(u2)
+        p.locator('#f3-b-production>summary').click()
+        picks=p.locator('#f3-b-production-content')
+        expect(picks).to_have_text(top)
+        assert raw(ledger) is None
+    setup(rows)
+    protected=[stock,'pokesleep-strategy-f4c-v112:sleep-template-global-v126',
+               'pokesleep-strategy-f4c-v112:actual-skills:'+suffix,
+               'pokesleep-strategy-f4c-v112:prep-skills:'+suffix]
+    before=[raw(k) for k in protected]
+    p.goto(BASE)
+    def adopt(view):
+        view.locator('#e3-next[data-action^="F4C_"]').click()
+        view.locator('#review-adopt').click()
+        expect(view.locator('#review-dialog')).to_be_hidden()
+        expect(view.locator('#week-plan-body')).to_be_visible()
+    adopt(p)
+    p.goto(origin+'/?previewNow=2026-11-16T00:10&tab=prep')
+    p.locator('#tab-prep').click()
+    prep=p.frame_locator('#view-prep')
+    other=ctx.new_page()
+    other.goto(u2)
+    for w in (prep,other):
+        w.locator('#f3-b-production>summary').click()
+    def check(total,choices):
+        for w in (prep,other):
+            expect(w.locator('#goal-panel .row.total strong')).to_have_text(str(total)+'個')
+            expect(w.locator('#prep-v121-summary .prep-v121-capacity strong')).to_have_text(str(600-total)+' / 600個')
+            expect(w.locator('#f3-b-production-content')).to_have_text(choices)
+            if total==7:
+                expect(w.locator('#f3-prep-status')).to_contain_text('140個控除')
+            else:
+                expect(w.locator('#f3-prep-status')).not_to_contain_text('140個控除')
+        assert [raw(k) for k in protected]==before
+    check(7,top)
+    old=raw(plan)
+    p.locator('#tab-box').click()
+    b=p.frame_locator('#view-box')
+    b.locator('.box-entry[data-index="2"] .box-avatar').click()
+    b.locator('#box-exclude').click()
+    expect(b.locator('#box-exclude')).to_have_attribute('aria-checked','true')
+    b.locator('#box-detail-close').click()
+    p.locator('#tab-prep').click()
+    check(147,next_three)
+    assert raw(plan)==old
+    p.locator('#tab-plan').click()
+    adopt(p.frame_locator('#view-plan'))
+    assert raw(plan)!=old
+    p.locator('#tab-prep').click()
+    check(7,next_three)
+    saved=raw(plan)
+    # Only the matching event may fund a deduction. Delete, restore and
+    # invalidate the adopted snapshot from another document.
+    def write(key,value):
+        p.evaluate('([k,v])=>v===null?localStorage.removeItem(k):localStorage.setItem(k,v)',[key,value])
+    write(plan,None)
+    check(147,next_three)
+    write(plan+'-other',saved)
+    write(plan,json.dumps(dict(json.loads(saved),conditionRevision='stale')))
+    for w in (prep,other):
+        expect(w.locator('#f3-prep-status')).to_contain_text('一致しない')
+    check(147,next_three)
+    # Hold the old read-only ledger check until a later deletion has rendered.
+    other.evaluate("""()=>{
+      const digest=crypto.subtle.digest.bind(crypto.subtle);
+      crypto.subtle.digest=async(...args)=>{
+        crypto.subtle.digest=digest;
+        await new Promise(resolve=>window.resumeDigest=resolve);
+        return digest(...args);
+      };
+    }""")
+    write(plan,saved)
+    other.wait_for_function('()=>!!window.resumeDigest')
+    expect(prep.locator('#f3-prep-status')).to_contain_text('140個控除')
+    write(plan,None)
+    check(147,next_three)
+    other.evaluate('()=>window.resumeDigest()')
+    write(plan,saved)
+    check(7,next_three)
+    # OFF after adopting ON must withhold the deduction, then restore it.
+    current=raw(box)
+    off=json.loads(current)
+    del off['excludedIds']
+    write(box,json.dumps(off))
+    check(147,top)
+    write(box,current)
+    check(7,next_three)
+    # Same-document storage writes require the existing save notification.
+    other.evaluate("""k=>{localStorage.removeItem(k);
+      dispatchEvent(new Event('e7-calculation-input-saved'))}""",plan)
+    check(147,next_three)
+    write(plan,saved)
+    check(7,next_three)
+    other.reload()
+    expect(other.locator('#f3-prep-status')).to_contain_text('140個控除')
+    assert raw(plan)==saved and raw(box)==current
+    ctx.close()
+    print('Stage7 I01/I02/I03: adoption refresh, empty Box and ledger-free top three PASS')
+
+def main():
     with sync_playwright() as pw:
         browser=pw.chromium.launch(headless=True,args=['--no-sandbox','--disable-dev-shm-usage'])
+        stage7_prep(browser)
         context=browser.new_context(viewport={'width':393,'height':852},timezone_id='Asia/Tokyo')
         page=context.new_page()
         errors=[]
@@ -377,6 +530,169 @@ try:
         original_box=page.evaluate("()=>localStorage.getItem('pokesleep-strategy-e7-box-v1')")
         plan_key='pokesleep-strategy-f4c-v112:plan:2026-11-16:manual%3A2026-11-16'
         before_plan=page.evaluate('key=>localStorage.getItem(key)',plan_key)
+        # Run the storage lifecycle in its own synthetic browser context.
+        lifecycle=browser.new_context(viewport={'width':320,'height':820},timezone_id='Asia/Tokyo')
+        desk=lifecycle.new_page()
+        desk.on('pageerror',lambda exc:errors.append(str(exc)))
+        desk.goto(BASE,wait_until='domcontentloaded')
+        snapshot_state=dict(page.evaluate("()=>Object.entries(localStorage).filter(([k])=>k.startsWith('pokesleep-strategy-'))"))
+        changed_stock=next(k for k in seed if k.endswith(':timeline'))
+        snapshot_state[changed_stock]=seed[changed_stock]
+        desk.evaluate("entries=>Object.entries(entries).forEach(([key,value])=>localStorage.setItem(key,value))",snapshot_state)
+        shell=BASE.split('/app/')[0]+'/?previewNow=2026-11-16T00:10&tab=box'
+        desk.goto(shell,wait_until='domcontentloaded')
+        box_frame=desk.frame_locator('#view-box')
+        toggle=box_frame.locator('#box-exclude')
+        badge=desk.locator('#tab-plan')
+        card=box_frame.locator('.box-entry[data-index="2"]')
+        expect(badge).to_have_attribute('data-reproposal','false')
+        for width in (320,350,393):
+            desk.set_viewport_size({'width':width,'height':820})
+            card.locator('.box-avatar').click()
+            a,b=toggle.bounding_box(),box_frame.locator('#box-delete').bounding_box()
+            assert a['x']+a['width']<b['x'] and abs(a['y']-b['y'])<1
+            toggle.click()
+            expect(toggle).to_have_attribute('aria-checked','true')
+            expect(card.locator('.box-ban')).to_have_count(1)
+            assert card.evaluate('''el=>{
+              const rect=s=>el.querySelector(s).getBoundingClientRect(),ban=rect('.box-ban');
+              return ban.left>=rect('.box-level').right || ban.top>=rect('.box-level').bottom;
+            }''')
+            expect(badge).to_have_attribute('data-reproposal','true')
+            assert desk.evaluate('key=>localStorage.getItem(key)',plan_key)==before_plan
+            if width!=393:
+                toggle.click()
+                expect(badge).to_have_attribute('data-reproposal','false')
+                expect(card.locator('.box-ban')).to_have_count(0)
+            box_frame.locator('#box-detail-close').click()
+        desk.locator('#tab-plan').click()
+        strategy=desk.frame_locator('#view-plan')
+        strategy.locator('#e3-undo').click()
+        strategy.locator('#e7-feedback-ok').click()
+        expect(badge).to_have_attribute('data-reproposal','false')
+        assert desk.evaluate("()=>localStorage.getItem('pokesleep-strategy-e7-box-v1')")==original_box
+        desk.locator('#tab-box').click()
+        box_frame.locator('#box-import-title').click()
+        csv_file=box_frame.locator('#upload')
+        csv_file.set_input_files(export_csv([dict(row,level=51) for row in items]))
+        old_ledger=desk.evaluate("()=>JSON.parse(localStorage.getItem('pokesleep-strategy-f4c-v112:box-ledger'))")
+        expect(desk.locator('#tab-plan')).to_have_attribute('data-reproposal','false')
+        box_frame.locator('#box-sync').click()
+        expect(box_frame.locator('#e7-feedback-message')).to_contain_text('削除対象 0')
+        box_frame.locator('#e7-feedback-cancel').click()
+        expect(desk.locator('#tab-plan')).not_to_have_attribute('data-reproposal','true')
+        box_frame.locator('#box-sync').click()
+        box_frame.locator('#e7-feedback-ok').click()
+        expect(desk.locator('#tab-plan')).to_have_attribute('data-reproposal','true')
+        assert desk.locator('#tab-box').get_attribute('aria-current')=='page'
+        assert desk.evaluate("""()=>JSON.parse(localStorage.getItem('pokesleep-strategy-f4c-v112:box-ledger'))
+            .ledger.entries.map(x=>x.id)""")==[x['id'] for x in old_ledger['ledger']['entries']]
+        desk.locator('#tab-prep').click()
+        prep_frame=desk.frame_locator('#view-prep')
+        prep_frame.locator('#btn-inventory').click()
+        prep_frame.locator('#inventory-panel input[data-key]').first.fill('61')
+        prep_frame.locator('#save-inventory').click()
+        expect(desk.locator('#tab-plan')).to_have_attribute('data-reproposal','true')
+        desk.locator('#tab-plan').click()
+        strategy=desk.frame_locator('#view-plan')
+        undo=strategy.locator('#e3-undo')
+        for width in (320,350,393):
+            desk.set_viewport_size({'width':width,'height':820})
+            square=undo.bounding_box()
+            assert square and square['width']==square['height']==44
+        undo.click()
+        expect(strategy.locator('#e7-feedback-title')).to_have_text('変更を元に戻しますか？')
+        expect(strategy.locator('#e7-feedback-message')).to_contain_text('食材在庫')
+        expect(strategy.locator('#e7-feedback-message')).to_contain_text('ボックス')
+        strategy.locator('#e7-feedback-cancel').click()
+        expect(desk.locator('#tab-plan')).to_have_attribute('data-reproposal','true')
+        undo.click()
+        expect(strategy.locator('#e7-feedback-dialog')).to_be_visible()
+        desk.evaluate("""k=>{
+          const timeline=JSON.parse(localStorage.getItem(k));
+          timeline.currentInventory.values['とくせんリンゴ']++;
+          localStorage.setItem(k,JSON.stringify(timeline));
+        }""",changed_stock)
+        strategy.locator('#e7-feedback-ok').click()
+        expect(strategy.locator('#e7-feedback-toast')).to_contain_text('復元できません')
+        expect(desk.locator('#tab-plan')).to_have_attribute('data-reproposal','true')
+        undo.click()
+        expect(strategy.locator('#e7-feedback-dialog')).to_be_visible()
+        strategy.locator('#e7-feedback-dialog').evaluate("""()=>{
+          const set=Storage.prototype.setItem;
+          window.parent.__undoCrashStates={};
+          Storage.prototype.setItem=function(key,value){
+            set.call(this,key,value);
+            if(this===localStorage&&this.getItem('pokesleep-strategy-f4c-v112:undo-pending')&&
+              ['pokesleep-strategy-e7-box-v1','pokesleep-strategy-f4c-v112:box-ledger'].includes(key))
+              window.parent.__undoCrashStates[key]=Object.fromEntries(Object.entries(this));
+          };
+        }""")
+        strategy.locator('#e7-feedback-ok').click()
+        expect(desk.locator('#tab-plan')).to_have_attribute('data-reproposal','false')
+        assert desk.evaluate('k=>localStorage.getItem(k)',plan_key)==before_plan
+        assert desk.evaluate("()=>JSON.parse(localStorage.getItem('pokesleep-strategy-e7-box-v1')).items[0].level")==50
+        boundaries=desk.evaluate('()=>window.__undoCrashStates')
+        prep_path='U2_Prep_Local_Ingredients_20261109_v50_E7.html'
+        box_path='U4_Box_Preview_20261109_v50_E7.html'
+        origin=BASE.split('/app/')[0]
+        for route,state in [(BASE,boundaries['pokesleep-strategy-e7-box-v1']),
+                            (origin+'/app/'+prep_path+'?previewNow=2026-11-16T13:00&eventStart='+week+
+                             '&eventId='+quote(event,safe='')+'&tab=inventory',boundaries['pokesleep-strategy-f4c-v112:box-ledger']),
+                            (origin+'/app/'+box_path,boundaries['pokesleep-strategy-e7-box-v1'])]:
+            restarted=browser.new_context()
+            restarted.add_init_script("""(()=>{
+              if(location.origin!==ORIGIN||sessionStorage.getItem('restart-seeded'))return;
+              sessionStorage.setItem('restart-seeded','1');
+              for(const [key,value] of Object.entries(SNAPSHOT))localStorage.setItem(key,value);
+            })()""".replace('ORIGIN',json.dumps(origin)).replace('SNAPSHOT',json.dumps(state)))
+            reopened=restarted.new_page()
+            reopened.goto(route,wait_until='domcontentloaded')
+            reopened.wait_for_function("()=>localStorage.getItem('pokesleep-strategy-f4c-v112:undo-pending')===null")
+            assert reopened.evaluate("""()=>JSON.parse(localStorage.getItem('pokesleep-strategy-f4c-v112:box-ledger'))
+              .ledger.entries.map(x=>x.id)""")==[x['id'] for x in old_ledger['ledger']['entries']]
+            assert reopened.evaluate('k=>localStorage.getItem(k)',plan_key)==before_plan
+            assert reopened.evaluate('k=>JSON.parse(localStorage.getItem(k))',changed_stock)==json.loads(seed[changed_stock])
+            if route==BASE:
+                expect(reopened.locator('#week-plan-body')).to_be_visible()
+                expect(reopened.locator('#e6-footer-plan')).to_have_attribute('data-reproposal','false')
+            elif prep_path in route:
+                expect(reopened.locator('#inventory-panel input[data-key="apple"]')).to_have_value('60')
+            else:
+                expect(reopened.locator('#box-count')).to_contain_text('7')
+            restarted.close()
+        print('G-I01 Chromium: restart on Plan / Prep / Box at Box and ledger boundaries PASS')
+        desk.locator('#tab-prep').click()
+        prep_frame.locator('#btn-inventory').click()
+        prep_frame.locator('#inventory-panel input[data-key]').first.fill('62')
+        prep_frame.locator('#save-inventory').click()
+        expect(desk.locator('#tab-plan')).to_have_attribute('data-reproposal','true')
+        assert desk.locator('#tab-prep').get_attribute('aria-current')=='page'
+        capacity=desk.evaluate("""key=>{
+          const saved=JSON.parse(localStorage.getItem(key));
+          const {displayIndividuals,displayTeams,inputBasis,...before}=saved;
+          const bytes=value=>new TextEncoder().encode(JSON.stringify(value)).length;
+          return [bytes(before),bytes(saved),bytes({...before,displayIndividuals,displayTeams})-bytes(before)];
+        }""",plan_key)
+        print('Maintenance 12-D bytes per F4 record (before, after, display increment):',capacity)
+        desk.goto(shell,wait_until='domcontentloaded')
+        box_frame.locator('#box-import-title').click()
+        box_frame.locator('#box-clear').click()
+        box_frame.locator('#e7-feedback-ok').click()
+        expect(desk.locator('#tab-plan')).to_have_attribute('data-reproposal','true')
+        desk.goto(BASE.replace('2026-11-16T00:10','2026-11-24T12:00'),wait_until='domcontentloaded')
+        expect(desk.locator('#week-plan-body')).to_be_visible()
+        assert not desk.locator('#e3-next').is_visible()
+        assert '非公開' in desk.locator('#slots').inner_text()
+        desk.locator('#e161-energy-toggle').click()
+        expect(desk.locator('#e159-adopted-energy')).to_contain_text('週間予測総エナジー')
+        desk.wait_for_function("()=>!!navigator.serviceWorker.controller")
+        lifecycle.set_offline(True)
+        desk.reload(wait_until='domcontentloaded')
+        expect(desk.locator('#week-plan-body')).to_be_visible()
+        assert '非公開' in desk.locator('#slots').inner_text()
+        lifecycle.close()
+        print('Maintenance 12 stage 2: CSV stable IDs, all-tab notification, compound undo, ended history PASS')
         page.evaluate('''() => {
          const key='pokesleep-strategy-e7-box-v1',box=JSON.parse(localStorage.getItem(key));
          box.items.reverse();localStorage.setItem(key,JSON.stringify(box));
@@ -410,15 +726,27 @@ try:
         page.goto(BASE.replace('2026-11-16T00:10','2026-11-16T11:11'),wait_until='domcontentloaded')
         page.locator('#week-plan-body').wait_for(state='visible',timeout=30000)
         assert page.locator('#sleep-open').is_disabled()
-        page.locator('#auto-sleep').click()
-        page.locator('#sleep-open').click()
+        page.locator('#manual-sleep').click()
         page.locator('#sleep-change').click()
         for index in range(5):
             page.locator('#pick-grid .pick-select').nth(index).click()
         page.locator('#edit-save').click()
+        sleep_copy=page.locator('#sleep-copy')
+        for width in (320,350,393):
+            page.set_viewport_size({'width':width,'height':852})
+            rect=sleep_copy.bounding_box()
+            assert rect and rect['width']==rect['height']==44
+            assert page.locator('#sleep-title').evaluate('(el)=>getComputedStyle(el).fontSize')=='16px'
+        saved_night=page.evaluate('k=>localStorage.getItem(k)',sleep_key)
+        page.locator('#sleep-copy').click()
+        expect(page.locator('#e7-feedback-message')).to_contain_text('火曜・水曜・木曜・金曜・土曜・日曜')
+        page.evaluate("""()=>{const u=new URL(location.href);u.searchParams.set('previewNow','2026-11-16T12:00');history.replaceState(null,'',u)}""")
+        page.locator('#e7-feedback-ok').click()
+        assert page.evaluate('k=>localStorage.getItem(k)',sleep_key)==saved_night
+        page.evaluate("""()=>{const u=new URL(location.href);u.searchParams.set('previewNow','2026-11-16T11:11');history.replaceState(null,'',u)}""")
         page.locator('#sleep-copy').click()
         page.locator('#e7-feedback-ok').click()
-        page.locator('#sleep-close').click()
+        page.locator('#sleep-open').click()
         copied=page.evaluate('k=>JSON.parse(localStorage.getItem(k)).teams',sleep_key)
         assert copied==[copied[0]]*7
         assert page.evaluate('k=>localStorage.getItem(k)',plan_key)==before_plan
@@ -428,6 +756,7 @@ try:
         page.locator('#review-adopt').click()
         partial_key='pokesleep-strategy-f5-v119:partial:'+week+':'+quote(event,safe="~!*'()-._")
         page.wait_for_function('k=>Boolean(localStorage.getItem(k))',arg=partial_key)
+        expect(page.locator('#e3-next')).to_be_hidden()
         partial=page.evaluate('k=>JSON.parse(localStorage.getItem(k))',partial_key)
         old=json.loads(before_plan)
         assert all(a['teamIds']==b['teamIds'] and a['recipeId']==b['recipeId']
@@ -455,16 +784,15 @@ try:
         page.locator('#edit-save').click()
         page.locator('#sleep-copy').click()
         page.locator('#e7-feedback-ok').click()
-        page.locator('#sleep-close').click()
+        page.locator('#sleep-open').click()
         updated=page.evaluate('k=>JSON.parse(localStorage.getItem(k)).teams',sleep_key)
         assert updated[0]==copied[0] and updated[1]!=copied[1] and updated[1:]==[updated[1]]*6
         assert page.evaluate('k=>JSON.parse(localStorage.getItem(k))',partial_key)==partial
         page.locator('#auto-sleep').click()
         assert page.locator('#sleep-open').is_disabled()
-        page.locator('#auto-sleep').click()
+        page.locator('#manual-sleep').click()
+        expect(page.locator('#sleep-change')).to_be_enabled()
         page.locator('#sleep-open').click()
-        assert page.locator('#sleep-change').is_enabled()
-        page.locator('#sleep-close').click()
         assert not errors,errors
         print('Maintenance 12-A: Monday manual edit, F5 adoption, exact midnight, scoped copy PASS')
         # Maintenance 12-B/C: keep the existing plan untouched during failed re-proposals
@@ -513,11 +841,30 @@ try:
         picker.goto(BASE,wait_until='domcontentloaded')
         picker_items=[dict(row) for row in items]
         picker_items[1]['level']=65
-        picker_items.append(dict(items[0],pokemon='ミュウ',nickname='テストミュウ',level=60))
+        mew=dict(items[0],pokemon='ミュウ',ing1=chosen_food(targets['ミュウ'],1),nickname='テストミュウ',level=60,skillLevel=8,
+                 mainSkill=snapshot['dictionaries']['mainSkills']['Charge Strength S (Random)'],
+                 ing2=ingredient_map['oil'],ing3=ingredient_map['tail'])
+        picker_items.extend([mew,dict(mew,nickname='未対応',mainSkill='エナジーチャージM',level=48)])
         picker_seed={**seed,key('plan'):json.dumps({**plan(event,None),'autoSleep':False}),
                      'pokesleep-strategy-e7-box-v1':json.dumps({**box,'items':picker_items})}
         picker.evaluate('(entries)=>Object.entries(entries).forEach(([k,v])=>localStorage.setItem(k,v))',picker_seed)
         picker.reload(wait_until='domcontentloaded')
+        box_url=BASE.split('/app/')[0]+'/app/U4_Box_Preview_20261109_v50_E7.html'
+        picker.goto(box_url)
+        unsupported=picker.locator('.box-entry[data-index="8"]')
+        expect(unsupported.locator('.box-ban')).to_have_count(1)
+        expect(picker.locator('.box-ban')).to_have_count(1)
+        for i in (8,7):
+            picker.locator(f'.box-entry[data-index="{i}"] .box-avatar').click()
+            assert picker.locator('#box-unsupported').is_visible()==(i==8)
+            picker.locator('#box-exclude').click()
+            expect(picker.locator('#box-exclude')).to_have_attribute('aria-checked','true')
+            picker.locator('#box-detail-close').click()
+        picker.reload()
+        expect(picker.locator('.box-ban')).to_have_count(2)
+        expect(unsupported.locator('.box-ban')).to_have_count(1)
+        picker_seed['pokesleep-strategy-e7-box-v1']=picker.evaluate("()=>localStorage.getItem('pokesleep-strategy-e7-box-v1')")
+        picker.goto(BASE)
         def open_picker():
             picker.locator('#e3-next[data-action="F4C_PROPOSE"]:not([disabled])').wait_for()
             picker.locator('#sleep-open').click()
@@ -526,6 +873,8 @@ try:
         buttons=picker.locator('#pick-grid .pick-select')
         expected=sorted(range(len(picker_items)),key=lambda i:-picker_items[i]['level'])
         assert buttons.evaluate_all('(els)=>els.map(e=>Number(e.dataset.id))')==expected
+        expect(buttons.last).to_contain_text('作戦計算対象外')
+        expect(buttons.last).to_be_disabled()
         for index in range(5):
             buttons.nth(index).click()
         picker.locator('#edit-save').click()
@@ -594,7 +943,7 @@ try:
                 ex_page.locator('#edit-save').click()
                 ex_page.locator('#sleep-copy').click()
                 ex_page.locator('#e7-feedback-ok').click()
-                ex_page.locator('#sleep-close').click()
+                ex_page.locator('#sleep-open').click()
                 ex_page.reload(wait_until='domcontentloaded')
             ex_page.locator('#m5-prep-skills-open').click()
             ex_page.locator('#m5-current-tasty-extra').fill('70')
@@ -651,8 +1000,8 @@ try:
                 assert abs(popup_rect['y']-button_rect['y']-button_rect['height']-5)<1
                 assert popup_rect['x']>=0 and popup_rect['x']+popup_rect['width']<=width
                 assert 23<=num['height']<=25 and num['width']==50
-                assert popup_rect['width']<220 and popup_rect['height']<95
-                assert ex_pop.locator('button').count()==0
+                assert popup_rect['width']<220 and popup_rect['height']<116, popup_rect
+                assert ex_pop.locator('button:visible').count()==0
                 assert ex_input.input_value()==ex_tasty.input_value()==''
                 assert abs(num['x']-ex_tasty.bounding_box()['x'])<1
                 ex_open.click()
@@ -685,6 +1034,12 @@ try:
             ex_input.press('Enter')
             ex_open.click()
             assert ex_input.input_value()==ex_tasty.input_value()==''
+            origins_key='pokesleep-strategy-f4c-v112:actual-skills:'+week+':'+quote(event_id,safe="~!*'()-._")
+            observed=ex_page.evaluate('k=>JSON.parse(localStorage.getItem(k)).origins.potExtra',origins_key)
+            assert observed['value']==0 and observed['auto'] is True
+            assert observed['at']=='2026-11-18T13:35:00+09:00'
+            ex_pop.get_by_role('button',name='鍋拡張の実績を消去').click()
+            assert ex_page.evaluate('k=>JSON.parse(localStorage.getItem(k)).origins.potExtra===undefined',origins_key)
             ex_tasty.fill('35')
             ex_tasty.press('Enter')
             ex_open.click()
@@ -790,14 +1145,16 @@ try:
             ex_page.locator('#week-plan-body').wait_for(state='visible')
             assert owned_bytes()==bytes_before
             print('Maintenance 12-I F4/F5 actual owner round trip + reload PASS: '+event_id)
-            # A new inventory revision must not display or reuse the old extra.
+            # The editor keeps its strict revision binding; the model still
+            # has the unchanged same-anchor observation for replay.
             ex_page.evaluate("""k=>{
               const record=JSON.parse(localStorage.getItem(k));
               record.currentInventory.revision='fresh-ex-after-pot';
               localStorage.setItem(k,JSON.stringify(record));
             }""",stock_key)
             ex_page.reload(wait_until='domcontentloaded')
-            ex_next.wait_for()
+            ex_page.locator('#week-plan-body').wait_for(state='visible')
+            ex_next.wait_for(state='hidden')
             assert not ex_pop.is_visible()
             ex_open.click()
             assert ex_input.is_visible() and ex_input.input_value()==''
@@ -810,9 +1167,10 @@ try:
             }""",stock_key)
             ex_open.click()
             ex_pop.wait_for(state='hidden')
-            ex_next.wait_for()
+            ex_next.wait_for(state='hidden')
             ex_page.reload(wait_until='domcontentloaded')
-            ex_next.wait_for()
+            ex_page.locator('#week-plan-body').wait_for(state='visible')
+            ex_next.wait_for(state='hidden')
             ex_open.click()
             assert ex_input.input_value()==''
             ex_open.click()
@@ -846,6 +1204,440 @@ try:
             assert ex_page.locator('#e6-ex-effect').input_value()==''
         assert not ex_errors,ex_errors
         ex_context.close()
+        breakfast_context=browser.new_context(viewport={'width':393,'height':852},timezone_id='Asia/Tokyo')
+        morning=breakfast_context.new_page()
+        morning.goto(BASE.replace('2026-11-16T00:10','2026-11-16T07:40'),wait_until='domcontentloaded')
+        start_inventory=inventory(event)
+        start_inventory['currentInventory']['savedAt']='2026-11-16T07:40:00+09:00'
+        start_inventory['currentInventory']['values']={**stocks,'とくせんリンゴ':200}
+        breakfast_seed={**seed}
+        timeline_key=next(k for k in breakfast_seed if k.endswith(':timeline'))
+        breakfast_seed[timeline_key]=json.dumps(start_inventory)
+        morning.evaluate('entries=>Object.entries(entries).forEach(([k,v])=>localStorage.setItem(k,v))',breakfast_seed)
+        morning.reload(wait_until='domcontentloaded')
+        option=morning.get_by_role('group',name='月曜の朝食')
+        option.wait_for(state='visible')
+        propose=morning.locator('#e3-next[data-action="F4C_PROPOSE"]:not([disabled])')
+        uncooked=option.get_by_role('button',name='未調理')
+        cooked=option.get_by_role('button',name='調理済')
+        expect(uncooked).to_have_attribute('aria-pressed','true')
+        expect(propose).to_be_enabled()
+        for width in (320,393):
+            morning.set_viewport_size({'width':width,'height':852})
+            outer=option.bounding_box()
+            first,last=uncooked.bounding_box(),cooked.bounding_box()
+            assert first['width']==last['width'] and first['height']==last['height']>=44
+            assert first['y']==last['y'] and outer['x']>=0 and outer['x']+outer['width']<=width
+            assert morning.locator('#f5-breakfast-control + #e3-next').is_visible()
+        cooked.click()
+        morning.locator('#m5-prep-skills-open').click()
+        morning.locator('#m5-current-pot-extra').fill('0')
+        morning.locator('#m5-current-pot-extra').press('Enter')
+        morning.locator('#m5-prep-skills-open').click()
+        morning.locator('#m5-current-tasty-extra').fill('15')
+        morning.locator('#m5-current-tasty-extra').press('Enter')
+        expect(cooked).to_have_attribute('aria-pressed','true')
+        propose.click()
+        morning.locator('#review-dialog').wait_for(state='visible',timeout=30000)
+        slot=morning.locator('#review-slots [data-slot="morning"]')
+        expect(slot.locator('.meal')).to_have_text('料理なし')
+        assert slot.locator('.mini-roster img').count()>=5
+        morning.locator('#review-cancel').click()
+        expect(cooked).to_have_attribute('aria-pressed','true')
+        morning.reload(wait_until='domcontentloaded')
+        expect(uncooked).to_have_attribute('aria-pressed','true')
+        propose.click()
+        morning.locator('#review-dialog').wait_for(state='visible',timeout=30000)
+        morning.locator('#review-adopt').click()
+        breakfast_key='pokesleep-strategy-f5-v119:partial:'+week+':'+quote(event,safe="~!*'()-._")
+        morning.wait_for_function('k=>Boolean(localStorage.getItem(k))',arg=breakfast_key)
+        first_breakfast=morning.evaluate('k=>JSON.parse(localStorage.getItem(k))',breakfast_key)
+        assert first_breakfast['slots'][1]['mealAt']=='2026-11-15T22:40:00.000Z'
+        assert first_breakfast['slots'][1]['energyForecast']['instant']['meal']>0
+        assert first_breakfast['breakfastUse']['used']['とくせんリンゴ']>=7
+        assert not first_breakfast['slots'][0]['teamIds']
+        assert ['ACTUAL_PREP_SKILLS',0,15] in json.loads(first_breakfast['planningBasis'])
+        morning.reload(wait_until='domcontentloaded')
+        morning.locator('#week-plan-body').wait_for(state='visible')
+        assert not option.is_visible()
+        assert morning.evaluate('k=>JSON.parse(localStorage.getItem(k))',breakfast_key)==first_breakfast
+        actual_key='pokesleep-strategy-f4c-v112:actual-skills:'+week+':'+quote(event,safe="~!*'()-._")
+        actual_before=morning.evaluate('k=>localStorage.getItem(k)',actual_key)
+        stock_before=morning.evaluate('k=>localStorage.getItem(k)',timeline_key)
+        morning.evaluate("""k=>{
+          const record=JSON.parse(localStorage.getItem(k));
+          record.currentInventory.revision='revision-only-with-manual-actuals';
+          localStorage.setItem(k,JSON.stringify(record));
+        }""",timeline_key)
+        morning.goto(origin+'/?previewNow=2026-11-16T07:40&tab=plan',wait_until='domcontentloaded')
+        same_anchor=morning.frame_locator('#view-plan')
+        for reload in (False,True):
+            if reload:
+                morning.reload(wait_until='domcontentloaded')
+            expect(same_anchor.locator('#week-plan-body')).to_be_visible()
+            expect(morning.locator('#tab-plan')).to_have_attribute('data-reproposal','false')
+            expect(same_anchor.locator('#e3-next')).to_be_hidden()
+            expect(same_anchor.locator('#e3-undo')).to_be_hidden()
+        assert morning.evaluate('k=>localStorage.getItem(k)',actual_key)==actual_before
+        assert morning.evaluate('k=>JSON.parse(localStorage.getItem(k))',breakfast_key)==first_breakfast
+        morning.evaluate('([k,v])=>localStorage.setItem(k,v)',[timeline_key,stock_before])
+        morning.goto(BASE.replace('2026-11-16T00:10','2026-11-16T07:40'),wait_until='domcontentloaded')
+        dot=morning.locator('#e6-footer-plan')
+        repropose=morning.locator('#e3-next[data-action="F5_REPROPOSE"]')
+        expect(morning.locator('#week-plan-body')).to_be_visible()
+        for control,value,needed in [('tasty','16',True),('tasty','15',False),('pot','',True),('pot','0',False)]:
+            morning.locator('#m5-prep-skills-open').click()
+            field=morning.locator('#m5-current-'+control+'-extra')
+            field.fill(value)
+            field.press('Enter')
+            expect(dot).to_have_attribute('data-reproposal',str(needed).lower())
+            if needed:
+                expect(repropose).to_be_visible()
+            else:
+                expect(repropose).to_be_hidden()
+        print('F-I02 Chromium: revision-only with manual 0/15, reload, real value/auto edits PASS')
+        morning.locator('#m5-prep-skills-open').click()
+        morning.locator('#m5-current-pot-extra').fill('')
+        morning.locator('#m5-current-pot-extra').press('Enter')
+        morning.locator('#m5-prep-skills-open').click()
+        morning.locator('#m5-current-tasty-extra').fill('')
+        morning.locator('#m5-current-tasty-extra').press('Enter')
+        morning.locator('#e3-next[data-action="F5_REPROPOSE"]:not([disabled])').click()
+        morning.locator('#review-dialog').wait_for(state='visible',timeout=30000)
+        morning.locator('#review-adopt').click()
+        morning.wait_for_function('args=>JSON.parse(localStorage.getItem(args[0])).revision!==args[1]',
+                                  arg=[breakfast_key,first_breakfast['revision']])
+        updated=morning.evaluate('k=>JSON.parse(localStorage.getItem(k))',breakfast_key)
+        assert updated['breakfastUse']==first_breakfast['breakfastUse']
+        assert updated['slots'][1]['energyForecast']['instant']['meal']==0
+        assert updated['slots'][1]['energyForecast']['knownBefore']['meal']==first_breakfast['slots'][1]['energyForecast']['instant']['meal']
+        assert morning.evaluate('k=>JSON.parse(localStorage.getItem(k))',timeline_key)['currentInventory']==start_inventory['currentInventory']
+        morning.evaluate('k=>localStorage.removeItem(k)',breakfast_key)
+        for stamp,should_show in [('2026-11-16T07:29',False),('2026-11-16T07:30',True),
+                                  ('2026-11-16T12:00',False),('2026-11-17T07:40',False)]:
+            morning.evaluate('''([key,stamp])=>{
+              const record=JSON.parse(localStorage.getItem(key));
+              record.currentInventory.savedAt=stamp+':00+09:00';
+              record.currentInventory.revision=stamp;
+              localStorage.setItem(key,JSON.stringify(record));
+            }''',[timeline_key,stamp])
+            morning.goto(BASE.replace('2026-11-16T00:10',stamp),wait_until='domcontentloaded')
+            propose.wait_for(state='visible')
+            if should_show:
+                expect(uncooked).to_have_attribute('aria-pressed','true')
+            else:
+                expect(option).to_be_hidden()
+        breakfast_context.close()
+        print('Maintenance 12-J Monday segment, preview choices, same-stock replan, reload and boundaries PASS')
+
+        reconfirm_context=browser.new_context(viewport={'width':393,'height':852},timezone_id='Asia/Tokyo')
+        reconfirm=reconfirm_context.new_page()
+        reconfirm.goto(BASE.replace('2026-11-16T00:10','2026-11-16T07:41'),wait_until='domcontentloaded')
+        apple_stock=inventory(event)
+        apple_stock['currentInventory']['savedAt']='2026-11-16T07:40:00+09:00'
+        apple_stock['currentInventory']['values']={label:178 if label=='とくせんリンゴ' else 0 for label in ingredient_map.values()}
+        reconfirm_seed={**seed,timeline_key:json.dumps(apple_stock)}
+        reconfirm.evaluate('entries=>Object.entries(entries).forEach(([k,v])=>localStorage.setItem(k,v))',reconfirm_seed)
+        reconfirm.reload(wait_until='domcontentloaded')
+        reconfirm.locator('#e3-next').click()
+        reconfirm.locator('#review-adopt').click()
+        reconfirm.wait_for_function('k=>Boolean(localStorage.getItem(k))',arg=breakfast_key)
+        original_f5=reconfirm.evaluate('k=>JSON.parse(localStorage.getItem(k))',breakfast_key)
+        assert original_f5['breakfastUse']['used']['とくせんリンゴ']==86
+        assert 'ACTUAL_PREP_SKILLS' not in original_f5['planningBasis']
+        shell_f5=origin+'/?previewNow=2026-11-16T07:49&tab=prep'
+        reconfirm.goto(shell_f5,wait_until='domcontentloaded')
+        expect(reconfirm.locator('#tab-plan')).to_have_attribute('data-reproposal','false')
+        prep=reconfirm.frame_locator('#view-prep')
+        prep.locator('#btn-inventory').click()
+        expect(prep.locator('#inventory-panel input[data-key="apple"]')).to_have_value('178')
+        prep.locator('body').evaluate("""(el,k)=>{
+          const storage=el.ownerDocument.defaultView.localStorage,data=JSON.parse(storage.getItem(k));
+          data.currentInventory.revision='revision-only';
+          data.currentInventory.values=Object.fromEntries(Object.entries(data.currentInventory.values).reverse());
+          storage.setItem(k,JSON.stringify(data));
+        }""",timeline_key)
+        reconfirm.reload(wait_until='domcontentloaded')
+        expect(reconfirm.locator('#tab-plan')).to_have_attribute('data-reproposal','false')
+        prep.locator('#btn-inventory').click()
+        prep.locator('#save-inventory').click()
+        expect(reconfirm.locator('#tab-plan')).to_have_attribute('data-reproposal','true')
+        assert reconfirm.locator('#tab-prep').get_attribute('aria-current')=='page'
+        new_origin=reconfirm.evaluate('k=>JSON.parse(localStorage.getItem(k)).currentInventory',timeline_key)
+        assert new_origin['savedAt']=='2026-11-15T22:49:00.000Z'
+        assert new_origin['values']==apple_stock['currentInventory']['values']
+        saved_stock=reconfirm.evaluate('k=>localStorage.getItem(k)',timeline_key)
+        # Saving the same values again at the same clock instant is idempotent.
+        prep.locator('#save-inventory').click()
+        assert reconfirm.evaluate('k=>localStorage.getItem(k)',timeline_key)==saved_stock
+        reconfirm.reload(wait_until='domcontentloaded')
+        expect(reconfirm.locator('#tab-plan')).to_have_attribute('data-reproposal','true')
+        reconfirm.locator('#tab-plan').click()
+        f5view=reconfirm.frame_locator('#view-plan')
+        replan=f5view.locator('#e3-next[data-action="F5_REPROPOSE"]')
+        expect(replan).to_be_visible()
+        f5view.locator('#e3-undo').click()
+        expect(f5view.locator('#e7-feedback-toast')).to_contain_text('在庫の保存時刻が変わった')
+        f5view.locator('#manual-sleep').click()
+        f5view.locator('#e3-undo').click()
+        expect(f5view.locator('#e7-feedback-message')).to_contain_text('睡眠編成モード')
+        assert f5view.locator('#e7-feedback-message').text_content().split('\n\n')[0]=='復元対象\n睡眠編成モード'
+        f5view.locator('#e7-feedback-ok').click()
+        expect(f5view.locator('#auto-sleep')).to_have_attribute('aria-pressed','true')
+        assert reconfirm.evaluate('k=>localStorage.getItem(k)',timeline_key)==saved_stock
+        expect(reconfirm.locator('#tab-plan')).to_have_attribute('data-reproposal','true')
+        replan.click()
+        f5view.locator('#review-adopt').click()
+        reconfirm.wait_for_function('([k,r])=>JSON.parse(localStorage.getItem(k)).revision!==r',
+                                     arg=[breakfast_key,original_f5['revision']])
+        refreshed_f5=reconfirm.evaluate('k=>JSON.parse(localStorage.getItem(k))',breakfast_key)
+        assert refreshed_f5['inventorySavedAt']==new_origin['savedAt']
+        assert refreshed_f5['breakfastUse']==original_f5['breakfastUse']
+        assert refreshed_f5['slots'][1]['energyForecast']['instant']['meal']==0
+        assert refreshed_f5['slots'][1]['energyForecast']['knownBefore']['meal']==original_f5['slots'][1]['energyForecast']['instant']['meal']
+        assert reconfirm.evaluate('k=>localStorage.getItem(k)',timeline_key)==saved_stock
+        expect(reconfirm.locator('#tab-plan')).to_have_attribute('data-reproposal','false')
+        expect(replan).to_be_hidden()
+        # X01-R2: compare the same snapshot with and without excessive elapsed skill.
+        def protected_records():
+            return reconfirm.evaluate('ks=>ks.map(k=>localStorage.getItem(k))',[breakfast_key,timeline_key])
+        def confirmed_replan(at):
+            reconfirm.goto(shell_f5.replace('07:49',at),wait_until='domcontentloaded')
+            prep.locator('#btn-inventory').click()
+            prep.locator('#save-inventory').click()
+            expect(reconfirm.locator('#tab-plan')).to_have_attribute('data-reproposal','true')
+            reconfirm.locator('#tab-plan').click()
+            saved=protected_records()
+            replan.click()
+            return saved
+        confirmed_replan('11:59')
+        f5view.locator('#review-cancel').click()
+        reconfirm.evaluate('''k=>{
+          const p=JSON.parse(localStorage.getItem(k));
+          p.slots[1].energyForecast.knownBefore.skill=1000000;
+          localStorage.setItem(k,JSON.stringify(p));
+        }''',breakfast_key)
+        protected_raw=protected_records()
+        reconfirm.reload(wait_until='domcontentloaded')
+        reconfirm.locator('#tab-plan').click()
+        replan.click()
+        expect(f5view.locator('#e3-warning')).to_contain_text(
+            '保存済みの経過予測が、現在の計算による回収区間全体の予測を超えています。採用済みの作戦を保護するため、再提案を停止しました。次の回収時間帯に切り替わった後、現在庫を確認・保存して、もう一度再提案してください。',timeout=30000)
+        expect(f5view.locator('#review-dialog')).to_be_hidden()
+        assert protected_records()==protected_raw
+        confirmed_replan('12:00')
+        f5view.locator('#review-adopt').click()
+        reconfirm.wait_for_function('k=>JSON.parse(localStorage.getItem(k)).anchorIndex===2',arg=breakfast_key)
+        reconfirm.reload(wait_until='domcontentloaded')
+        recovered=json.loads(protected_records()[0])
+        assert recovered['slots'][1]['energyForecast']==json.loads(protected_raw[0])['slots'][1]['energyForecast']
+        assert recovered['actualObservedCount']==0
+        print('X01-R2 Chromium: control, conflict warning, unchanged storage, next collection adoption and reload PASS')
+        # X01-R3: a malformed forecast is not an old plan without a ledger.
+        reconfirm.evaluate('''k=>{
+          const p=JSON.parse(localStorage.getItem(k));
+          p.slots[2].energyForecast.from='invalid-origin';
+          localStorage.setItem(k,JSON.stringify(p));
+        }''',breakfast_key)
+        damaged_raw=confirmed_replan('17:59')
+        expect(f5view.locator('#e3-warning')).to_contain_text(
+            '保存済みの経過予測と現在の計算条件・回収区間を照合できないため、再提案を停止しました。',timeout=30000)
+        expect(f5view.locator('#review-dialog')).to_be_hidden()
+        assert protected_records()==damaged_raw
+        f5view.locator('#e161-energy-toggle').click()
+        expect(f5view.locator('#e159-adopted-energy .forecast-total')).to_have_text('—')
+        confirmed_replan('18:00')
+        f5view.locator('#review-adopt').click()
+        reconfirm.wait_for_function('k=>JSON.parse(localStorage.getItem(k)).anchorIndex===3',arg=breakfast_key)
+        reconfirm.reload(wait_until='domcontentloaded')
+        reconfirm.locator('#tab-plan').click()
+        f5view.locator('#e161-energy-toggle').click()
+        energy=f5view.locator('#e159-adopted-energy')
+        expect(energy).to_contain_text('残期間予測総エナジー')
+        expect(energy.locator('.forecast-total')).not_to_have_text('—')
+        restored=json.loads(protected_records()[0])
+        assert restored['slots'][2]['energyForecast']==json.loads(damaged_raw[0])['slots'][2]['energyForecast']
+        assert restored['actualObservedCount']==0
+        print('X01-R3 Chromium: damaged ledger blocked, protected history, remaining forecast after reload PASS')
+        reconfirm_context.close()
+        print('F-I01 Chromium: 178 apples / 86 breakfast, same-count reconfirmation, partial undo and new F5 PASS')
+
+        # Maintenance 14: same real F4/F5 entry points, with a verified
+        # independent omitted multiplier and a scoped source update.
+        ref_context=browser.new_context(viewport={'width':350,'height':852},timezone_id='Asia/Tokyo')
+        ref=ref_context.new_page()
+        ref_id='pokesleep-tool:synthetic separation:'+week
+        ref_source={
+            'id':ref_id,'start':week,'end':'2026-11-23','name':'補正分類テスト',
+            'upstreamRevision':'a'*40,'verifiedTarget':{},
+            'verifiedEffects':{'dish':1.25,'berryBurst':1.4},'eligibleFields':None
+        }
+        ref_seed={
+            **seed,'pokesleep-strategy-u3-e3-v1:selected':json.dumps({'weekStart':week,'id':ref_id}),
+            key('conditions',ref_id):json.dumps(record(ref_id,ref_source)),
+            key('plan',ref_id):json.dumps(plan(ref_id,ref_source))
+        }
+        ref_timeline=timeline_key.replace(quote(event,safe=''),quote(ref_id,safe=''))
+        ref_seed[ref_timeline]=json.dumps(inventory(ref_id))
+        ref_context.route('https://api.github.com/repos/nitoyon/pokesleep-tool/commits/main',
+                          lambda route:route.fulfill(status=503))
+        ref.goto(BASE,wait_until='domcontentloaded')
+        ref.evaluate('entries=>Object.entries(entries).forEach(([k,v])=>localStorage.setItem(k,v))',ref_seed)
+        ref.reload(wait_until='domcontentloaded')
+        expect(ref.get_by_text('参考計算。きのみバースト倍率は未反映です。',exact=False)).to_be_visible()
+        ref.locator('#e3-next').click()
+        expect(ref.locator('#review-dialog')).to_contain_text('きのみバースト倍率は未反映')
+        take=ref.locator('#review-adopt')
+        expect(take).to_have_text('未反映の補正を了承して採用')
+        real_key=ref.evaluate('([w,id])=>PokeF4CRealStoreV112.key("plan",w,id)',[week,ref_id])
+        assert ref.evaluate('k=>localStorage.getItem(k)',real_key) is None
+        def change_reference_source(patch):
+            return ref.evaluate("""([pk,ck,patch])=>{
+                const plan=JSON.parse(localStorage.getItem(pk));
+                const ledger=JSON.parse(localStorage.getItem(ck));
+                const prior=plan.eventInfo.source;
+                plan.eventInfo.source={...prior,...patch};
+                ledger.confirmed.fields.source=plan.eventInfo.source;
+                localStorage.setItem(pk,JSON.stringify(plan));
+                localStorage.setItem(ck,JSON.stringify(ledger));
+                return prior;
+            }""",[key('plan',ref_id),key('conditions',ref_id),patch])
+        # Change provenance after review without changing the recorded revision
+        # of the ledger. A previously valid review cannot write an adoption.
+        change_reference_source({'upstreamRevision':' '})
+        take.click()
+        expect(ref.locator('#review-refusal')).to_contain_text('再提案してください')
+        assert ref.evaluate('k=>localStorage.getItem(k)',real_key) is None
+        ref.locator('#review-cancel').click()
+        change_reference_source({'upstreamRevision':ref_source['upstreamRevision']})
+        ref.reload(wait_until='domcontentloaded')
+        ref.locator('#e3-next').click()
+        take.click()
+        expect(ref.locator('#review-dialog')).to_be_hidden()
+        ref_saved=ref.evaluate('k=>localStorage.getItem(k)',real_key)
+        assert json.loads(ref_saved)['eventOmissions']==['berryBurst']
+        ref.reload(wait_until='domcontentloaded')
+        expect(ref.locator('#week-plan-body')).to_be_visible()
+        ref.locator('#e161-energy-toggle').click()
+        expect(ref.locator('#e159-adopted-energy')).to_contain_text('きのみバースト倍率は未反映')
+        ref.evaluate("""k=>{
+            const data=JSON.parse(localStorage.getItem(k));
+            data.currentInventory.savedAt='2026-11-18T13:35:00+09:00';
+            data.currentInventory.revision='fresh-reference-stock';
+            localStorage.setItem(k,JSON.stringify(data));
+        }""",ref_timeline)
+        ref.goto(BASE.replace('2026-11-16T00:10','2026-11-18T13:40'),wait_until='domcontentloaded')
+        ref.locator('#e3-next[data-action="F5_REPROPOSE"]').click()
+        expect(take).to_have_text('未反映の補正を了承して採用')
+        take.click()
+        expect(ref.locator('#review-dialog')).to_be_hidden()
+        partial_key=ref.evaluate('([w,id])=>PokeF5MidweekV119.key({weekStart:w,eventId:id})',[week,ref_id])
+        partial=ref.evaluate('k=>JSON.parse(localStorage.getItem(k))',partial_key)
+        assert partial['eventOmissions']==['berryBurst']
+        assert partial['priorEventOmissions']==['berryBurst']
+        assert ref.evaluate('k=>localStorage.getItem(k)',real_key)==ref_saved
+        baseline=json.loads(ref_saved)
+        for i in range(partial['anchorIndex']+1):
+            assert partial['slots'][i]['teamIds']==baseline['slots'][i]['teamIds']
+            assert partial['slots'][i]['recipeId']==baseline['slots'][i]['recipeId']
+            if i<partial['anchorIndex']:
+                assert partial['slots'][i].get('energyForecast')==baseline['slots'][i].get('energyForecast')
+
+        damaged_stock=ref.evaluate('k=>localStorage.getItem(k)',ref_timeline)
+        originals=[key('plan',ref_id),key('conditions',ref_id)]
+        stable_input=ref.evaluate('ks=>ks.map(k=>localStorage.getItem(k))',originals)
+        for patch in [{'upstreamRevision':' '},{'sourceKey':'other event'}]:
+            change_reference_source(patch)
+            ref.reload(wait_until='domcontentloaded')
+            ref.locator('#e3-next[data-action="F5_REPROPOSE"]').click()
+            expect(ref.locator('#e3-warning')).to_contain_text('イベント補正を原典と照合できません')
+            assert ref.locator('#review-dialog').is_hidden()
+            assert ref.evaluate('k=>localStorage.getItem(k)',real_key)==ref_saved
+            assert ref.evaluate('k=>JSON.parse(localStorage.getItem(k))',partial_key)==partial
+            assert ref.evaluate('k=>localStorage.getItem(k)',ref_timeline)==damaged_stock
+            ref.evaluate('([ks,values])=>ks.forEach((k,i)=>localStorage.setItem(k,values[i]))',[originals,stable_input])
+
+        # A catalog refresh can change the offered calculation without changing
+        # any conditions, notifications, predictions, or stock already saved.
+        update={'sha':'b'*40,'effects':{'dish':1.5,'unknownTradeoff':True}}
+        def reference_update(route):
+            url=route.request.url
+            if url.endswith('/commits/main'):
+                payload={'sha':update['sha']}
+            elif url.endswith('/src/data/event.json'):
+                payload={'bonus':[{'name':'synthetic separation','start':week+'T04:00:00',
+                    'end':'2026-11-23T04:00:00','target':{},'effects':update['effects']}],'drowsy':[]}
+            else:
+                payload={'events':{'synthetic separation':'補正分類テスト'}}
+            route.fulfill(json=payload,headers={'access-control-allow-origin':'*'})
+        commits='https://api.github.com/repos/nitoyon/pokesleep-tool/commits/main'
+        ref_context.unroute(commits)
+        ref_context.route(commits,reference_update)
+        ref_context.route('https://raw.githubusercontent.com/nitoyon/pokesleep-tool/**',reference_update)
+        dot=ref.locator('#e6-footer-plan')
+        offer=ref.locator('#f2-update-source')
+        stock_before=ref.evaluate('k=>localStorage.getItem(k)',ref_timeline)
+        saved_conditions=ref.evaluate('k=>localStorage.getItem(k)',key('conditions',ref_id))
+        def reload_with_offer():
+            ref.reload(wait_until='domcontentloaded')
+            ref.locator('#week-plan-body').wait_for(state='visible')
+            ref.locator('#event-details').evaluate('(el)=>el.open=true')
+            offer.wait_for(state='visible')
+
+        update.update(sha=ref_source['upstreamRevision'],effects=ref_source['verifiedEffects'])
+        change_reference_source({'sourceKey':'other event'})
+        reload_with_offer()
+        offer.click()
+        ref.locator('#event-save').click()
+        ref.wait_for_function("k=>JSON.parse(localStorage.getItem(k)).confirmed.fields.source.sourceKey==='synthetic separation'",
+                              arg=key('conditions',ref_id))
+        ref.locator('#e3-next[data-action="F5_REPROPOSE"]').click()
+        expect(take).to_have_text('未反映の補正を了承して採用')
+        ref.locator('#review-cancel').click()
+        assert ref.evaluate('k=>localStorage.getItem(k)',real_key)==ref_saved
+        assert ref.evaluate('k=>JSON.parse(localStorage.getItem(k))',partial_key)==partial
+        assert ref.evaluate('k=>localStorage.getItem(k)',ref_timeline)==stock_before
+        ref.evaluate('([ks,values])=>ks.forEach((k,i)=>localStorage.setItem(k,values[i]))',[originals,stable_input])
+        update.update(sha='b'*40,effects={'dish':1.5,'unknownTradeoff':True})
+        reload_with_offer()
+        expect(dot).to_have_attribute('data-reproposal','false')
+        assert ref.evaluate('k=>localStorage.getItem(k)',key('conditions',ref_id))==saved_conditions
+        assert ref.evaluate('k=>JSON.parse(localStorage.getItem(k))',partial_key)==partial
+        offer.click()
+        expect(dot).to_have_attribute('data-reproposal','false')
+        ref.locator('#event-save').click()
+        expect(dot).to_have_attribute('data-reproposal','true')
+        ref.locator('#e3-next[data-action="F5_REPROPOSE"]').click()
+        expect(ref.locator('#e3-warning')).to_contain_text('安全に分離できない補正')
+        assert ref.locator('#review-dialog').is_hidden()
+        assert ref.evaluate('k=>JSON.parse(localStorage.getItem(k))',partial_key)==partial
+        assert ref.evaluate('k=>localStorage.getItem(k)',ref_timeline)==stock_before
+        ref.locator('#e3-undo').click()
+        ref.locator('#e7-feedback-ok').click()
+        expect(dot).to_have_attribute('data-reproposal','false')
+        assert ref.evaluate('k=>localStorage.getItem(k)',key('conditions',ref_id))==saved_conditions
+
+        update.update(sha='c'*40,effects={'dish':1.5})
+        reload_with_offer()
+        expect(dot).to_have_attribute('data-reproposal','false')
+        offer.click()
+        ref.locator('#event-save').click()
+        expect(dot).to_have_attribute('data-reproposal','true')
+        ref.locator('#e3-next[data-action="F5_REPROPOSE"]').click()
+        expect(take).to_have_text('この作戦を採用')
+        expect(ref.locator('#review-dialog')).to_contain_text('過去・活動中の予測に参考計算を含みます')
+        take.click()
+        expect(ref.locator('#review-dialog')).to_be_hidden()
+        next_f5=ref.evaluate('k=>JSON.parse(localStorage.getItem(k))',partial_key)
+        assert 'eventOmissions' not in next_f5 and next_f5['priorEventOmissions']==['berryBurst']
+        assert ref.evaluate('k=>localStorage.getItem(k)',real_key)==ref_saved
+        assert ref.evaluate('k=>localStorage.getItem(k)',ref_timeline)==stock_before
+        expect(dot).to_have_attribute('data-reproposal','false')
+        ref_context.close()
+        print('Maintenance 14 Chromium: reference adoption, reload, protected history, catalog update and undo PASS')
         browser.close()
-finally:
-    server.shutdown()
+if __name__=='__main__':
+    try:
+        main()
+    finally:
+        server.shutdown()

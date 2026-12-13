@@ -33,7 +33,9 @@ test('E7 v66: common confirm is async, default-safe and supports both shell and 
  const U3=read(pages[2]),U4=read(pages[3]),shell=read(pages[0]),settings=read('e7-settings-v56.js');
  assert.doesNotMatch(shell,/resetDev|dev-reset/);
  assert.match(U3,/title:'イベントを削除',okText:'このイベントを削除',danger:true/);
- assert.match(U3,/async function copySleepNights\(day\)/);
+ const strategy=read('e7-f4c-integrated-v112.js');
+ assert.match(strategy,/async function copyNights\(\)/);
+ assert.match(strategy,/title:'睡眠編成をコピー',okText:'コピーする'/);
  assert.match(U3,/async function e7OpenSavedEvent\(selection\)/);
  assert.match(U4,/addEventListener\('click',async\(\)=>\{/);
  assert.match(settings,/await PokeUI\.alert\('バックアップから復元しました/);

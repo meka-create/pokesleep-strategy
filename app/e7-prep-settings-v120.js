@@ -4,6 +4,7 @@
  */
 (function(root){
  'use strict';
+ if(root.PokeF4CRealStoreV112&&!root.PokeF4CRealStoreV112.guardUndoScreen(root))return;
  const calc=root.PokeF3StockpileV120,card=document.getElementById('e6-prep-category-card');
  if(!calc||!card)return;
  const q=s=>document.querySelector(s),types=calc.CATS,allRecipes=root.PokeRecipes;
@@ -52,18 +53,19 @@
    const raw=localStorage.getItem('pokesleep-strategy-e7-player-v1');
    const player=raw?JSON.parse(raw):null;
    const suffix=week+':'+encodeURIComponent(id);
-   const led=localStorage.getItem('pokesleep-strategy-u3-e3-v1:'+suffix+':conditions');
-   const c=led?JSON.parse(led):null;
-   const fields=c?.confirmed?.fields;
-    const verified=root.PokeF3M3EventV131?.resolve({
-     weekStart:week,eventId:id,source:fields?.source,
-     potCapacity:player?.pot},root.PokeM1LiteEnergyV128);
-    return {potCapacity:verified?.status==='EVENT_READY'?verified.effectivePot:null,
-     bagCapacity:player?.bag,camp:fields?.camp,
-     // One fixed weekly food = mutually exclusive alternative food cases.
-     preparationMode:fields?.food==='all'?'ALL_MEALS':'ALTERNATIVE_WEEKLY_FOOD',
-     eventBlocked:verified?.status==='BLOCKED'?
-      'イベント補正・鍋容量を照合できません：'+verified.reason:null};
+   const prefix='pokesleep-strategy-u3-e3-v1:'+suffix+':';
+   const c=JSON.parse(localStorage.getItem(prefix+'conditions')||'null');
+   const fields=c?.weekStart===week&&c.eventId===id?c.confirmed?.fields:null;
+   const lite=root.PokeM1LiteEnergyV128;
+   const verified=root.PokeF3M3EventV131?.resolveSaved({
+    weekStart:week,eventId:id,fields,potCapacity:player?.pot,planRaw:localStorage.getItem(prefix+'plan')
+   },lite,root.PokeMaster);
+   return {potCapacity:verified?.status==='EVENT_READY'?verified.effectivePot:null,
+    bagCapacity:player?.bag,camp:fields?.camp,
+    // One fixed weekly food = mutually exclusive alternative food cases.
+    preparationMode:fields?.food==='all'?'ALL_MEALS':'ALTERNATIVE_WEEKLY_FOOD',
+    eventBlocked:verified?.status==='BLOCKED'?
+     lite?.eventIssue(verified)||'作戦タブのイベント条件とプレイヤー設定の鍋容量を確認してください。':null};
   }catch(_){return {};}
  }
  function categories(){
@@ -282,6 +284,7 @@
  cancel.addEventListener('click',closeEditor);
  saveButton.addEventListener('click',e=>{
   e.preventDefault();e.stopImmediatePropagation();
+  if(root.PokeF4CRealStoreV112&&!root.PokeF4CRealStoreV112.guardUndoScreen(root))return;
   if(!valid)return;
   if(!editing){openEditor();return;}
   const input=build(),result=calculate(input);

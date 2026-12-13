@@ -49,7 +49,7 @@ try:
     assert sleep.locator('summary').count()==0
     assert sleep.locator('#auto-sleep').is_visible()
     assert sleep.locator('#sleep-open').is_visible()
-    a=event.evaluate('(el)=>el.getBoundingClientRect().height')
+    a=event.evaluate('(el)=>{el.open=false;return el.getBoundingClientRect().height}')
     b=sleep.evaluate('(el)=>el.getBoundingClientRect().height')
     box=tab('box')
     c=box.locator('#box-registration').evaluate('(el)=>el.getBoundingClientRect().height')
@@ -63,9 +63,9 @@ try:
     assert plan.locator('#sleep-open').is_visible()
     assert plan.locator('.sleep-settings > summary').count()==0
     plan.locator('#sleep-open').click()
-    assert plan.locator('#sleep-dialog').is_visible()
-    plan.locator('#sleep-close').click()
-    assert plan.locator('#sleep-dialog').is_hidden()
+    assert plan.locator('#sleep-manual').is_visible()
+    plan.locator('#sleep-open').click()
+    assert plan.locator('#sleep-manual').is_hidden()
     # Ingredient tiles must preserve *all* positions during goal / stock tab switch.
     prep=tab('prep')
     prep.locator('#btn-goal').click()
@@ -93,7 +93,7 @@ try:
   page.set_viewport_size({'width':393,'height':852})
   plan=tab('plan')
   plan.locator('#sleep-open').evaluate('(el)=>el.click()')
-  assert plan.locator('#sleep-dialog').is_visible()
+  assert plan.locator('#sleep-manual').is_visible()
   plan.locator('#sleep-change').click()
   assert plan.locator('#edit-dialog').is_visible()
   assert ' · 睡眠編成' in plan.locator('#edit-title').inner_text()

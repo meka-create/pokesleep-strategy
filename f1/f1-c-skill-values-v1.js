@@ -136,11 +136,12 @@
  const HEAL_PULSE_HELPS=Object.freeze([1,2,2,3,4,4]);
  const TEAM_HELPS=new Set(['Helper Boost','Extra Helpful S','Energizing Cheer S (Heal Pulse)']);
  const usesTeamHelps=p=>TEAM_HELPS.has(p?.skillCode);
- // Apply the special-Pokemon restriction to parties using the newly
- // modeled legendary skills. Preserve legacy non-support sleep lineups.
+ // Preserve legacy non-support sleep lineups (including shard Mew).
+ // The newly eligible Mew choices all have an estimated numeric rate.
  function legalSpecialTeam(team){
   const special=team.filter(p=>p?.specialTeamMember===true);
-  return special.length<=1||!special.some(usesTeamHelps);
+  return special.length<=1||!special.some(p=>usesTeamHelps(p)||
+   (p.speciesId===151&&Number.isFinite(p.skillProbabilityPerEligibleHelp)));
  }
  function teamHelpQuantity(actor,team){
   if(!usesTeamHelps(actor))return 0;
@@ -152,12 +153,100 @@
    Number.isSafeInteger(p.speciesId)).map(p=>p.speciesId)).size;
   return HELP_BOOST[distinct]?.[level-1]||0;
  }
+ // F13-01. Absolute probability/mean tolerance 1e-12. Use the survival
+ // probability directly for tiny p, where 1 - exp(logZero) loses precision.
+ function stockDistribution(n,p,cap){
+  if(!Number.isFinite(n)||n<0||!Number.isFinite(p)||p<0||p>1||(cap!==1&&cap!==2))
+   throw RangeError('INVALID_SKILL_STOCK');
+  const lo=Math.floor(n),fraction=n-lo;
+  const log=p===1?0:Math.log1p(-p);
+  function integer(m){
+   if(!m||!p)return cap===1?[1,0]:[1,0,0];
+   if(p===1)return cap===1?[0,1]:m===1?[0,1,0]:[0,0,1];
+   const zero=Math.exp(m*log),any=-Math.expm1(m*log);
+   if(cap===1)return [zero,any];
+   if(m===1)return [1-p,p,0];
+   // In the rare-event tail, any - one cancels. Expand P(X>=2)
+   // through the cubic term (absolute remainder below 1e-20).
+   if(m*p<1e-5){
+    const two=(m*p)*((m-1)*p)/2*(1-2*((m-2)*p)/3);
+    return [zero,any-two,two];
+   }
+   const one=Math.min(any,m*p*Math.exp((m-1)*log));
+   return [zero,one,any-one];
+  }
+  const mass=integer(lo);
+  if(fraction){
+   const upper=integer(lo+1);
+   for(let i=0;i<=cap;i++)mass[i]=(1-fraction)*mass[i]+fraction*upper[i];
+  }
+  return stockResult(mass,cap);
+ }
+ const STOCK_EPS=1e-12;
+ function checkedMass(stock,cap){
+  const mass=stock?.mass;
+  if(!Array.isArray(mass)||mass.length!==cap+1)throw RangeError('INVALID_SKILL_MASS');
+  let sum=0,mean=0;
+  for(let i=0;i<=cap;i++){
+   const v=mass[i];
+   if(!Object.hasOwn(mass,i)||!Number.isFinite(v)||v<0||v>1+STOCK_EPS)
+    throw RangeError('INVALID_SKILL_MASS');
+   sum+=v;
+   mean+=i*v;
+  }
+  if(Math.abs(sum-1)>STOCK_EPS||mean>cap+STOCK_EPS||
+   ('mean' in stock&&(!Number.isFinite(stock.mean)||stock.mean<0||
+    stock.mean>cap+STOCK_EPS||Math.abs(stock.mean-mean)>STOCK_EPS)))
+   throw RangeError('INVALID_SKILL_MASS');
+  return sum===1?mass:mass.map(v=>v/sum);
+ }
+ function stockResult(mass,cap){
+  let mean=mass[1]+(cap===2?2*mass[2]:0);
+  if(mean>cap){
+   // Only correct a verified floating-point overshoot. Keep tiny tails.
+   mass=checkedMass({mass,mean},cap);
+   mean=mass[1]+(cap===2?2*mass[2]:0);
+   if(mean>cap){
+    mass[cap]=(cap-(cap===2?mass[1]:0))/cap;
+    mean=mass[1]+(cap===2?2*mass[2]:0);
+   }
+  }
+  return {mass,mean};
+ }
+ function combineStock(a,b,cap){
+  if(cap!==1&&cap!==2)throw RangeError('INVALID_SKILL_MASS');
+  const left=checkedMass(a,cap),right=checkedMass(b,cap);
+  const mass=Array(cap+1).fill(0);
+  for(let i=0;i<=cap;i++)for(let j=0;j<=cap;j++)
+   mass[Math.min(cap,i+j)]+=left[i]*right[j];
+  return stockResult(mass,cap);
+ }
+ // Keep only the last equal-rate run and a saturated prefix until the tap.
+ function appendStock(prior,n,p,cap){
+  if(prior===null)return null; // unevaluated
+  if(prior&&prior.cap!==cap)throw RangeError('SKILL_CAP_CHANGED');
+  const same=prior?.p===p;
+  const prefix=same?prior.prefix:prior;
+  if(!Number.isFinite(n)||n<0)throw RangeError('INVALID_HELP_COUNT');
+  if(same)n+=prior.n;
+  const run=stockDistribution(n,p,cap);
+  const total=prefix?combineStock(prefix,run,cap):run;
+  return {mass:total.mass,mean:total.mean,n,p,cap,prefix:prefix?{mass:prefix.mass}:undefined};
+ }
+ function windowStock(profile,rate,helps,prior){
+  if(!Number.isFinite(helps)||helps<0)throw RangeError('INVALID_HELP_COUNT');
+  const p=rate.skillProbabilityPerEligibleHelp;
+  if(p==null||prior===null)return null;
+  const items=(rate.berryItemsPerHelp??0)+Object.values(rate.ingredientCountsPerHelp).reduce((a,b)=>a+b,0);
+  const room=(profile.carryLimit??Infinity)-(prior?.items??0);
+  if(!Number.isFinite(items)||items<0||!(room>=-1e-9))throw RangeError('INVALID_SKILL_CAPACITY');
+  const n=items>0?Math.min(helps,Math.max(0,room)/items):helps;
+  const stock=appendStock(prior,n,p,teamHelpStockCap(profile));
+  stock.items=(prior?.items??0)+n*items;
+  return stock;
+ }
  function teamHelpCastCount(profile,rate,helps){
-  const chance=rate.skillProbabilityPerEligibleHelp;
-  if(!Number.isFinite(chance)||chance<=0)return 0;
-  const items=(rate.berryItemsPerHelp||0)+Object.values(rate.ingredientCountsPerHelp).reduce((a,b)=>a+b,0);
-  const eligible=items>0&&Number.isFinite(profile.carryLimit)?Math.min(helps,profile.carryLimit/items):helps;
-  return Math.min(teamHelpStockCap(profile),eligible*chance);
+  return windowStock(profile,rate,helps)?.mean??0;
  }
  const teamHelpStockCap=p=>['Skills','All'].includes(p.skillSpecialty)?2:1;
  function teamHelpPending(team,casts,uncollected){
@@ -238,5 +327,5 @@
  return Object.freeze({TABLES,HELP_BOOST,RANDOM_CHARGE,CONTEXTUAL,maxLevel,
   isIngredientMagnet,averageIngredientEnergy,ingredientMagnetReference,
   randomStrength,skillValue,berryBurstEnergy,usesTeamHelps,legalSpecialTeam,teamHelpQuantity,
-  teamHelpCastCount,teamHelpPending,teamHelpYield,takeTeamHelpFood,settleTeamHelp});
+  stockDistribution,combineStock,appendStock,windowStock,teamHelpCastCount,teamHelpPending,teamHelpYield,takeTeamHelpFood,settleTeamHelp});
 });

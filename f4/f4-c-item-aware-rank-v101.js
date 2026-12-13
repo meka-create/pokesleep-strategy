@@ -131,7 +131,7 @@
     }
     if(sum(bag)>input.bagCapacity+1e-8)return fail('BAG_INITIAL_OVERFLOW');
     const held=new Map(rows.map(p=>[p.id,{foods:empty(foods),berries:0,
-     berryEnergy:0,carryEnergy:0,count:0,skillStock:0,
+     berryEnergy:0,carryEnergy:0,count:0,skillStock:undefined,
      skillBeforeWeek:0}]));
     let prior=[],berries=0,carry=0,skills=0,meals=0,criticalGain=0,
      extraTastyUnpriced=0,sneaky=0,forfeited=0,foodOverflow=0,
@@ -159,8 +159,8 @@
       foodOverflow+=incoming*(1-factor);
       berries+=h.berryEnergy;
       carry+=h.carryEnergy;
-      const active=Math.min(info.skillCap,h.skillStock);
-      skillExpected+=active;
+      const active=h.skillStock?.mean;
+      if(active!==undefined)skillExpected+=active;
       if(active>0){
        if(info.skill){
         const effect=skillValues.skillValue(info.skill,info.level,
@@ -189,19 +189,19 @@
         }else if(m1&&info.skill==='Tasty Chance S'&&
          effect.status==='BASE_VALUE_ONLY'){
          const next=deps.m1Lite.expectedTastyCast(cooking,info.level,
-          active,info.skillCap,skillValues,deps.cookingSkills);
+          h.skillStock,info.skillCap,skillValues,deps.cookingSkills);
          if(next.status!=='STATE_READY')return next.reason||'M1_TASTY_CAST_INVALID';
          cooking=next;
         }else if(optimize&&info.profile.ingredientDrawPool){
-         const batch=deps.m1Lite.forecastDraw(info.profile,active,skillValues);
+         const batch=deps.m1Lite.forecastDraw(info.profile,h.skillStock,skillValues);
          if(batch)batches.push(batch);
         }else if(optimize&&effect.unit==='POT_CAPACITY_DELTA'&&effect.status==='BASE_VALUE_ONLY'){
-         potOdds=deps.m1Lite.potCast(potOdds,effect.value,active,info.skillCap);
+         potOdds=deps.m1Lite.potCast(potOdds,effect.value,h.skillStock,info.skillCap);
         }else skillUnpriced+=active;
        }else skillUnpriced+=active;
       }
       h.foods=empty(foods);h.berries=0;h.berryEnergy=0;
-      h.carryEnergy=0;h.count=0;h.skillStock=0;
+      h.carryEnergy=0;h.count=0;h.skillStock=undefined;
      }
      if(teamStocks.length){
       // Collect grant items at this boundary before cooking or switching.
@@ -222,7 +222,7 @@
       if(ids.includes(id))continue;
       const h=held.get(id);
       forfeited+=h.count;h.foods=empty(foods);h.berries=0;
-      h.berryEnergy=0;h.carryEnergy=0;h.count=0;h.skillStock=0;
+      h.berryEnergy=0;h.carryEnergy=0;h.count=0;h.skillStock=undefined;
      }
     }
     for(let i=0;i<timeline.windows.length;i++){
@@ -376,11 +376,8 @@
       const sneakyEnergy=(1-accepted)*n*r.berryCountPerBerryHelp*berryUnit;
       if(w.source==='PREVIOUS_WEEK_SLEEP')carry+=sneakyEnergy;
       else {sneaky+=sneakyEnergy;windowSneaky+=sneakyEnergy;}
-      // Expected draws are a conservative capped STOCK proxy. Actual
-      // stochastic two-stock distribution and pity counter are not known.
-      if(r.skillProbabilityPerEligibleHelp!==null)
-       h.skillStock=Math.min(info.skillCap,h.skillStock+
-        n*accepted*r.skillProbabilityPerEligibleHelp);
+      h.skillStock=r.skillProbabilityPerEligibleHelp===null?null:
+       skillValues.appendStock(h.skillStock,n*accepted,r.skillProbabilityPerEligibleHelp,info.skillCap);
      }
      if(overflowInWindow>1e-7)fullWindows++;
      windows.push({day:w.day,slot:w.slot,source:w.source,
@@ -388,7 +385,7 @@
       team:[...s.team],recipeId:recipeMode==='REPAIR_MEAL'?cooked:s.recipeId,
       ...(optimize&&cooked&&dish.size>pot?{potChance}:{}),
       cookedRecipeId:cooked,recipeSkippedForStock:reserves?s.recipeSkippedForStock:missed,
-      ...(cooked&&foodChance<1?{foodChance}:{}),
+      ...(m1&&cooked?{foodChance}:{}),
       ...(cookingMode?{recommendedRecipeId:cooked,
        potCapacityAtMeal:pot,unconsumedPotBonus:cooking.potExtra}:{}),
       // Attribute collected berries/skills and cooking to the assumed tap;
@@ -441,7 +438,8 @@
      comparison(b)-comparison(a)||a.skippedRecipesDueToStock-b.skippedRecipesDueToStock||
      a.candidateIndex-b.candidateIndex;
     const preferredCount=rows=>Object.keys(preferred).reduce((sum,cat)=>
-     sum+Math.min(limits[cat]||0,rows.reduce((count,w)=>count+(w.cookedRecipeId===preferred[cat]?(w.foodChance??1):0),0)),0);
+     sum+Math.min(limits[cat]||0,rows.reduce((count,w)=>count+
+      (w.cookedRecipeId===preferred[cat]?(w.foodChance??1)*(w.potChance??1):0),0)),0);
    for(let i=0;i<candidate.finalists.length;i++){
     const modes=cookingMode&&input.recipeChoicePolicy==='GREEDY_AWARE'?
      ['KEEP_CANDIDATE','GREEDY_AWARE']:input.independentStrategySearch&&

@@ -16,11 +16,11 @@ test('E7 v59 retains E7 v58 UI invariants and adds safe compact Box',()=>{
  assert.match(box,/\.normalize\('NFKC'\)/);
  assert.match(box,/replace\(\/\[ぁ-ゖ\]\/g/);
  assert.match(box,/id="box-detail-dialog"/);
- assert.match(box,/function saveBox\(next\)/);
- assert.match(box,/JSON.stringify\(current\)!==JSON.stringify\(box\)/);
- assert.match(box,/items:box.items.filter\(\(_,i\)=>i!==selectedIndex\)/);
- assert.match(box,/saveBox\(\{\.\.\.box,items:\[\]\}\)/);
- assert.match(box,/getItem\(BOX\)!==encoded/);
+ assert.match(box,/async function saveBox\(next,indices,expected=/);
+ assert.match(box,/JSON\.stringify\(JSON\.parse\(expected\)\?\?emptyBox\(\)\)!==JSON\.stringify\(box\)/);
+ assert.match(box,/const keep=box.items.map\(\(_,i\)=>i\).filter\(i=>i!==index\)/);
+ assert.match(box,/await saveBox\(\{\.\.\.box,items:\[\]\},\[\],expected\)/);
+ assert.match(box,/PokeF4CRealStoreV112\.replaceBox\(localStorage,expected,next,indices/);
  assert.match(bridge,/#u2-week-label\{display:none!important\}/);
  assert.match(bridge,/header.mast \.brand,header.header \.brand/);
  assert.match(sw,/const CACHE='pokesleep-strategy-root-v[0-9]+'/ );

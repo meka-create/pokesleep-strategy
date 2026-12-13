@@ -61,6 +61,7 @@ try:
         select(plan,'event-field','シアンの砂浜')
         select(plan,'event-food','all')
         plan.locator('#event-save').click()
+        page.wait_for_function("()=>JSON.parse(localStorage.getItem('pokesleep-strategy-u3-e3-v1:selected'))?.weekStart==='2026-11-09'")
         selection=page.evaluate(
             "()=>JSON.parse(localStorage.getItem('pokesleep-strategy-u3-e3-v1:selected'))")
         assert selection=={'id':'manual:2026-11-09','weekStart':'2026-11-09'},selection
@@ -160,6 +161,7 @@ try:
         select(plan,'event-field','シアンの砂浜')
         select(plan,'event-food','all')
         plan.locator('#event-save').click()
+        page.wait_for_function("()=>JSON.parse(localStorage.getItem('pokesleep-strategy-u3-e3-v1:selected'))?.weekStart==='2026-11-16'")
         selected=page.evaluate("()=>JSON.parse(localStorage.getItem('pokesleep-strategy-u3-e3-v1:selected'))")
         assert selected['weekStart']=='2026-11-16',selected
         prep=tab('prep')
@@ -264,6 +266,7 @@ try:
         select(plan,'event-field','トープ洞窟')
         select(plan,'event-food','salad')
         plan.locator('#event-save').click()
+        page.wait_for_function("key=>JSON.parse(localStorage.getItem(key))?.eventInfo?.food==='salad'",arg=old_plan_key)
         saved_plan=page.evaluate('(key)=>JSON.parse(localStorage.getItem(key))',old_plan_key)
         assert saved_plan is not None and saved_plan['eventInfo']['field']=='トープ洞窟', saved_plan
         assert saved_plan['eventInfo']['food']=='salad',saved_plan

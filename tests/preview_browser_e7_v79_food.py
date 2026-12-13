@@ -212,12 +212,14 @@ try:
               localStorage.setItem('pokesleep-strategy-e7-box-v1',
                 JSON.stringify({version:1,source:'pokesleep-tool-header-mapped',items}));
               localStorage.removeItem('pokesleep-strategy-u3-e3-v1:selected');
-            }""",box['items']+[extra])
+            }""",[box['items'][0],dict(extra,nickname='合法予備'),*box['items'][2:],extra])
             page.goto(BASE+'app/U3_Strategy_UI_20261109_v50_E7.html?previewNow=2026-11-08T12:00',wait_until='domcontentloaded')
             assert page.evaluate('()=>Boolean(window.PokeE7PokemonDetail)')
             # Date/phase gate may hide settings before an event is selected.
             # Trigger the existing handler without altering saved conditions.
-            page.locator('#sleep-open').evaluate('(el)=>el.click()')
+            page.locator('#sleep-open').evaluate("""el=>{
+              el.closest('.sleep-settings').style.setProperty('display','block','important');el.click();
+            }""")
             page.locator('#sleep-change').click()
             picks=page.locator('#pick-grid .pick-select')
             assert picks.count()==5

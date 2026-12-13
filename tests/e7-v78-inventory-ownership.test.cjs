@@ -98,6 +98,7 @@ test('E7 v78 every event-aware screen and shared footer imports the same resolve
  const u2=read(paths[0]),u3=read(paths[1]);
  assert.match(u2,/PokeE7InventoryScope\.writeKey\(week,validEventId\?selectedEventId:null\)/);
  assert.match(u3,/PokeE7InventoryScope\.read\(localStorage,eventInfo\.start,e3Selected\.id\)/);
- assert.match(read('e7-unified-bridge-v51.js'),/PokeE7InventoryScope\.read\(localStorage,week,id\)/);
+ assert.match(read('../f4/f4-b-e7-readonly-v1.js'),/deps\.scope\.read\(storage,sel\.weekStart,sel\.id\)/);
+ assert.match(read('e7-f4c-integrated-v112.js'),/bridge\.readContext\(storage,deps,instant\(\)\)/);
  assert.match(read('../e7-sw-v50.js'),/'e7-inventory-scope-v78\.js'/);
 });

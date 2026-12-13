@@ -64,6 +64,7 @@ function eventStillActive(week){
  return now<Date.parse(nextWeek+'T04:00:00+09:00');
 }
 function refreshReproposalDot(){
+ if(root.PokeF4CRealStoreV112&&!root.PokeF4CRealStoreV112.guardUndoScreen(root))return;
  const node=sel('#e6-footer-plan');
  if(!node)return;
  if(node.getAttribute('aria-current')==='page'){

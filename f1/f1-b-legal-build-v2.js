@@ -29,6 +29,17 @@
   'Charge Energy S','Energy for Everyone S','Tasty Chance S',
   'Cooking Power-Up S','Extra Helpful S','Berry Burst'
  ]);
+ // getMewSkillRate @ 072c27ba. Estimates per eligible help. Null means
+ // production only. Missing keys have no approved proposal path.
+ const MEW_RATES=Object.freeze({
+  'Charge Strength S (Random)':.064,'Charge Energy S':.064,
+  'Energizing Cheer S':.0439,'Energy for Everyone S':.0337,
+  'Berry Burst':.0284,'Dream Shard Magnet S (Random)':null
+ });
+ function mewSelection(value,dict){
+  const label=norm(value).replace(/\s/g,'');
+  return label&&MEW_SKILL_KEYS.find(key=>norm(dict.mainSkills[key]).replace(/\s/g,'')===label);
+ }
  const SPECIAL_FOODS=Object.freeze({
   'ミュウ':Object.freeze([
    Object.freeze({leek:2,egg:2,herb:2,sausage:2,oil:2,soy:2,avocado:2}),
@@ -169,13 +180,12 @@
    }
   }
   const skillName=norm(row.mainSkill);
-  const mewAllowed=new Set(MEW_SKILL_KEYS.map(key=>norm(dict.mainSkills[key])));
   let mainSkill='SOURCE_MATCH';
   if(!skillName)mainSkill='INPUT_MISSING';
   else if(name==='ミュウ'){
    // The base name "Versatile" is a mechanic, not the selected effect.
    // A generic S label is ambiguous with S(random) in exported versions.
-   if(mewAllowed.has(skillName))mainSkill='SPECIAL_EFFECT_UNMODELED';
+   if(mewSelection(skillName,dict))mainSkill='SPECIAL_EFFECT_UNMODELED';
    else if(skillName===norm(t.sourceProfile.mainSkillJa)||
            skillName===norm(dict.mainSkills['Charge Strength S']))
     mainSkill='SPECIAL_EFFECT_AMBIGUOUS';
@@ -215,6 +225,6 @@
    calculation:'BLOCKED',userRowsRetained:false
   });
  }
- return Object.freeze({PIN,SUBSKILL_KEYS,MEW_SKILL_KEYS,SPECIAL_FOODS,
+ return Object.freeze({PIN,SUBSKILL_KEYS,MEW_SKILL_KEYS,MEW_RATES,mewSelection,SPECIAL_FOODS,
   ADDITIONAL_FAMILIES,additionalForm,validateSource,auditBuild,auditRoster});
 });

@@ -12,8 +12,162 @@
  const fail=reason=>Object.freeze({status:'BLOCKED',reason});
  const plain=x=>!!x&&typeof x==='object'&&!Array.isArray(x);
  const valid=(x,a,b)=>typeof x==='number'&&Number.isFinite(x)&&x>=a&&x<=b;
- const known=new Set(['dish','skillTrigger','ingredient','berry','skillLevel',
-  'carryLimitAdd','globalCarryLimitAdd','carryLimitMul','dreamShard','energyFromDish','potSize']);
+ const MULTIPLIERS=['dish','skillTrigger','carryLimitMul','potSize','dreamShard',
+  'skillIngredient','ingredientMagnet','ingredientDraw','berryBurst'];
+ const INTEGERS=['ingredient','berry','skillLevel','carryLimitAdd','globalCarryLimitAdd','energyFromDish'];
+ const OUTSIDE=new Set(['dreamShard']);
+ // These bonuses can be omitted only in a labeled estimate. Ingredient
+ // multipliers below 1 could overstate recipe feasibility and are blocked.
+ const REFERENCE=new Set(['skillIngredient','ingredientMagnet','ingredientDraw','berryBurst','energyFromDish']);
+ const TYPES=new Set(['normal','fire','water','electric','grass','ice','fighting','poison','ground',
+  'flying','psychic','bug','rock','ghost','dragon','dark','steel','fairy']);
+ const FIELD_TYPES=Object.freeze({
+  'シアンの砂浜':['water','fairy','flying'],
+  'トープ洞窟':['fire','ground','rock'],
+  'ウノハナ雪原':['ice','normal','dark'],
+  'ラピスラズリ湖畔':['grass','fighting','psychic'],
+  'ゴールド旧発電所':['electric','ghost','steel'],
+  'アンバー渓谷':['poison','bug','dragon']
+ });
+ // Pinned upstream field IDs are used only to check an independently supplied scope.
+ const AREA_FIELDS=['ワカクサ本島',...Object.keys(FIELD_TYPES),'ワカクサ本島EX','シアンの砂浜EX'];
+ const RANDOM_FIELDS=new Set(['ワカクサ本島','ワカクサ本島EX','シアンの砂浜EX']);
+ const HOLIDAY_ID='pokesleep-tool:holiday 2026:2026-12-21';
+ const GREENGRASS=Object.freeze(['ワカクサ本島','ワカクサ本島EX']);
+ const holiday=Object.freeze({
+  end:'2026-12-28',fields:GREENGRASS,type:'ice',
+  effects:Object.freeze({ingredient:1,skillTrigger:1.25,skillLevel:3,dreamShard:2,
+   fixedBerries:Object.freeze(['ice',null,null]),fixedAreas:Object.freeze([0,7])}),
+  url:'https://www.pokemonsleep.net/news/343734363633303739343630373332393334/'
+ });
+ const confirmedFixedEvents=new Map([
+  [HOLIDAY_ID,holiday],
+  ['pokesleep-tool:halloween 2026:2026-10-26',{
+   end:'2026-11-02',fields:GREENGRASS,type:'ghost',
+   effects:{ingredient:1,skillTrigger:1.25,skillLevel:3,fixedBerries:['ghost',null,null],fixedAreas:[0,7]},
+   url:'https://www.pokemonsleep.net/news/343433383634343334313633353830393330/'
+  }]
+ ]);
+ const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+ const unique=x=>new Set(x).size===x.length;
+ const validFields=x=>Array.isArray(x)&&x.length>0&&unique(x)&&x.every(f=>AREA_FIELDS.includes(f));
+ const code=(v,master)=>TYPES.has(v)?v:Object.keys(master?.types??{}).find(k=>TYPES.has(k)&&master.types[k]===v);
+ function verifiedScope(source){
+  const rule=confirmedFixedEvents.get(source.id);
+  if(!rule)return null;
+  const fx=source.verifiedEffects;
+  const matchingFields=scope=>scope==null||validFields(scope)&&same([...scope].sort(),[...rule.fields].sort());
+  const matches=source.end===rule.end&&!source.foodAll&&
+   (source.officialSource==null||source.officialSource===rule.url)&&same(source.verifiedTarget,{type:[rule.type]})&&
+   plain(fx)&&Object.keys(fx).every(k=>Object.hasOwn(rule.effects,k))&&
+   Object.entries(rule.effects).every(([k,v])=>k==='fixedAreas'&&!Object.hasOwn(fx,k)||same(fx[k],v))&&
+   matchingFields(source.eligibleFields)&&matchingFields(source.fixedBerryFields);
+  return matches?{fields:[...rule.fields],url:rule.url}:fail('M1_EVENT_PROVENANCE_MISMATCH');
+ }
+ function inspectEvent({weekStart,eventId,fields}){
+  const {field,source}=fields??{};
+  if(typeof weekStart!=='string'||typeof eventId!=='string')return fail('M1_EVENT_OWNER_MISSING');
+  if(field&&!AREA_FIELDS.includes(field))return fail(typeof field==='string'&&field.endsWith('EX')?
+   'EX_EVENT_CONDITIONS_UNVERIFIED':'M1_EVENT_FIELD_INVALID');
+  if(source==null){
+   const prefix='manual:'+weekStart,suffix=eventId.slice(prefix.length);
+   return eventId===prefix||eventId.startsWith(prefix)&&/^-[1-9][0-9]*$/.test(suffix)?
+    {status:'EVENT_READY',applicable:false,fixed:[],rows:[],unmodeled:[]}:fail('M1_EVENT_SOURCE_REQUIRED');
+  }
+  if(!plain(source)||source.id!==eventId||source.start!==weekStart||!eventId.endsWith(':'+weekStart)||
+   !/^pokesleep-tool:[\w \-]+:\d{4}-\d\d-\d\d$/.test(eventId)||
+   typeof source.upstreamRevision!=='string'||!source.upstreamRevision.trim()||
+   Object.hasOwn(source,'sourceKey')&&(typeof source.sourceKey!=='string'||
+    eventId!=='pokesleep-tool:'+source.sourceKey+':'+weekStart)||
+   !plain(source.verifiedEffects)||!plain(source.verifiedTarget))
+   return fail('M1_EVENT_PROVENANCE_MISMATCH');
+  if(source.end!=null){
+   const start=Date.parse(weekStart+'T00:00:00Z'),end=Date.parse(source.end+'T00:00:00Z');
+   if(end-start!==7*86400000)return fail('M1_EVENT_PROVENANCE_MISMATCH');
+  }
+  const fx=source.verifiedEffects,target=source.verifiedTarget,verified=verifiedScope(source);
+  if(verified?.status==='BLOCKED')return verified;
+  if(Object.keys(target).some(k=>!['specialty','type'].includes(k))||
+   Object.hasOwn(target,'specialty')&&!['Berries','Ingredients','Skills','All'].includes(target.specialty)||
+   Object.hasOwn(target,'type')&&(!Array.isArray(target.type)||!target.type.length||
+    !unique(target.type)||target.type.some(t=>!TYPES.has(t))))
+   return fail('M1_EVENT_TARGET_UNVERIFIED');
+  if(MULTIPLIERS.some(k=>Object.hasOwn(fx,k)&&!valid(fx[k],.05,20))||
+   INTEGERS.some(k=>Object.hasOwn(fx,k)&&(!Number.isSafeInteger(fx[k])||fx[k]<0||fx[k]>1000)))
+   return fail('M1_EVENT_EFFECT_INVALID');
+  if(Object.entries(fx).some(([key,value])=>!['fixedBerries','fixedAreas'].includes(key)&&
+   (!/^[a-zA-Z][a-zA-Z0-9]{0,59}$/.test(key)||
+    !['string','boolean','number'].includes(typeof value)||
+    typeof value==='number'&&!valid(value,-10000,10000)||
+    typeof value==='string'&&value.length>100||
+    REFERENCE.has(key)&&key!=='energyFromDish'&&value<1||
+    ['extraIng','bigBerry'].includes(key)&&(typeof value!=='string'||!value||value.length>80))))
+   return fail('M1_EVENT_EFFECT_INVALID');
+  const scope=verified?.fields??source.eligibleFields;
+  const fixed=Object.hasOwn(fx,'fixedBerries')?fx.fixedBerries:[null,null,null];
+  if(!Array.isArray(fixed)||fixed.length!==3||fixed.some(t=>t!==null&&!TYPES.has(t))||
+   !unique(fixed.filter(Boolean)))return fail('M1_EVENT_EFFECT_INVALID');
+  const hasFixed=fixed.some(Boolean),areas=fx.fixedAreas;
+  if(Object.hasOwn(fx,'fixedAreas')&&(!Array.isArray(areas)||!areas.length||!unique(areas)||
+   areas.some(i=>!Number.isInteger(i)||!AREA_FIELDS[i])))return fail('M1_EVENT_EFFECT_INVALID');
+  if(scope!=null&&!validFields(scope))return fail('M1_EVENT_SCOPE_UNVERIFIED');
+  const berryScope=source.fixedBerryFields??scope;
+  if(areas&&!hasFixed||hasFixed&&(!source.end||!validFields(scope)||!validFields(berryScope)||
+    berryScope.some(f=>!scope.includes(f))||
+   areas&&!same(areas.map(i=>AREA_FIELDS[i]).sort(),[...berryScope].sort())))
+   return fail('M1_EVENT_SCOPE_UNVERIFIED');
+  if((scope||hasFixed)&&!field)return fail('M1_EVENT_FIELD_REQUIRED');
+  const applicable=!scope||scope.includes(field),fixedHere=hasFixed&&berryScope.includes(field);
+  if(fixedHere&&EX_FIELDS[field]?.mainTypes&&fixed[0]&&!EX_FIELDS[field].mainTypes.includes(fixed[0]))
+   return fail('M1_EVENT_FAVORITES_CONFLICT');
+  const rows=Object.entries(fx).filter(([key])=>key!=='fixedAreas').map(([key,value])=>{
+   let state;
+   if(!applicable||key==='fixedBerries'&&!fixedHere)state='OUTSIDE_FIELD';
+   else if(OUTSIDE.has(key))state='OUTSIDE_MODEL';
+   else if(REFERENCE.has(key))state=value===(key==='energyFromDish'?0:1)?'APPLIED':'REFERENCE';
+   else if(MULTIPLIERS.includes(key)||INTEGERS.includes(key)||key==='fixedBerries')state='APPLIED';
+   else state='BLOCKED';
+   return {key,value,state};
+  });
+  const blocked=rows.filter(row=>row.state==='BLOCKED').map(row=>row.key);
+  if(blocked.length)return {...fail('M1_EVENT_EFFECT_UNMODELED'),rows,unmodeled:blocked,fixed:fixedHere?fixed:[]};
+  return {status:'EVENT_READY',applicable,fixed:fixedHere?fixed:[],rows,
+   unmodeled:rows.filter(row=>row.state==='REFERENCE').map(row=>row.key)};
+ }
+ function omissionNames(keys){
+  const labels={skillIngredient:'食材獲得系スキルの個数補正',ingredientMagnet:'食材ゲットSの個数補正',
+   ingredientDraw:'食材セレクトSの個数補正',berryBurst:'きのみバースト倍率',energyFromDish:'料理のげんき回復'};
+  return keys.map(key=>Object.hasOwn(labels,key)?labels[key]:key).join('、');
+ }
+ function eventIssue(result){
+  const reasons={
+   M1_EVENT_OWNER_MISSING:'対象週とイベントを確認してください。',
+   M1_EVENT_SOURCE_REQUIRED:'イベントの補正データを確認できません。イベントを選択し直してください。',
+   M1_EVENT_PROVENANCE_MISMATCH:'イベント補正を原典と照合できません。作戦タブで最新の補正を選択し、イベント条件を保存してください。',
+   M1_EVENT_TARGET_UNVERIFIED:'補正対象のポケモンを確認できません。イベントの最新データを確認してください。',
+   M1_EVENT_FIELD_INVALID:'フィールドを確認し、イベント条件を保存してください。',
+   M1_EVENT_FIELD_REQUIRED:'補正の適用判定にフィールドが必要です。フィールドを選択してください。',
+   M1_EVENT_SCOPE_UNVERIFIED:'補正の適用範囲を確認できません。イベントの最新データを確認してください。',
+   M1_EVENT_EFFECT_INVALID:'補正の値または形式が不正です。イベントの最新データを確認してください。',
+   M1_EVENT_EFFECT_UNMODELED:'安全に分離できない補正があります。イベントの最新データを確認してください。',
+   M1_EVENT_FAVORITES_CONFLICT:'イベントの確定きのみとフィールドの条件が競合しています。',
+   EVENT_FAVORITE_BERRIES_UNKNOWN:'好物きのみ3種を確認し、イベント条件を保存してください。',
+   EX_EVENT_CONDITIONS_UNVERIFIED:'EXのフィールド・好物きのみ・週替わり効果を確認し、保存してください。'
+  };
+  return reasons[result?.reason]||'';
+ }
+ function needsBerrySetup(field,inspection){
+  return !!field&&(RANDOM_FIELDS.has(field)||!!inspection.fixed?.length);
+ }
+ function favoriteTypes(ctx,master,inspection=inspectEvent(ctx)){
+  if(inspection.status!=='EVENT_READY')return null;
+  const field=ctx.fields?.field;
+  const chosen=needsBerrySetup(field,inspection)?
+   ctx.savedBerrySetup?.types:FIELD_TYPES[field];
+  if(!Array.isArray(chosen)||chosen.length!==3)return null;
+  const types=chosen.map(v=>code(v,master));
+  return types.every(Boolean)&&unique(types)&&inspection.fixed.every((type,i)=>!type||type===types[i])?types:null;
+ }
  const neutral=Object.freeze({status:'EVENT_READY',official:false,dish:1,
   skillTrigger:1,ingredient:0,berry:0,skillLevel:0,potSize:1,
   carryLimitAdd:0,globalCarryLimitAdd:0,carryLimitMul:1,
@@ -41,55 +195,26 @@
    effect:setup.exEffect,...rules});
  }
  function event(ctx,master){
+  const verified=inspectEvent(ctx??{});
+  if(verified.status!=='EVENT_READY')return verified;
   const ex=exField(ctx,master);
   if(ex?.status==='BLOCKED')return ex;
-  if(typeof ctx?.weekStart!=='string'||typeof ctx?.eventId!=='string')
-   return fail('M1_EVENT_OWNER_MISSING');
-  const source=ctx.fields?.source;
-  if(source==null){
-   const prefix='manual:'+ctx.weekStart;
-   const suffix=ctx.eventId.slice(prefix.length);
-   // Multiple distinct user-created events can share the same week.
-   // Only same-week numeric suffixes are neutral manual events; never
-   // reinterpret an official/mismatched ID as a manual event.
-   if(ctx.eventId!==prefix&&
-    !(ctx.eventId.startsWith(prefix)&&/^-[1-9][0-9]*$/.test(suffix)))
-    return fail('M1_EVENT_SOURCE_REQUIRED');
-   return ex?Object.freeze({...neutral,ex}):neutral;
-  }
-  if(!plain(source)||source.id!==ctx.eventId||source.start!==ctx.weekStart||
-   !/^pokesleep-tool:[\w \-]+:\d{4}-\d\d-\d\d$/.test(source.id)||
-   typeof source.upstreamRevision!=='string'||!source.upstreamRevision||
-   !plain(source.verifiedEffects)||!plain(source.verifiedTarget))
-   return fail('M1_EVENT_PROVENANCE_MISMATCH');
-  const fx=source.verifiedEffects,unmodeled=Object.keys(fx).filter(k=>!known.has(k));
-  if(unmodeled.length)return Object.freeze({status:'BLOCKED',
-   reason:'M1_EVENT_EFFECT_UNMODELED',unmodeled});
-  const target=source.verifiedTarget;
-  if(Object.keys(target).some(k=>!['specialty','type'].includes(k))||
-   target.specialty!=null&&!['Berries','Ingredients','Skills'].includes(target.specialty)||
-   target.type!=null&&(!Array.isArray(target.type)||!target.type.length||
-    target.type.some(t=>typeof t!=='string')))
-   return fail('M1_EVENT_TARGET_UNVERIFIED');
-  const multipliers=['dish','skillTrigger','carryLimitMul','potSize'];
-  const integers=['ingredient','berry','skillLevel','carryLimitAdd','globalCarryLimitAdd'];
-  if(multipliers.some(k=>fx[k]!=null&&!valid(fx[k],.05,20))||
-   integers.some(k=>fx[k]!=null&&(!Number.isSafeInteger(fx[k])||fx[k]<0||fx[k]>1000)))
-   return fail('M1_EVENT_EFFECT_INVALID');
-  const fields={dish:fx.dish??1,skillTrigger:fx.skillTrigger??1,
-   ingredient:fx.ingredient??0,berry:fx.berry??0,
-   skillLevel:fx.skillLevel??0,carryLimitAdd:fx.carryLimitAdd??0,
-   globalCarryLimitAdd:fx.globalCarryLimitAdd??0,
-   carryLimitMul:fx.carryLimitMul??1,potSize:fx.potSize??1};
-  if(source.unknownEffects===true)return fail('M1_EVENT_SOURCE_UNVERIFIED');
-  return Object.freeze({status:'EVENT_READY',official:true,
-   sourceId:source.id,target:Object.freeze({...target}),
-   ...fields,...(ex?{ex}:{}),unmodeled:[],referenceOnly:true});
+  const favorites=favoriteTypes(ctx,master,verified);
+  if(ctx.fields?.field&&!favorites)return fail('EVENT_FAVORITE_BERRIES_UNKNOWN');
+  const source=ctx.fields?.source,fx=verified.applicable?source.verifiedEffects:{};
+  if(!verified.applicable)return Object.freeze({...neutral,...(ex?{ex}:{}),
+   ...(favorites?{favoriteTypes:favorites}:{}),...(source?{sourceId:source.id}:{}),rows:verified.rows});
+  return Object.freeze({...neutral,official:true,sourceId:source.id,target:source.verifiedTarget,
+   dish:fx.dish??1,skillTrigger:fx.skillTrigger??1,ingredient:fx.ingredient??0,berry:fx.berry??0,
+   skillLevel:fx.skillLevel??0,carryLimitAdd:fx.carryLimitAdd??0,globalCarryLimitAdd:fx.globalCarryLimitAdd??0,
+   carryLimitMul:fx.carryLimitMul??1,potSize:fx.potSize??1,
+   ...(ex?{ex}:{}),...(favorites?{favoriteTypes:favorites}:{}),
+   rows:verified.rows,unmodeled:verified.unmodeled});
  }
  const applies=(p,event)=>{
   if(!event.official)return false;
   const target=event.target;
-  return (target.specialty==null||p.skillSpecialty===target.specialty)&&
+  return (target.specialty==null||p.skillSpecialty===target.specialty||p.skillSpecialty==='All')&&
    (target.type==null||Array.isArray(target.type)&&
     typeof p.pokemonType==='string'&&target.type.includes(p.pokemonType));
  };
@@ -218,22 +343,36 @@
    // Sunday doubles the already truncated 1.5x display value.
    sundaySuccess:2*Math.floor(unrounded*1.5+1e-9)};
  }
- // Bounded expected skill stocks: 1-stock = Bernoulli(mean), 2-stock =
- // Binomial(2,mean/2). This is a stated approximation, NOT exact proc timing.
- function expectedTastyCast(state,level,mean,countCap,skillValues,kernel){
-  if(!kernel?.initial||!kernel?.cook||!plain(state)||
-   state.status!=='STATE_READY'||!Number.isSafeInteger(countCap)||
-   ![1,2].includes(countCap)||!valid(mean,0,countCap)||
-   !Number.isSafeInteger(level))
+ // Numeric inputs are retained only for legacy mean-only callers.
+ function castMass(stock,cap){
+  if(cap!==1&&cap!==2)throw RangeError('INVALID_CAST_CAP');
+  if(typeof stock==='number'){
+   if(!valid(stock,0,cap))throw RangeError('INVALID_CAST_MEAN');
+   const p=stock/cap;
+   return cap===2?[(1-p)**2,2*p*(1-p),p*p]:[1-p,p];
+  }
+  const mass=stock?.mass;
+  if(!Array.isArray(mass)||mass.length!==cap+1)throw RangeError('INVALID_CAST_MASS');
+  let sum=0,mean=0;
+  for(let i=0;i<=cap;i++){
+   if(!Object.hasOwn(mass,i)||!valid(mass[i],0,1+1e-12))throw RangeError('INVALID_CAST_MASS');
+   sum+=mass[i];mean+=i*mass[i];
+  }
+  if(Math.abs(sum-1)>1e-12||mean>cap+1e-12||('mean' in stock&&
+   (!valid(stock.mean,0,cap+1e-12)||Math.abs(mean-stock.mean)>1e-12)))
+   throw RangeError('INVALID_CAST_MASS');
+  return sum===1?mass:mass.map(v=>v/sum);
+ }
+ function expectedTastyCast(state,level,stock,countCap,skillValues,kernel){
+  if(!kernel?.stateOK?.(state)||!Number.isSafeInteger(level))
    return fail('M1_TASTY_EXPECTATION_INVALID');
+  let powers;
+  try{powers=castMass(stock,countCap);}catch(_){return fail('M1_TASTY_EXPECTATION_INVALID');}
   const lookup=skillValues?.skillValue?.('Tasty Chance S',level);
   if(lookup?.status!=='BASE_VALUE_ONLY'||
    lookup.unit!=='EXTRA_TASTY_CHANCE_POINTS'||
    !Number.isSafeInteger(lookup.value)||lookup.value<1||lookup.value>70)
    return fail('M1_TASTY_SKILL_VALUE_MISSING');
-  const a=mean/countCap,powers=[];
-  if(countCap===1)powers.push(1-a,a);
-  else powers.push((1-a)**2,2*a*(1-a),a*a);
   const next=Array(71).fill(0);
   for(let b=0;b<=70;b++){
    const mass=state.tastyDistribution[b];
@@ -242,21 +381,18 @@
     next[Math.min(70,b+k*lookup.value)]+=mass*powers[k];
   }
   // Delegate state validity and the critical reset transition to v102.
-  const probe=kernel.initial({potExtra:0,tastyExtra:0});
-  if(probe.status!=='STATE_READY'||next.some(v=>!valid(v,0,1+1e-12)))return fail('M1_TASTY_PROBABILITY_INVALID');
-  return {status:'STATE_READY',potExtra:state.potExtra,
+  const result={status:'STATE_READY',potExtra:state.potExtra,
    tastyDistribution:next,weeklyEnergyCertified:false,writesSavedData:false};
+  return kernel.stateOK(result)?result:fail('M1_TASTY_PROBABILITY_INVALID');
  }
- // The probability of zero, one or two stocked casts uses the same
- // approximation as Tasty Chance. Bonus items are not doubled on Sunday.
- function potCast(distribution,delta,mean,cap){
-  if(!delta||!mean)return distribution;
-  const p=Math.min(1,mean/cap);
-  const stock=cap===2?[(1-p)**2,2*p*(1-p),p*p]:[1-p,p];
+ // Bonus items are not doubled on Sunday.
+ function potCast(distribution,delta,casts,cap,limit=200){
+  const stock=castMass(casts,cap);
+  if(!delta||casts===0)return distribution;
   const next=new Map();
   for(const [extra,mass] of distribution)for(let k=0;k<stock.length;k++){
    if(stock[k]===0)continue;
-   const size=Math.min(200,extra+k*delta);
+   const size=Math.min(limit,extra+k*delta);
    next.set(size,(next.get(size)||0)+mass*stock[k]);
   }
   return next;
@@ -265,10 +401,12 @@
   Math.ceil((base*(sunday?2:1)+extra)*(camp?1.5:1)-1e-9);
  function potProbability(distribution,size,base,sunday,camp){
   if(size<=potLimit(base,sunday,camp))return 1;
-  let chance=0;
-  for(const [extra,mass] of distribution)
+  let chance=0,miss=false;
+  for(const [extra,mass] of distribution){
    if(potLimit(base,sunday,camp,extra)>=size)chance+=mass;
-  return Math.min(1,chance);
+   else if(mass>0)miss=true;
+  }
+  return !miss&&Math.abs(chance-1)<=1e-12?1:Math.min(1,chance);
  }
  function spendPot(distribution,size,base,sunday,camp,chance,foodChance=1){
   if(chance===1&&foodChance===1)return new Map([[0,1]]);
@@ -280,35 +418,49 @@
   }
   return next;
  }
- // A tap stocks one or two Bernoulli opportunities, using the same capped
- // mean as Tasty Chance. All outcomes of one opportunity are exclusive.
- function forecastDraw(profile,mean,skillValues){
+ function forecastDraw(profile,stock,skillValues){
   const pool=profile?.ingredientDrawPool;
-  if(profile?.skillCode!=='Ingredient Draw S'||!Array.isArray(pool)||
-   pool.length!==3||!valid(mean,0,Infinity)||mean===0)return null;
+  if(profile?.skillCode!=='Ingredient Draw S'||!Array.isArray(pool)||pool.length!==3||stock==null)return null;
+  const cap=['Skills','All'].includes(profile.skillSpecialty)?2:1;
+  const mass=typeof stock==='number'?null:castMass(stock,cap);
+  const mean=mass?mass[1]+2*(mass[2]??0):stock;
+  if(!valid(mean,0,Infinity)||mean===0)return null;
   const value=skillValues.skillValue(profile.skillCode,profile.selectedMainSkillLevel);
   if(value.unit!=='INGREDIENT_ITEMS'||!Number.isSafeInteger(value.value)||value.value<=0)return null;
-  const cap=['Skills','All'].includes(profile.skillSpecialty)?2:1;
-  return {id:profile.id,pool,amount:value.value,cap,mean:Math.min(cap,mean)};
+  return {id:profile.id,pool,amount:value.value,cap,mean:Math.min(cap,mean),...(stock?.mass?{stock}:{})};
  }
- function drawMean(profile,rate,helps){
-  if(!profile?.ingredientDrawPool||!valid(rate.skillProbabilityPerEligibleHelp,0,1))return 0;
-  const items=rate.berryItemsPerHelp+
-   Object.values(rate.ingredientCountsPerHelp).reduce((total,value)=>total+value,0);
+ function drawMean(profile,rate,helps,skillValues){
+  if(!profile?.ingredientDrawPool)return 0;
+  if(skillValues)return skillValues.windowStock(profile,rate,helps)?.mean;
+  // Legacy per-help volume probe, not used in window valuation.
+  const items=rate.berryItemsPerHelp+Object.values(rate.ingredientCountsPerHelp).reduce((a,b)=>a+b,0);
   return Math.min(helps,items>0?profile.carryLimit/items:helps)*rate.skillProbabilityPerEligibleHelp;
  }
- function windowDraw(profile,rate,helps,skillValues){
-  const draw=forecastDraw(profile,drawMean(profile,rate,helps),skillValues);
-  return draw?{...draw,capacityMean:drawMean(profile,rate,Infinity)}:null;
+ function windowDraw(profile,rate,helps,skillValues,prior){
+  const stock=skillValues.windowStock(profile,rate,helps,prior);
+  const draw=forecastDraw(profile,stock,skillValues);
+  if(draw)return {...draw,profile,rate,helps,skillValues};
+  if(profile.skillCode!=='Ingredient Draw S'||!profile.ingredientDrawPool||stock?.mean>0)return null;
+  // Occupancy is still relevant at p=0. An unevaluated window poisons
+  // the remainder of this interval only, never a later collection.
+  return {id:profile.id,stock,cap:stock?.cap,mean:stock===null?null:0,profile,rate,helps,skillValues};
  }
- // At the midnight team switch, discard held slots for members that left.
- // Retained slots combine expected counts before the next meal-time tap.
  function mergeHeldDraws(held,produced,team){
-  if(!held.length)return produced;
-  const retained=new Map(held.filter(draw=>team.includes(draw.id)).map(draw=>[draw.id,draw]));
+  const retained=new Map(held.filter(draw=>draw&&team.includes(draw.id)).map(draw=>[draw.id,draw]));
   for(const draw of produced){
+   // Produced batches can already target the fixed night party during
+   // F4 evening lookahead. The team filter applies to prior holdings only.
+   if(!draw)continue;
    const before=retained.get(draw.id);
-   retained.set(draw.id,before?{...draw,mean:Math.min(draw.cap,draw.capacityMean??Infinity,before.mean+draw.mean)}:draw);
+   if(!before)retained.set(draw.id,draw);
+   else if(Object.hasOwn(draw,'stock')){
+    if(!Object.hasOwn(before,'stock')||!draw.rate)throw Error('DRAW_INTERVAL_MISSING');
+    const combined=windowDraw(draw.profile,draw.rate,draw.helps,draw.skillValues,before.stock);
+    if(!combined)throw Error('INVALID_DRAW_INTERVAL');
+    retained.set(draw.id,combined);
+   }else if(!Object.hasOwn(before,'stock')){
+    retained.set(draw.id,{...draw,mean:Math.min(draw.cap,draw.capacityMean??Infinity,before.mean+draw.mean)});
+   }else throw Error('DRAW_INTERVAL_MISSING');
   }
   return [...retained.values()];
  }
@@ -318,8 +470,23 @@
  function collectDraws(previous,batches,room){
   if(!previous.length&&!batches.length)return previous;
   const latest=[...previous];
-  for(const {pool,amount,cap,mean} of batches)
-   for(let i=0;i<cap;i++)latest.push({pool,amount,chance:mean/cap});
+  for(const {pool,amount,cap,mean,stock} of batches){
+   if(stock===null)continue;
+   if(stock===undefined){
+    if(!valid(mean,0,cap))throw RangeError('INVALID_DRAW_MEAN');
+    if(!mean)continue;
+    for(let i=0;i<cap;i++)latest.push({pool,amount,chance:mean/cap});
+    continue;
+   }
+   // One group per tap. If room or the three-slot limit truncates a pair,
+   // retain one opportunity with P(at least one), never half the mean.
+   const mass=castMass(stock,cap),group={mass};
+   const expected=mass[1]+2*(mass[2]??0);
+   if(mean!==undefined&&(!valid(mean,0,cap+1e-12)||Math.abs(mean-expected)>1e-12))
+    throw RangeError('INVALID_DRAW_MEAN');
+   if(!expected)continue;
+   for(let i=0;i<cap;i++)latest.push({pool,amount,group,chance:mass[1]+(mass[2]??0)});
+  }
   const kept=[];
   for(const draw of latest.slice(-3)){
    if(draw.amount>room+1e-8)continue;
@@ -338,21 +505,29 @@
    missing[key]=deficit;
    kinds++;
   }
-  function success(index,left){
+  function success(index,left,forced=false){
    if(left===0)return 1;
    if(draws.length-index<left)return 0;
-   const {pool,amount,chance}=draws[index];
-   const odds=chance/pool.length;
+   const {pool,amount,chance,group}=draws[index];
+   const pair=!forced&&group&&draws[index+1]?.group===group;
+   const odds=(forced?1:chance)/pool.length;
+   // For two slots branch on the stock count before rolling food types.
+   if(pair){
+    const [zero,one,two]=group.mass;
+    return zero*success(index+2,left)+one*success(index+1,left,true)+
+     two*success(index,left,true);
+   }
+   const nextForced=!!(forced&&group&&draws[index+1]?.group===group);
    let result=0,unchanged=1;
    for(const key of pool){
     const deficit=missing[key];
     if(!(deficit>1e-8))continue;
     unchanged-=odds;
     missing[key]=deficit-amount;
-    result+=odds*success(index+1,left-Number(missing[key]<=1e-8));
+    result+=odds*success(index+1,left-Number(missing[key]<=1e-8),nextForced);
     missing[key]=deficit;
    }
-   return result+(unchanged>1e-12?unchanged*success(index+1,left):0);
+   return result+(unchanged>1e-12?unchanged*success(index+1,left,nextForced):0);
   }
   return Math.min(1,success(0,kinds));
  }
@@ -367,7 +542,7 @@
   const dishes=[...recipes].sort((a,b)=>b.baseStrength-a.baseStrength)
    .map(r=>({base:r.baseStrength,weekdayGain:(r.weekdaySuccess??r.baseStrength*2)-r.baseStrength,
     sundayGain:(r.sundaySuccess??r.baseStrength*3)-r.baseStrength,
-    size:r.size,needs:Object.entries(r.requirements).filter(([,n])=>n>0)}));
+    size:r.size,requirements:r.requirements,needs:Object.entries(r.requirements).filter(([,n])=>n>0)}));
   const byDay=[false,true].map(sunday=>dishes.filter(r=>
    r.size<=Math.round(pot*(camp?1.5:1)*(sunday?2:1))));
   const sundayDensity=optimize?[...byDay[1]].sort((a,b)=>
@@ -388,15 +563,25 @@
    if(!next)return ()=>0;
    const sunday=next.day===6,limit=sunday?10:30;
    const nearSunday=optimize&&windows[i].day===5&&windows.some(w=>w.day===6);
-   return (stock,tasty)=>{
+   return (stock,tasty,draws=[])=>{
     if(tasty==null)return 0;
     const points=typeof tasty==='number'?Math.min(limit,tasty):
      tasty.tastyDistribution.reduce((sum,mass,b)=>sum+mass*Math.min(limit,b),0);
     const sundayReserve=nearSunday?Math.max(sundayValue(byDay[1],stock,points),
      sundayValue(sundayDensity,stock,points)):0;
-    if(!points)return sundayReserve;
+    // Preserve a draw-dependent dish through pruning only for its
+    // incremental expected benefit over the best ordinary alternative.
+    let drawCredit=0;
+    if(draws.length){
+     for(const r of byDay[Number(sunday)]){
+      const chance=mealFoodChance(stock,r.requirements,draws);
+      if(chance===1){drawCredit=Math.max(0,drawCredit-r.base);break;}
+      drawCredit=Math.max(drawCredit,r.base*chance);
+     }
+    }
+    if(!points)return Math.max(drawCredit,sundayReserve);
     const dish=byDay[Number(sunday)].find(r=>r.needs.every(([k,n])=>(stock[k]||0)+1e-8>=n));
-    return sundayReserve+(dish?(sunday?dish.sundayGain:dish.weekdayGain)*points/100:0);
+    return Math.max(drawCredit,sundayReserve)+(dish?(sunday?dish.sundayGain:dish.weekdayGain)*points/100:0);
    };
   });
  }
@@ -495,5 +680,5 @@
    successEnergy:day===6?level.sundaySuccess:level.weekdaySuccess,
    day,useCritical:true});
  }
- return Object.freeze({event,exField,applies,skillLevelBonus,withEvent,recipeEnergy,expectedTastyCast,extraFoodPolicy,keepsMeal,nextMealCredit,strategyMealCredit,potLimit,potCast,potProbability,spendPot,mixTasty,cook,forecastDraw,drawMean,windowDraw,mergeHeldDraws,collectDraws,mealFoodChance});
+ return Object.freeze({event,inspectEvent,eventIssue,omissionNames,favoriteTypes,needsBerrySetup,verifiedScope,HOLIDAY_ID,HOLIDAY_EFFECTS:holiday.effects,exField,applies,skillLevelBonus,withEvent,recipeEnergy,expectedTastyCast,extraFoodPolicy,keepsMeal,nextMealCredit,strategyMealCredit,potLimit,potCast,potProbability,spendPot,mixTasty,cook,forecastDraw,drawMean,windowDraw,mergeHeldDraws,collectDraws,mealFoodChance});
 });

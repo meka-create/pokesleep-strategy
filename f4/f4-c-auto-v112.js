@@ -28,7 +28,7 @@
   const types=master?.types;
   if(!types)return null;
   const source=ctx?.savedBerrySetup?.types;
-  const select=Array.isArray(source)?source:FIXED[ctx?.fields?.field];
+  const select=FIXED[ctx?.fields?.field]??source;
   if(!Array.isArray(select)||select.length!==3)return null;
   const codes=select.map(v=>Object.hasOwn(types,v)?v:
    Object.keys(types).find(k=>types[k]===v));
@@ -94,7 +94,7 @@
  // The v175 coverage proxy saturates at 6 recovery points per daytime
  // hour. A single healer must cover that rate in every newly planned
  // daytime lineup, using the actual number of Helping Bonus teammates.
- function soloHealerCandidates(profiles,skillValues){
+ function soloHealerCandidates(profiles,skillValues,screen){
   const fillers=profiles.filter(p=>!p.sleepOnly&&!p.healerRole);
   const reachable=Math.min(4,fillers.filter(p=>p.helpingBonus).length);
   const options=[];
@@ -103,11 +103,12 @@
    const recoveryByBonus=Array.from({length:5},(_,count)=>
     assessHealer(p,skillValues,count));
    const eligibleBonusCounts=recoveryByBonus.flatMap((q,count)=>
-    q.qualified&&count<=reachable&&q.expectedDaily/24>=DAYTIME_RECOVERY_PER_HOUR?[count]:[]);
+    q.qualified&&count<=reachable&&q.expectedDaily/24>=DAYTIME_RECOVERY_PER_HOUR&&
+    (!screen||screen(p,null,count))?[count]:[]);
    if(!eligibleBonusCounts.length)continue;
    options.push({ids:[p.id,null],key:p.id,eligibleBonusCounts,
     hourlyRecovery:recoveryByBonus.map(q=>q.expectedDaily/24),
-    priority:recoveryByBonus[reachable].expectedDaily,
+    priority:recoveryByBonus[eligibleBonusCounts.at(-1)].expectedDaily,
     rough:quickScore(p,true,0)});
   }
   // Keep both strong recovery and strong production within a small budget.
@@ -149,7 +150,7 @@
    const food=sum(Object.values(rate.ingredientCountsPerHelp),x=>x);
    const items=helps*(food+rate.berryItemsPerHelp);
    const accepted=items>0&&Number.isFinite(p.carryLimit)?Math.min(1,p.carryLimit/items):1;
-   const cap=['Skills','All'].includes(p.skillSpecialty)?2:1;
+   const casts=skillValues?.windowStock?.(p,rate,helps)?.mean;
    const berryUnit=rate.berryItemsPerHelp>0?rate.berryEnergyPerHelp/rate.berryItemsPerHelp:0;
    const berries=helps*(accepted*rate.berryEnergyPerHelp+
     (accepted<1?(1-accepted)*rate.berryCountPerBerryHelp*berryUnit:0));
@@ -160,13 +161,10 @@
     (effect?.status==='BASE_VALUE_ONLY'||p.skillCode==='Charge Strength M (Bad Dreams)'&&effect?.status==='PARTIAL_SIDE_EFFECT_UNMODELED')&&
     ['ENERGY_PER_ACTIVATION','ENERGY_PER_ACTIVATION_EXPECTED'].includes(effect.unit)&&
     Number.isFinite(effect.value)&&
-    Number.isFinite(rate.skillProbabilityPerEligibleHelp)?
-    effect.value*Math.min(cap,rate.skillProbabilityPerEligibleHelp*helps*accepted):0;
-   const burstCasts=p.skillCode==='Berry Burst'&&Number.isFinite(rate.skillProbabilityPerEligibleHelp)?
-    Math.min(cap,rate.skillProbabilityPerEligibleHelp*helps*accepted):0;
-   const teamCasts=skillValues?.usesTeamHelps?.(p)?skillValues.teamHelpCastCount(p,rate,helps):0;
-   const magnet=skillValues?.ingredientMagnetReference?.(p,
-    Math.min(cap,(rate.skillProbabilityPerEligibleHelp||0)*helps*accepted),magnetMean)??0;
+    casts!=null?effect.value*casts:0;
+   const burstCasts=p.skillCode==='Berry Burst'?(casts??0):0;
+   const teamCasts=skillValues?.usesTeamHelps?.(p)?casts:0;
+   const magnet=skillValues?.ingredientMagnetReference?.(p,casts,magnetMean)??0;
    return {id:p.id,direct,magnet,burstCasts,teamCasts,score:(berries+food*helps*accepted*100+direct+magnet)/hours};
   }
   const holders=profiles.filter(p=>p.helpingBonus),others=profiles.filter(p=>!p.helpingBonus);
@@ -246,20 +244,41 @@
  }
  // Shared bounded screen: preserve recovery-leading and production-leading
  // candidates independently. No recovery-to-Snorlax-energy coefficient.
+ const rough=(a,b)=>b.rough-a.rough||a.key.localeCompare(b.key);
+ const priority=(a,b)=>b.priority-a.priority||rough(a,b);
+ // A pair below both top-cap lists cannot enter either final list. Keep
+ // the best open-slot pair separately even when it ranks below both.
+ function collectPair(rows,pair,cap){
+  rows.push(pair);
+  if(rows.length<cap*16)return;
+  const recovery=[...rows].sort(priority);
+  const leaders=new Set([...recovery.slice(0,cap),...rows.sort(rough).slice(0,cap)]);
+  const open=recovery.find(p=>p.openSpecialSlot);
+  if(open)leaders.add(open);
+  rows.length=0;
+  rows.push(...leaders);
+ }
  function shortlistHealerPairs(choices,cap){
-  const rough=(a,b)=>b.rough-a.rough||a.key.localeCompare(b.key);
-  const priority=(a,b)=>b.priority-a.priority||rough(a,b);
   const byRecovery=[...choices].sort(priority),byEnergy=[...choices].sort(rough);
   if(choices.length<=cap)return byRecovery;
   const chosen=new Map();
   const add=p=>{if(chosen.size<cap)chosen.set(p.key,p);};
   for(const p of byRecovery.slice(0,Math.ceil(cap/2)))add(p);
   for(const p of byEnergy.slice(0,Math.floor(cap/2)))add(p);
+  // Keep a recovery-leading pair that leaves the special slot free.
+  // Prefer a spare seat from overlapping lists, otherwise use the last
+  // production seat, retaining both leaders and the existing total cap.
+  const open=byRecovery.find(p=>p.openSpecialSlot);
+  if(open&&![...chosen.values()].some(p=>p.openSpecialSlot)){
+   if(chosen.size===cap)chosen.delete([...chosen.keys()].at(-1));
+   add(open);
+  }
   for(const p of byRecovery)add(p);
   return [...chosen.values()];
  }
  function extract(input,ctx,deps){
-  const solo=soloHealerCandidates(input.profiles,deps.skillValues);
+  const screen=deps.healerPolicy.daytimeScreen?.(input.profiles,deps.skillValues.legalSpecialTeam);
+  const solo=soloHealerCandidates(input.profiles,deps.skillValues,screen);
   const pairSet=new Set(input.profiles.filter(p=>
    p.healerRole==='TEAM_WIDE_HEALER').map(p=>p.id));
   if(pairSet.size<2&&!solo.length)return {error:'TWO_VERIFIED_HEALERS_MISSING'};
@@ -280,16 +299,18 @@
   }).sort((a,b)=>b.hourly-a.hourly).slice(0,4);
   const mainGain=sum(partners,p=>p.gain);
   const morningGain=sum(partners.slice(0,3),p=>p.gain);
-  if(input.profiles.length>100)return {error:'INVALID_INTEGRATED_PROPOSAL_INPUT'};
-  const choices=[];
+  const choices=[],cap=healers.length<=5?20:18;
+  const main=new Map(healers.map(p=>[p.id,quickScore(p,true,mainGain)]));
+  const second=new Map(healers.map(p=>[p.id,quickScore(p,false,morningGain)]));
   for(const a of healers)for(const b of healers){
    if(a.id===b.id)continue;
    const q=healerPairQuality([a.id,b.id],map,deps.skillValues);
-   if(!q.qualified)continue;
-   choices.push({key:a.id+'|'+b.id,ids:[a.id,b.id],priority:q.recoveryPriority,
-    rough:quickScore(a,true,mainGain)+quickScore(b,false,morningGain)});
+   if(!q.qualified||screen&&!screen(a,b))continue;
+   collectPair(choices,{key:a.id+'|'+b.id,ids:[a.id,b.id],priority:q.recoveryPriority,
+    openSpecialSlot:!!screen&&!a.specialTeamMember&&!b.specialTeamMember,
+    rough:main.get(a.id)+second.get(b.id)},cap);
   }
-  const shortlist=shortlistHealerPairs(choices,healers.length<=5?20:18).map(p=>p.ids);
+  const shortlist=shortlistHealerPairs(choices,cap).map(p=>p.ids);
   return shortlist.length||solo.length?{shortlist,solo,
    fallbackReason:healers.length<2?'TWO_QUALIFIED_HEALERS_REQUIRED':'HEALER_PAIR_RECOVERY_INSUFFICIENT'}:
    {error:'HEALER_PAIR_RECOVERY_INSUFFICIENT'};
@@ -313,7 +334,7 @@
    if(m1&&event.status!=='EVENT_READY')
     return fail(event.reason||'M1_EVENT_EFFECT_UNMODELED');
    const magnetMean=m1?(deps.skillValues.averageIngredientEnergy?.(deps.master)??null):null;
-   const favorite=event?.ex?.types??favorites(ctx,deps.master);
+   const favorite=event?.favoriteTypes??favorites(ctx,deps.master);
    if(!favorite)return fail('EVENT_FAVORITE_BERRIES_UNKNOWN');
    const player=ctx.player;
    if(!Number.isSafeInteger(player?.bonuses?.[ctx.fields.field]))
@@ -331,6 +352,8 @@
    if(ctx.autoSleep===true){
     const roster=m1?deps.m1Lite.withEvent(basic.profiles,event,deps.skillValues):basic;
     if(!roster.profiles)return fail(roster.reason||'M1_EVENT_PROFILE_INVALID');
+    const pool=ctx.excludedIndices?.size?deps.roster.automatic(roster.profiles,ctx.excludedIndices):roster.profiles;
+    if(pool.length<5)return fail('INSUFFICIENT_VERIFIED_POKEMON');
     const byHours=new Map();
     const order=Array.from({length:7},(_,day)=>{
      const w=ctx.clock.windows.find(w=>w.slot==='sleep'&&w.day===day);
@@ -338,7 +361,7 @@
      // Overnight potential selects the sleep team itself, including the
      // final night's next-week carry. The weekly ranker excludes uncollected
      // magnet reference; this screen is not a current-week energy ledger.
-     if(!byHours.has(hours))byHours.set(hours,nightScores(roster.profiles,deps.skillValues,hours,
+     if(!byHours.has(hours))byHours.set(hours,nightScores(pool,deps.skillValues,hours,
       player.bonuses[ctx.fields.field],magnetMean));
      return byHours.get(hours);
     });
@@ -400,7 +423,14 @@
      input.preferredRecipes=options.prepPreference.selectedRecipes;
      input.preferredMealCounts=options.prepPreference.targetCounts;
     }
-    const found=extract(input,ctx,deps);
+   // Retain original p IDs for manual nights and carry, outside daytime selection.
+   if(ctx.excludedIndices?.size){
+    input.automaticProfiles=deps.roster.automatic(input.profiles,ctx.excludedIndices);
+    const fixed=new Set([...input.previousWeekSleepTeam,...input.nightTeams.flat()]);
+    const candidates=new Set(input.automaticProfiles);
+    input.profiles=input.profiles.filter(p=>candidates.has(p)||fixed.has(p.id));
+   }
+   const found=extract(input.automaticProfiles?{...input,profiles:input.automaticProfiles}:input,ctx,deps);
    if(found.error)return fail(found.error);
    const profileMap=new Map(input.profiles.map(p=>[p.id,p]));
    const v125=typeof deps.diversity?.selectTeams==='function';
@@ -527,16 +557,19 @@
     healerRecoveryProxyPoints:win.recoveryProxyPoints,
     healerCoverageScenario:win.coverage,
     expectedEnergy:win.result.energyExpected,
+    ...(input.preferredRecipes?{preferredMealsExpected:win.result.preferredAchieved??0}:{}),
     ingredientMagnetReferenceExpected:win.result.ingredientMagnetReferenceExpected||0,
     ingredientMagnetUnpricedExpected:win.result.ingredientMagnetUnpricedExpected||0,
     rankingEnergyProxy:win.score,
     officialEffectsExcluded:ctx.fields.source!=null&&!m1,
     ...(m1?{m1Reference:true,eventSourceId:event.sourceId,
      eventDishMultiplier:event.dish}:{}),
+    ...(event?.unmodeled?.length?{eventOmissions:event.unmodeled}:{}),
     slots:slots.map(s=>({day:s.day,slot:s.slot,source:s.source,
      startsAt:s.startsAt,endsAt:s.endsAt,team:[...s.team],
      recipeId:Object.hasOwn(s,'cookedRecipeId')?s.cookedRecipeId:s.recipeId??null,
      ...(s.potChance!==undefined?{potChance:s.potChance}:{}),
+     ...(s.foodChance!==undefined?{foodChance:s.foodChance}:{}),
      ...(s.energyForecast?{energyForecast:s.energyForecast}:{})})),
     // Only the user may adopt after seeing the review; not yet certified.
     canAdopt:true,weeklyEnergyCertified:false,
@@ -547,5 +580,5 @@
   }catch(_){return fail('INVALID_INTEGRATED_PROPOSAL_INPUT');}
  }
  return Object.freeze({favorites,propose,rankingScore,selectNight,
-  assessHealer,healerPairQuality,shortlistHealerPairs,soloHealerCandidates,plannedDaytimeRecovery});
+  assessHealer,healerPairQuality,collectPair,shortlistHealerPairs,soloHealerCandidates,plannedDaytimeRecovery});
 });
