@@ -455,6 +455,22 @@ const inputs=[...panels.inventory.querySelectorAll('[data-key]')],query=new URLS
 const selectedEventId=query.get('eventId');
 const validEventId=PokeE7InventoryScope.validEventId(selectedEventId);
 const week=E1.validWeekStart(requestedWeek)?requestedWeek:null,requestedValid=requestedWeek===null||!!week;
+const selectionKey='pokesleep-strategy-u3-e3-v1:selected';
+// A direct URL may explicitly edit a different event than the shell. Only
+// preserve that initial standalone contract while its selection stays put.
+let standaloneSelection;
+if(window===window.top){
+ try{standaloneSelection=localStorage.getItem(selectionKey);}catch{}
+}
+function currentOwner(raw){
+ const url=new URLSearchParams(location.search);
+ if(url.get('eventStart')!==week||url.get('eventId')!==selectedEventId)return false;
+ if(raw===null)return standaloneSelection===null;
+ const owner=JSON.parse(raw);
+ if(!E1.validWeekStart(owner?.weekStart)||!PokeE7InventoryScope.validEventId(owner?.id))return false;
+ return (owner.weekStart===week&&owner.id===selectedEventId)||
+  (validEventId&&raw===standaloneSelection);
+}
 const mock=query.get('previewNow'),returnToPlan=query.get('return')==='plan';
 const key=w=>'pokesleep-strategy-u2-e2-v1:'+w+':timeline',oldKey=w=>'pokesleep-strategy-u2-v3:'+w+':inventory';
 let timeline=null,packet=null,blocked=false,toastTimeout=null;
@@ -576,6 +592,7 @@ function save(){
  try{
   // Timestamp is the actual successful save; deterministic preview uses mock JST.
   const prev=load(),instant=now();
+  if(!currentOwner(localStorage.getItem(selectionKey))){toast('選択中のイベントが変わりました。準備画面を開き直してください。',true);return;}
   // Inventory safety belongs to the real save path, not the removed developer UI.
   const start=Date.parse(week+'T04:00:00+09:00');
   if(Date.parse(instant)<start&&Date.parse(prev.currentInventory?.savedAt||'')>=start){
@@ -628,12 +645,14 @@ for(const i of inputs){
 const stopImport=window.PokeStockImport?.bind({
  inputs,
  snapshot(){
-  if(blocked||!week||panels.inventory.hidden||window.frameElement?.hidden||q('#save-inventory').disabled||
+  const selection=localStorage.getItem(selectionKey);
+  if(blocked||!week||!currentOwner(selection)||panels.inventory.hidden||window.frameElement?.hidden||q('#save-inventory').disabled||
      window.__pokesleepE7ResetRevoked||!PokeF4CRealStoreV112.guardUndoScreen(window))throw Error('inactive');
   const stage=phase();
   if(stage==='ENDED')throw Error('ended');
   const destination=PokeE7InventoryScope.writeKey(week,validEventId?selectedEventId:null);
-  return JSON.stringify([location.href,week,selectedEventId,stage,inputs.map(i=>i.value),
+  load(); // Revalidate the stored timeline's week and event, even before a storage notification.
+  return JSON.stringify([location.href,week,selectedEventId,selection,stage,inputs.map(i=>i.value),
    localStorage.getItem(destination),localStorage.getItem(key(week)),localStorage.getItem(oldKey(week)),
    ...['current','sunday'].map(source=>localStorage.getItem('pokesleep-strategy-u2-v2:'+week+':'+source))]);
  },
@@ -643,9 +662,22 @@ const stopImport=window.PokeStockImport?.bind({
   toast('在庫欄に反映しました。確認して保存してください。');
  }
 })??(()=>{});
+// The shell retains the document across tab changes. Invalidate on hide
+// even when the frame is visible again before the worker responds.
+if(window.frameElement){
+ new MutationObserver(changes=>{
+  if(changes.some(change=>change.oldValue===null))stopImport();
+ }).observe(window.frameElement,{attributes:true,attributeFilter:['hidden'],attributeOldValue:true});
+}
 q('#save-inventory').addEventListener('click',save);
 window.addEventListener('pageshow',e=>{if(e.persisted)restore();});
-window.addEventListener('storage',e=>{if(e.key===null)stopImport();if(week&&(
+// A -> B -> A must invalidate the job even if the current value already matches again.
+window.addEventListener('storage',e=>{
+ if(e.key===null||e.key===selectionKey){
+  standaloneSelection=undefined;
+  stopImport();
+ }
+ if(week&&(
   e.key===key(week)||e.key===oldKey(week)||
  e.key===PokeF4CRealStoreV112.UNDO_PENDING||
   (validEventId&&e.key===PokeE7InventoryScope.scopedKey(week,selectedEventId))

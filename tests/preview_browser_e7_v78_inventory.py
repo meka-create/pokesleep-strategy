@@ -94,6 +94,61 @@ try:
         page.locator('#e7-feedback-ok').click()
         assert page.evaluate("keys=>keys.map(k=>localStorage.getItem(k))",[key(A),key(B)])==saved
         assert 'e6Reset' not in page.url
+        # UI02-I01: a terminated worker can still have a queued reply.
+        selected='pokesleep-strategy-u3-e3-v1:selected'
+        other=context.new_page()
+        other.goto(BASE+'e7-manifest-v50.webmanifest')
+        def select(target,event,week=WEEK):
+            target.evaluate("""([k,id,weekStart])=>localStorage.setItem(k,JSON.stringify({id,weekStart}))""",
+                            [selected,event,week])
+        select(other,A)
+        field=open_event(page,A)
+        field.fill('64')
+        page.evaluate("""()=>{
+          window.jobs=[];
+          window.Worker=class {
+            postMessage(){jobs.push(this)}
+            terminate(){this.stopped=true}
+          };
+          window.reply=i=>jobs[i].onmessage({data:{frames:[
+            {cards:[{id:'leek',count:9}],bag:{total:9,capacity:50}}
+          ]}});
+        }""")
+        def start():
+            page.locator('#stock-images').evaluate('p=>p.open=true')
+            page.locator('#stock-files').set_input_files(dict(name='test.png',mimeType='image/png',buffer=b'test'))
+        start()
+        # Change and revert within one task. Comparing the final pointer alone fails.
+        other.evaluate("""([k,id,weekStart])=>{
+          const old=localStorage.getItem(k);
+          localStorage.setItem(k,JSON.stringify({id,weekStart}));
+          localStorage.setItem(k,old);
+        }""",[selected,B,WEEK])
+        page.wait_for_function('jobs[0].stopped===true',timeout=5000)
+        page.evaluate('reply(0)')
+        assert field.input_value()=='64'
+        start()
+        select(other,B)
+        page.wait_for_function('jobs[1].stopped===true',timeout=5000)
+        page.evaluate('reply(1)')
+        start()
+        assert page.evaluate('jobs.length')==2 and field.input_value()=='64'
+        page.locator('#save-inventory').click()
+        assert page.evaluate("keys=>keys.map(k=>localStorage.getItem(k))",[key(A),key(B)])==saved
+        # Same-document writes produce no storage event. Check both sides of the request.
+        select(page,A)
+        start()
+        select(page,'manual:2026-11-16','2026-11-16')
+        page.evaluate('reply(2)')
+        assert field.input_value()=='64'
+        select(page,A)
+        start()
+        page.evaluate('reply(2)')
+        assert field.input_value()=='64'
+        page.evaluate('reply(3)')
+        assert field.input_value()=='9'
+        assert page.evaluate("keys=>keys.map(k=>localStorage.getItem(k))",[key(A),key(B)])==saved
+        other.close()
         assert not errors,'Page errors: '+str(errors)
         print('E7 v78 Chromium: A/B same-week inventory isolation, migration and reload PASS')
         browser.close()
