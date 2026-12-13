@@ -110,12 +110,47 @@
  const plus=(a,b)=>({berry:a.berry+b.berry,meal:a.meal+b.meal,skill:a.skill+b.skill});
  const scale=(a,f)=>({berry:a.berry*f,meal:a.meal*f,skill:a.skill*f});
  const energySum=a=>a.berry+a.meal+a.skill;
+ const hasForecast=w=>w!=null&&Object.hasOwn(w,'energyForecast');
+ const forecastField=w=>hasForecast(w)?{energyForecast:w.energyForecast}:{};
  function validForecast(w){
-  const e=w?.energyForecast,start=Date.parse(w?.startsAt),end=Date.parse(w?.endsAt),from=Date.parse(e?.from);
+  if(typeof w?.energyForecast?.from!=='string')return false;
+  const e=w.energyForecast,start=Date.parse(w?.startsAt),end=Date.parse(w?.endsAt),from=Date.parse(e?.from);
   return e?.version===1&&Number.isFinite(start)&&Number.isFinite(end)&&
    from>=start&&from<end&&(e.before===null||validEnergy(e.before))&&
    (e.knownBefore===undefined||e.before===null&&validEnergy(e.knownBefore))&&
    validEnergy(e.instant)&&validEnergy(e.spread);
+ }
+ // A saved active row starts at the adoption instant. Future rows start
+ // at the window boundary. Past rows no longer carry their former anchor.
+ function verifiedForecast(w,plan,i){
+  if(!validForecast(w))return false;
+  const from=Date.parse(w.energyForecast.from);
+  if(!plan){
+   if(w.windowPhase==='ACTIVE_REMAINDER')
+    return from===Date.parse(w.endsAt)-Math.round(w.remainingHours*HOUR);
+   return w.windowPhase!=='FUTURE_FORECAST'||from===Date.parse(w.startsAt);
+  }
+  if(plan.kind==='F5_PARTIAL_PLAN_V119'||plan.stage==='F5_REMAINING_V119'){
+   if(i<plan.anchorIndex)return true;
+   if(i===plan.anchorIndex)return from===Date.parse(plan.anchorAt)&&
+    (plan.inventorySavedAt===undefined||from===Date.parse(plan.inventorySavedAt));
+  }
+  return from===Date.parse(w.startsAt);
+ }
+ function damagedInterval(plan,index){
+  if(!plan)return false;
+  const first=plan.slots[index].slot==='sleep'&&index>0?index-1:index;
+  for(let i=first;i<=index;i++){
+   const w=plan.slots[i];
+   if(hasForecast(w)&&!verifiedForecast(w,plan,i))return true;
+  }
+  return false;
+ }
+ // If the old anchor alone proves a contradiction, that evidence will
+ // disappear at rollover. Preserve the known elapsed part separately,
+ // keeping the weekly total unknown even after the next reload.
+ function lostOrigin(plan,index){
+  return plan?.slots.slice(0,index).some((w,i)=>validForecast(w)&&!verifiedForecast(w,plan,i));
  }
  function elapsedPart(w,anchor,allowPartial=false){
   if(!validForecast(w))return null;
@@ -127,11 +162,11 @@
   return plus(plus(prior,e.instant),scale(e.spread,Math.min(1,(anchor-from)/(end-from))));
  }
  const elapsedForecast=(w,anchor)=>elapsedPart(w,anchor);
- function energySummary(slots){
+ function energySummary(slots,plan){
   if(!Array.isArray(slots)||slots.length!==29)return {weekly:null,remaining:null};
   let weekly=zero(),remaining=zero(),known=true,remainingKnown=true;
-  for(const w of slots){
-   if(!validForecast(w)){
+  for(const [i,w] of slots.entries()){
+   if(!verifiedForecast(w,plan,i)){
     known=false;if(w?.windowPhase!=='PAST_FORECAST_ONLY')remainingKnown=false;
     continue;
    }
@@ -340,6 +375,11 @@
    const profiles=deps.base.normalizeProfiles(liveProfiles);
    const people=new Map(profiles.map(p=>[p.id,p]));
    const eligible=new Set(profiles.map(p=>p.id));
+   const anchorIndex=clock.windows.findIndex(w=>Date.parse(w.endsAt)>anchor);
+   if(anchorIndex<0)return fail('F5_NO_REMAINING_WINDOWS');
+   const savedPlan=initial?null:partialRaw?JSON.parse(partialRaw):rootPlan;
+   if(damagedInterval(savedPlan,anchorIndex))return fail('F5_SKILL_HISTORY_UNVERIFIED');
+   const unknownPrefix=lostOrigin(savedPlan,anchorIndex);
    const old=initial?clock.windows.map(w=>({...w,team:[],recipeId:null})):previous.slots.map((w,i)=>{
     if(!clockFields(w,clock.windows[i])||!Array.isArray(w.teamIndices))
      throw Error('PRIOR_SLOT_TIMELINE_INVALID');
@@ -353,10 +393,8 @@
      ...(w.foodChance!==undefined?{foodChance:w.foodChance}:{}),
      ...(w.mealAt!==undefined?{mealAt:w.mealAt}:{}),
      endsAt:w.endsAt,team,recipeId:w.recipeId??null,
-     ...(validForecast(w)?{energyForecast:w.energyForecast}:{})};
+     ...(verifiedForecast(w,savedPlan,i)?forecastField(w):{})};
    });
-   const anchorIndex=clock.windows.findIndex(w=>Date.parse(w.endsAt)>anchor);
-   if(anchorIndex<0)return fail('F5_NO_REMAINING_WINDOWS');
    if(previous?.plan?.kind==='F5_PARTIAL_PLAN_V119'&&anchor<Date.parse(previous.plan.anchorAt))
     return fail('F5_INVENTORY_PREDATES_ADOPTION');
    const breakfast=initial?breakfastStatus(ctx):null;
@@ -786,7 +824,7 @@
         }
         row.windowPhase=future?'FUTURE_FORECAST':'ACTIVE_REMAINDER';
         row.remainingHours=remaining;
-        const before=future?zero():elapsedForecast(old[i],anchor);
+        const before=future?zero():unknownPrefix?null:elapsedForecast(old[i],anchor);
         const knownBefore=before===null?elapsedPart(old[i],anchor,true):null;
         row.energyForecast={version:1,from:future?w.startsAt:clock.asOf,before,
          ...(knownBefore?{knownBefore}:{}),
@@ -911,7 +949,7 @@
     recovery:deps.auto.plannedDaytimeRecovery(x.winner.slots,profileMap,newlyPlannedHours,
      deps.skillValues,x.soloOption)}:null;
    const healerComparison=solo.length?{one:modeSummary(one),two:modeSummary(two)}:null;
-   const prefix=old.slice(0,anchorIndex).map(w=>({...w,
+   const prefix=old.slice(0,anchorIndex).map((w,i)=>({...w,...forecastField(savedPlan?.slots[i]),
     windowPhase:'PAST_FORECAST_ONLY',remainingHours:0}));
    const slots=[...prefix,...best.winner.slots];
    if(slots.length!==29||slots.some((s,i)=>!clockFields(s,clock.windows[i])))
@@ -1095,7 +1133,7 @@
     ...(w.foodChance!==undefined?{foodChance:w.foodChance}:{}),
     ...(w.mealAt!==undefined?{mealAt:w.mealAt}:{}),windowPhase:w.windowPhase,
     remainingHours:w.remainingHours,
-    ...(w.energyForecast?{energyForecast:w.energyForecast}:{})
+    ...forecastField(w)
    }));
    const breakfastUse=currentPartial?baseline.breakfastUse:proposal.breakfastUse;
    const record={kind:'F5_PARTIAL_PLAN_V119',version:1,
@@ -1135,18 +1173,22 @@
      return fail('F5_PAST_OR_ACTIVE_TEAM_CHANGED');
    }
    // Validate display ledger without changing existing ranking or legacy reads.
-   if(record.slots.some(w=>w.energyForecast)){
-    const summary=energySummary(record.slots),at=Date.parse(record.anchorAt);
+   if(damagedInterval(baseline,record.anchorIndex))return fail('F5_SKILL_HISTORY_UNVERIFIED');
+   {
+    const summary=energySummary(record.slots,record),at=Date.parse(record.anchorAt);
     if(!summary.remaining||!finite(record.expectedRemainingEnergy)||
      Math.abs(energySum(summary.remaining)-record.expectedRemainingEnergy)>0.001)
      return fail('F5_ENERGY_FORECAST_MISMATCH');
     for(let i=0;i<record.anchorIndex;i++){
-     const previous=validForecast(baseline?.slots[i])?baseline.slots[i].energyForecast:undefined;
-     if(JSON.stringify(record.slots[i].energyForecast)!==JSON.stringify(previous))
+     const previous=baseline?.slots[i],row=record.slots[i];
+     if(hasForecast(row)!==hasForecast(previous)||
+        JSON.stringify(row.energyForecast)!==JSON.stringify(previous?.energyForecast))
       return fail('F5_PAST_ENERGY_FORECAST_CHANGED');
+     if(hasForecast(previous))row.energyForecast=previous.energyForecast;
     }
     const active=record.slots[record.anchorIndex];
-    const prior=baseline?.slots[record.anchorIndex],before=elapsedForecast(prior,at);
+    const prior=baseline?.slots[record.anchorIndex];
+    const before=lostOrigin(baseline,record.anchorIndex)?null:elapsedForecast(prior,at);
     const known=before===null?elapsedPart(prior,at,true):null;
     if(Date.parse(active.energyForecast?.from)!==at||
      JSON.stringify(active.energyForecast?.before)!==JSON.stringify(before)||

@@ -601,13 +601,14 @@ function drawEnergy(container,source){
  if(!container)return;
  container.replaceChildren();
  const partial=source?.stage==='F5_REMAINING_V119'||source?.kind==='F5_PARTIAL_PLAN_V119';
- const summary=mid.energySummary(source?.slots),full=summary.weekly;
+ const summary=mid.energySummary(source?.slots,source),full=summary.weekly;
  const values=full||(partial?summary.remaining:null);
  const labels=['きのみ期待エナジー','料理期待エナジー','スキル期待エナジー'];
  const keys=['berry','meal','skill'];
  const fmt=n=>Number.isFinite(n)&&n>=0?Math.round(n).toLocaleString('ja-JP'):'—';
  const whole=values?keys.map(k=>Math.round(values[k])):null;
- const total=whole?whole.reduce((a,b)=>a+b,0):partial?source?.expectedRemainingEnergy:source?.expectedEnergy;
+ const hasLedger=source?.slots?.some(w=>w&&Object.hasOwn(w,'energyForecast'));
+ const total=whole?whole.reduce((a,b)=>a+b,0):hasLedger?null:partial?source?.expectedRemainingEnergy:source?.expectedEnergy;
  const heading=textNode('div',undefined,'forecast-heading');
  heading.append(textNode('span',partial&&!full?'残期間予測総エナジー':'週間予測総エナジー'),
   textNode('b',fmt(total),'forecast-total'));

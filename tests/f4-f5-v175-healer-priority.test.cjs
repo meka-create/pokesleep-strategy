@@ -1084,7 +1084,7 @@ function r1Fixture(boost,night){
   assert.equal(read(c).plan.actualObservedCount,0);
   return saved.plan.slots[p.anchorIndex].energyForecast;
  }
- return {at,key,storage,read,propose,adopt};
+ return {at,key,storage,read,propose,adopt,identity,commit};
 }
 test('X01-R1 cabdf697 partial day and sleep spreads: subtract, stop and recover',()=>{
  // Recorded from two actual cabdf697 adoptions. Pin only the faulty spread
@@ -1182,5 +1182,61 @@ test('X01-R1 F4 preceding tap stays frozen outside the current day interval',()=
   assert.equal(saved.status,'ADOPTED',saved.reason);
   prior=deps.mid.read(storage,ctx,identity,commit,deps.recipes,ctx.clock,deps.store);
   assert.equal(prior.status,'ADOPTED');
+ }
+});
+
+test('X01-R3 invalid saved sleep forecast blocks until collection and survives as unknown history',()=>{
+ const {at,storage,identity,commit}=r1Fixture(1,true);
+ function live(t){
+  const c=at(t),weekStart='2026-11-16';
+  const time=c.inventorySavedAt.replace('2026-12-12','2026-11-21').replace('2026-12-13','2026-11-22');
+  return {...c,weekStart,eventId:'manual:'+weekStart,clock:deps.weekClock.build(weekStart,time),
+   inventorySavedAt:time,inventoryRevision:time};
+ }
+ const key=deps.mid.key(live('18:00')),manualNights=Array(7).fill([0,2,3,4,5]);
+ const read=c=>deps.mid.read(storage,c,identity,commit,deps.recipes,c.clock,deps.store);
+ const propose=c=>remaining(c,storage.getItem(key)?read(c):null,storage,true,{manualNights});
+ const save=(c,p)=>deps.mid.adopt(storage,c,p,identity,commit,deps.recipes,c.clock,deps.store);
+ for(const t of ['18:00','03:45']){
+  const c=live(t),p=propose(c);
+  assertProposal(p);assert.equal(save(c,p).status,'ADOPTED');
+ }
+ const good=storage.getItem(key),late=live('07:29'),next=live('07:30');
+ const control=propose(late);
+ assertProposal(control);
+ const legacy=JSON.parse(good);
+ for(const w of legacy.slots)delete w.energyForecast;
+ storage.setItem(key,JSON.stringify(legacy));
+ const old=propose(late);
+ assertProposal(old);
+ assert.equal(deps.mid.energySummary(old.slots).weekly,null);
+ assert.equal(save(late,old).status,'ADOPTED');
+ for(const from of ['invalid-origin','2026-11-22T03:44:00+09:00',null,false]){
+  const plan=JSON.parse(good),w=plan.slots[24],e=w.energyForecast;
+  e.before.skill=e.spread.skill=1188.190687731793;
+  if(typeof from==='string')e.from=from;else w.energyForecast=from;
+  const raw=JSON.stringify(plan),stock=JSON.stringify(late.inventoryValues);
+  storage.setItem(key,raw);
+  assert.equal(deps.mid.energySummary(read(late).slots).remaining,null);
+  assert.equal(propose(late).reason,'F5_SKILL_HISTORY_UNVERIFIED');
+  assert.equal(save(late,{...control,baseRaw:raw,expectedPartialRaw:raw}).reason,'F5_SKILL_HISTORY_UNVERIFIED');
+  assert.equal(storage.getItem(key),raw);
+  assert.equal(JSON.stringify(late.inventoryValues),stock);
+  const p=propose(next);
+  assertProposal(p);
+  const change=(i,value)=>({...p,slots:p.slots.map((row,j)=>j===i?{...row,energyForecast:value}:row)});
+  for(const bad of [change(24,{}),change(24,undefined),change(25,{from:'bad'}),
+   change(26,{...p.slots[26].energyForecast,from:'2026-11-22T12:01:00+09:00'}),
+   {...p,slots:p.slots.map(({energyForecast,...rest})=>rest)}]){
+   assert.equal(save(next,bad).status,'BLOCKED');
+   assert.equal(storage.getItem(key),raw);
+  }
+  assert.equal(save(next,p).status,'ADOPTED');
+  const saved=read(next),summary=deps.mid.energySummary(saved.slots);
+  assert.equal(saved.status,'ADOPTED');assert.equal(saved.plan.actualObservedCount,0);
+  assert.equal(JSON.stringify(saved.slots[24].energyForecast),JSON.stringify(w.energyForecast));
+  assert.equal(summary.weekly,null);assert(summary.remaining);
+  assert(Math.abs(Object.values(summary.remaining).reduce((a,b)=>a+b)-p.expectedRemainingEnergy)<.001);
+  assertProposal(propose(live('07:31')));
  }
 });
