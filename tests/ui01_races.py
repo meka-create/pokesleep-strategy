@@ -1,10 +1,10 @@
 """Run synthetic storage and worker failures against real Chromium proposals."""
 import json
-from preview_browser_ui01 import (ORIGIN, STOCK, BEFORE, DURING, BUSY, BOX, REVIEW,
+from preview_browser_ui01 import (isolated, ORIGIN, STOCK, BEFORE, DURING, BUSY, BOX, REVIEW,
     fixture, open_plan, server, sync_playwright, expect)
 
 def check(browser):
-    ctx=browser.new_context(timezone_id='Asia/Tokyo',viewport={'width':320,'height':740})
+    ctx=isolated(browser,viewport={'width':320,'height':740})
     page=ctx.new_page()
     other=ctx.new_page()
     other.goto(ORIGIN+'/e7-manifest-v50.webmanifest')

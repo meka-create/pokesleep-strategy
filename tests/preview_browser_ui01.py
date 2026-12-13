@@ -76,6 +76,18 @@ def fixture(count, now, healers=2):
     data[STOCK] = json.dumps(stock)
     return data
 
+def isolated(browser,**options):
+    # Live F2 refresh writes a timestamped catalog on load. Keep all storage
+    # assertions exact by isolating external traffic, including on recovery reload.
+    ctx=browser.new_context(timezone_id='Asia/Tokyo',**options)
+    ctx.route('https://**/*',lambda route:route.abort())
+    return ctx
+
+def unchanged(page,expected):
+    actual=page.evaluate('()=>({...localStorage})')
+    assert actual==expected, sorted(k for k in actual.keys()|expected.keys()
+                                    if actual.get(k)!=expected.get(k))
+
 def open_plan(page, data, now, standalone=False):
     page.goto(ORIGIN+'/e7-manifest-v50.webmanifest')
     page.evaluate('d=>{localStorage.clear();Object.assign(localStorage,d)}',data)
@@ -113,7 +125,7 @@ def proposal(page,view,action,adopt=False):
     assert view.locator(REVIEW).is_visible(), view.evaluate('PokeF4CIntegratedUI.status()')
     assert view.evaluate('document.querySelector("#review-dialog").contains(document.activeElement)')
     assert view.evaluate('shown && calls===1 && new Set(framesSeen).size>=3')
-    assert view.evaluate('()=>({...localStorage})')==before
+    unchanged(view,before)
     metrics = view.evaluate(COMPARE)
     if '--trace' in sys.argv:
         inside=view.evaluate('''()=>{
@@ -132,7 +144,7 @@ def proposal(page,view,action,adopt=False):
 
 def compare(browser, count, healers):
     print(count,healers,flush=True)
-    ctx=browser.new_context(timezone_id='Asia/Tokyo',viewport={'width':320,'height':740},
+    ctx=isolated(browser,viewport={'width':320,'height':740},
                             service_workers='block' if '--trace' in sys.argv else 'allow')
     if '--trace' in sys.argv:
         # Only bracket the worker handler, excluding script downloads and structured input cloning.

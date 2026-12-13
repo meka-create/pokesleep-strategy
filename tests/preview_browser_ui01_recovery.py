@@ -1,7 +1,7 @@
 """UI01-I01..03. Isolated Chromium contexts, real solver and real lock/journal format."""
 import json
 from preview_browser_ui01 import (BEFORE, DURING, ORIGIN, STOCK, BUSY, REVIEW,
-                                  fixture, open_plan, server, sync_playwright, expect)
+                                  fixture, open_plan, server, sync_playwright, expect, isolated, unchanged)
 
 PREFIX = 'pokesleep-strategy-f4c-v112:'
 LEDGER = PREFIX+'box-ledger'
@@ -21,18 +21,6 @@ HOLD = """()=>{
   terminate(){window.stopped=true;super.terminate()}
  };
 }"""
-
-def isolated(browser,**options):
-    # Live F2 refresh writes a timestamped catalog on load. Keep all storage
-    # assertions exact by isolating external traffic, including on recovery reload.
-    ctx=browser.new_context(timezone_id='Asia/Tokyo',**options)
-    ctx.route('https://**/*',lambda route:route.abort())
-    return ctx
-
-def unchanged(page,expected):
-    actual=read(page)
-    assert actual==expected, sorted(k for k in actual.keys()|expected.keys()
-                                    if actual.get(k)!=expected.get(k))
 
 def hold(v):
     v.evaluate(HOLD)

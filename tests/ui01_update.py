@@ -3,7 +3,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import hashlib, io, json, subprocess, threading, zipfile
 from urllib.parse import urlsplit
-from preview_browser_ui01 import fixture, BEFORE, DURING, STOCK, PROBE, proposal, server, sync_playwright
+from preview_browser_ui01 import isolated, fixture, BEFORE, DURING, STOCK, PROBE, proposal, server, sync_playwright
 
 ROOT=Path(__file__).resolve().parents[1]
 SCOPE='/pokesleep-strategy/'
@@ -57,7 +57,7 @@ url=f'http://127.0.0.1:{site.server_port}{SCOPE}?tab=plan&previewNow={BEFORE}'
 try:
     with sync_playwright() as pw:
         browser=pw.chromium.launch()
-        ctx=browser.new_context(timezone_id='Asia/Tokyo',viewport={'width':350,'height':760})
+        ctx=isolated(browser,viewport={'width':350,'height':760})
         page=ctx.new_page()
         page.goto(url)
         page.wait_for_function('!!navigator.serviceWorker.controller')
