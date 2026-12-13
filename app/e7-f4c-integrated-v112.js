@@ -333,6 +333,16 @@ function reviewError(msg=''){
 }
 function flash(msg,bad=false){
  const warning=q('e3-warning');if(!warning)return;
+ const week=q('week-content'),primary=q('e3-primary'),button=q('e3-next'),body=q('week-plan-body');
+ // Keep the existing live region and warning text. Only adopted re-proposal
+ // errors belong immediately after the bottom action row.
+ const below=Boolean(msg&&bad&&!week.hidden&&!primary.hidden&&!button.hidden&&
+  !body.hidden&&['F4C_REPROPOSE','F5_REPROPOSE'].includes(button.dataset.action));
+ if(below){
+  if(primary.nextElementSibling!==warning)primary.after(warning);
+ }else if(!week.hidden){
+  if(body.previousElementSibling!==warning)body.before(warning);
+ }else if(warning.parentElement===week)week.before(warning);
  warning.hidden=!msg;warning.textContent=msg||'';
  warning.dataset.error=String(bad);
 }
@@ -681,11 +691,10 @@ function placeWeekControls(visible,adopted){
  const body=q('week-plan-body'),heading=week.querySelector('.section-head');
  week.hidden=!visible;body.hidden=!adopted;
  if(adopted){
-  if(week.lastElementChild!==primary)week.append(primary);
+  if(week.lastElementChild!==primary&&!(primary.nextElementSibling===warning&&week.lastElementChild===warning))week.append(primary);
  }else if(heading.nextElementSibling!==primary)heading.after(primary);
- if(visible){
-  if(body.previousElementSibling!==warning)body.before(warning);
- }else if(warning.parentElement===week)week.before(warning);
+ // flash() places the existing live region after the action state is finalized.
+ if(!visible&&warning.parentElement===week)week.before(warning);
 }
 // Reuse the shared F4-B JST game-week clock and the existing diagnostic
 // instant. Its start is 04:00, independent of the 00:00 sleep-slot boundary.

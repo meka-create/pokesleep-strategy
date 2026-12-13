@@ -117,7 +117,7 @@ def stage7_prep(browser):
     p.locator('#upload').set_input_files(export_csv(rows+[individual('ゲンガー'),individual('エーフィ')]))
     p.locator('#box-commit').click()
     p.locator('#e7-feedback-ok').click()
-    expect(p.locator('#e7-feedback-toast')).to_contain_text('個体を追加しました')
+    expect(p.locator('#e7-feedback-toast')).to_have_text('9匹を追加登録しました。')
     assert len(json.loads(raw(box))['items'])==9
     assert 'excludedIds' not in json.loads(raw(box))
     top='林0 Lv.60 ／ 林1 Lv.59 ／ 林2 Lv.58'
@@ -844,13 +844,37 @@ def main():
         page.wait_for_function("()=>document.getElementById('e3-warning').textContent.includes('30分を超えています')")
         assert '準備タブ' in page.locator('#e3-warning').inner_text()
         assert not page.locator('#review-dialog').is_visible()
+        # M15-D: the existing error live region follows the bottom action row.
+        def assert_bottom_warning(view):
+            assert view.locator('#week-content > #e3-primary + #e3-warning:last-child').is_visible()
+            assert view.locator('#e3-warning').get_attribute('data-error')=='true'
+            assert view.locator('#e3-warning').get_attribute('role')=='status'
+            assert view.locator('#e3-warning').get_attribute('aria-live')=='polite'
+            assert view.locator('#e3-warning').evaluate("""el=>{
+              const r=el.getBoundingClientRect(),p=document.getElementById('e3-primary').getBoundingClientRect();
+              const card=document.getElementById('week-content').getBoundingClientRect();
+              const body=document.getElementById('week-plan-body').getBoundingClientRect();
+              return body.bottom<=p.top && r.top>=p.bottom && r.top-p.bottom<=10
+                && Math.abs(r.left-p.left)<1 && Math.abs(r.width-p.width)<1
+                && r.right<=card.right && r.bottom<=card.bottom
+                && el.scrollWidth<=el.clientWidth+1
+                && getComputedStyle(el).color==='rgb(245, 183, 168)';
+            }""")
+        for width in (320,393,430):
+            page.set_viewport_size({'width':width,'height':852})
+            assert_bottom_warning(page)
+        page.set_viewport_size({'width':393,'height':852})
         confirm_stock_at('2026-11-17T11:55:00+09:00','maintenance12-c-window')
         replan_at('2026-11-17T12:00').click()
         page.wait_for_function("()=>document.getElementById('e3-warning').textContent.includes('時間帯が切り替わりました')")
         assert '30分' not in page.locator('#e3-warning').inner_text()
+        assert_bottom_warning(page)
         confirm_stock_at('2026-11-17T12:00:00+09:00','maintenance12-c-confirmed')
         replan_at('2026-11-17T12:01').click()
         page.locator('#review-dialog').wait_for(state='visible',timeout=90000)
+        assert page.locator('#e3-warning').is_hidden()
+        assert page.locator('#e3-warning').text_content()==''
+        assert page.locator('#week-content > #e3-primary:last-child').count()==1
         page.evaluate("""()=>{const u=new URL(location.href);u.searchParams.set('previewNow','2026-11-17T12:31');history.replaceState(null,'',u)}""")
         page.locator('#review-adopt').click()
         page.locator('#review-refusal').wait_for(state='visible')
@@ -1454,6 +1478,7 @@ def main():
         expect(f5view.locator('#e3-warning')).to_contain_text(
             '保存済みの経過予測が、現在の計算による回収区間全体の予測を超えています。採用済みの作戦を保護するため、再提案を停止しました。次の回収時間帯に切り替わった後、現在庫を確認・保存して、もう一度再提案してください。',timeout=30000)
         expect(f5view.locator('#review-dialog')).to_be_hidden()
+        assert_bottom_warning(f5view)
         assert protected_records()==protected_raw
         confirmed_replan('12:00')
         f5view.locator('#review-adopt').click()
