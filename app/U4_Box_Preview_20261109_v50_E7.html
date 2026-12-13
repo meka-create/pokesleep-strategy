@@ -118,7 +118,12 @@ body{padding-bottom:calc(86px + env(safe-area-inset-bottom,0px))!important}
  </form>
 </dialog>
 <dialog id="box-detail-dialog" class="pokemon-detail-modal box-detail-dialog stat-modal" aria-labelledby="box-detail-title">
-<div class="box-detail-actions"><button type="button" class="btn danger-subtle" id="box-delete">削除</button></div>
+<div class="box-detail-actions">
+ <div class="proposal-setting">
+  <button type="button" role="switch" aria-checked="false" id="box-exclude">提案対象外</button>
+  <div id="box-unsupported" hidden>計算未対応の個体です</div>
+ </div>
+ <button type="button" class="btn danger-subtle" id="box-delete">削除</button></div>
 </dialog>
 
 <nav id="e6-footer" aria-label="メインナビゲーション">
@@ -128,6 +133,7 @@ body{padding-bottom:calc(86px + env(safe-area-inset-bottom,0px))!important}
 </nav>
 
 <script src="e7-species-v59.js"></script><script src="e7-sprites-v59.js"></script><script src="e7-ingredient-quantities-v79.js"></script><script src="e7-pokemon-detail-shared-v81.js"></script><script src="../f1/f1-b-legal-build-v2.js"></script><script src="../f1/f1-b-base-rates-v1.js"></script><script src="e7-box-individual-stats-v105.js"></script><script src="e7-box-detail-v60.js"></script>
+<script src="e7-master-v122.js"></script><script src="../f4/f4-f1b-roster-adapter-v1.js"></script>
 <script src="e7-box-csv-v50.js"></script>
 <script src="../f4/f4-c-stable-box-ids-v1.js"></script><script src="../f4/f4-c-real-storage-v112.js"></script>
 <script>PokeE7PokemonDetail.mount('box');</script>
@@ -203,8 +209,70 @@ body{padding-bottom:calc(86px + env(safe-area-inset-bottom,0px))!important}
  const normalizeSearch=value=>String(value??'').normalize('NFKC').toLocaleLowerCase('ja-JP')
   .replace(/[ぁ-ゖ]/g,c=>String.fromCharCode(c.charCodeAt(0)+96));
  const detail=$('box-detail-dialog');
+ const store=PokeF4CRealStoreV112,toggle=$('box-exclude');
+ const deps={identity:PokeF4CStableBoxIDs,crypto:window.crypto};
+ // Cache only this Box's inspected rows. Search and pagination share the result.
+ let snapshot=null,refs=null,inspected=new Map(),saving=false;
+ function updateSetting(){
+  if(selectedIndex===null)return;
+  toggle.disabled=blocked||saving||!refs;
+  toggle.setAttribute('aria-checked',String(!!refs?.excludedIndices.has(selectedIndex)));
+  $('box-unsupported').hidden=inspected.get(selectedIndex)!==false;
+ }
+ function markCards(){
+  for(const card of $('box-list').querySelectorAll('.box-entry')){
+   const index=Number(card.dataset.index),avatar=card.querySelector('.box-avatar');
+   const off=refs?.excludedIndices.has(index)||inspected.get(index)===false;
+   card.classList.toggle('excluded',off);
+   const badge=avatar.querySelector('.box-ban');
+   if(off&&!badge){
+    avatar.insertAdjacentHTML('beforeend','<svg class="e6-ico box-ban" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="10"/><path d="M5 5L19 19"/></svg>');
+    avatar.setAttribute('aria-description','自動提案対象外');
+   }else if(!off&&badge){badge.remove();avatar.removeAttribute('aria-description');}
+  }
+  updateSetting();
+ }
+ async function inspectVisible(current,indices){
+  if(!indices.length)return;
+  try{
+   const sources=await PokeE7BoxStats.sources();
+   if(current.items!==box.items)return;
+   const missing=indices.filter(i=>!inspected.has(i));
+   if(!missing.length)return;
+   const profiles=PokeF4F1RosterAdapter.inspect(missing.map(i=>box.items[i]),
+    {...sources,master:PokeMaster,legal:PokeF1LegalBuild,rates:PokeF1BaseRates});
+   if(!profiles)return;
+   missing.forEach((i,j)=>inspected.set(i,profiles.has(j)));
+   markCards();
+  }catch(_){/* Unknown is not an unsupported individual. */}
+ }
+ async function resolveSettings(current){
+  const result=await store.identities(localStorage,current.items,deps);
+  if(current!==box)return;
+  if(result.status!=='IDENTITIES_READY'||JSON.stringify(JSON.parse(result.boxRaw))!==JSON.stringify(current)){
+   message('提案対象外の設定を照合できません。ボックスを確認してください。',true);return;
+  }
+  refs=result;markCards();
+ }
+ toggle.addEventListener('click',async()=>{
+  if(toggle.disabled||selectedIndex===null||!refs)return;
+  const index=selectedIndex,current=box;
+  saving=true;updateSetting();
+  try{
+   const result=await store.setExcluded(localStorage,refs,index,!refs.excludedIndices.has(index),deps);
+   if(current!==box)return;
+   const rows=box.items;
+   refs=result;snapshot=box={...JSON.parse(result.boxRaw),items:rows};
+   markCards();window.dispatchEvent(new Event('e7-calculation-input-saved'));
+  }catch(_){message('設定を保存できません。ボックスを開き直してください。',true);}
+  finally{saving=false;updateSetting();}
+ });
  function showBox(reset=false){
   if(!box)return;
+  if(snapshot!==box){
+   snapshot=box;refs=null;inspected=new Map();
+   if(box.items.length&&Object.hasOwn(box,'excludedIds'))void resolveSettings(box);
+  }
   if(reset)visibleLimit=100;
   $('box-count').textContent=box.items.length+'匹';
   $('box-clear').disabled=blocked||box.items.length===0;
@@ -216,7 +284,7 @@ body{padding-bottom:calc(86px + env(safe-area-inset-bottom,0px))!important}
    .sort((a,b)=>b.item.level-a.item.level||a.index-b.index);
   const out=$('box-list');out.replaceChildren();
   for(const {item,index} of matches.slice(0,visibleLimit)){
-   const li=document.createElement('li');li.className='box-entry';
+   const li=document.createElement('li');li.className='box-entry';li.dataset.index=String(index);
    const lv=document.createElement('div');lv.className='box-level';lv.textContent='Lv. '+item.level;
    const icon=document.createElement('button');icon.type='button';icon.className='box-avatar';
    const name=item.nickname||item.pokemon;
@@ -232,12 +300,15 @@ body{padding-bottom:calc(86px + env(safe-area-inset-bottom,0px))!important}
    li.textContent=box.items.length?'該当する個体はありません。':'登録された個体はありません。';out.append(li);
   }
   $('box-more').hidden=matches.length<=visibleLimit;
-  PokeSprite.enhance(out);
+  PokeSprite.enhance(out);markCards();
+  void inspectVisible(box,matches.slice(0,visibleLimit).map(m=>m.index));
  }
  function openDetail(index){
   const item=box?.items[index];
   if(!item||blocked)return;
-  selectedIndex=index;
+  selectedIndex=index;updateSetting();
+  if(!refs)void resolveSettings(box);
+  if(!inspected.has(index))void inspectVisible(box,[index]);
   E7BoxDetail.render(item);
   $('box-delete').disabled=false;detail.showModal();detail.scrollTop=0;
 
@@ -297,7 +368,7 @@ body{padding-bottom:calc(86px + env(safe-area-inset-bottom,0px))!important}
  });
  window.addEventListener('storage',e=>{
   if(!PokeF4CRealStoreV112.guardUndoScreen(window))return;
-  if(e.key!==BOX)return;
+  if(e.key!==BOX&&e.key!==null&&!(e.key===store.LEDGER&&refs&&refs.ledgerRevision!==e.newValue))return;
   try{box=read(BOX,emptyBox,validBox);detail.close();showBox(true);}
   catch(err){lock(err);}
  });

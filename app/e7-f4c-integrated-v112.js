@@ -778,7 +778,7 @@ async function inputBasis(c,refs){
  const template=val(store.SLEEP_GLOBAL);
  if(refs&&!boxBases.has(refs))boxBases.set(refs,store.boxBasis(refs,deps.crypto,deps.rates));
  return {
-  box:refs?await boxBases.get(refs):null,
+  box:refs?await boxBases.get(refs):null,exclusions:refs?.exclusionKey,
   stock:canonicalInput(c.inventoryValues),
   inventoryAt:c.inventorySavedAt,
   event:canonicalInput([c.fields,c.savedBerrySetup??null]),
@@ -849,7 +849,9 @@ function undoOffer(){
   return {writes:[],labels:[],reasons:['イベントの進行段階が変わりました。現在の入力を確認して再提案してください。']};
  const writes=[],labels=[],reasons=[];
  const propose=(k,rows)=>{
-  const actual=rows.filter(([key,after])=>raw(key)!==after);
+  // Always bind both raw values when restoring a Box, including settings-only changes.
+  const actual=rows.filter(([key,after])=>raw(key)!==after||
+   key===store.LEDGER&&raw(sleepBoxKey)!==shared.box);
   if(!actual.length)return;
   labels.push(inputLabels[k]);writes.push(...actual.map(([key,after])=>[key,raw(key),after]));
  };
@@ -972,6 +974,7 @@ function changedInputs(adopted,live,c){
  if(!saved)return [];
  const keys=['box','stock','event','player','mode','prepPot','prepTasty','preference'];
  const changes=keys.filter(k=>saved[k]!==live[k]);
+ if(saved.exclusions!==live.exclusions&&!changes.includes('box'))changes.push('box');
  const anchor=Date.parse(live.inventoryAt),before=Date.parse(saved.inventoryAt);
  if(c.clock.phase==='DURING'&&anchor>before&&anchor>=Date.parse(c.clock.startsAt)&&
   anchor<=Date.parse(c.clock.asOf)&&anchor<Date.parse(c.clock.endsAt)&&
@@ -1039,7 +1042,7 @@ function dataFingerprint(c){
  return JSON.stringify([c?.status,c?.eventId,c?.weekStart,c?.prepPreferenceRevision,c?.conditionRevision,
   c?.inventoryRevision,c?.clock?.phase,c?.openingPotExtra,c?.openingTastyExtra,c?.actualSkillOrigins,c?.breakfastStatus,
   c?.preparationSkillBasis,c?.autoSleep,c?.fields,c?.player,c?.savedBerrySetup,c?.previousCarryRevision,
-  c?.privateBoxRows,localStorage.getItem(store.LEDGER),
+  c?.privateBoxRows,val(sleepBoxKey)?.excludedIds,localStorage.getItem(store.LEDGER),
   c?.autoSleep?null:localStorage.getItem(store.SLEEP_GLOBAL),
   localStorage.getItem(c?.eventId?store.key('plan',c.weekStart,c.eventId):'invalid'),
   localStorage.getItem(c?.eventId?store.key('sleep',c.weekStart,c.eventId):'invalid'),
@@ -1152,7 +1155,7 @@ async function synchronize(force=false){
   owner=newOwner;data=c;bound=refs;eligibleIndices=nextEligible;
   plan=['ADOPTED','STALE_ADOPTED'].includes(adopted.status)?adopted:fallback;
   differences=plan?.plan.inputBasis?verifiedChanges??[]:
-   fallback?.plan.legacyBoxBasis&&fallback.plan.legacyBoxBasis!==latestBasis?.box?['box']:
+   fallback&&(refs.exclusionKey||fallback.plan.legacyBoxBasis&&fallback.plan.legacyBoxBasis!==latestBasis?.box)?['box']:
    adopted.status==='STALE_ADOPTED'?['legacy']:fallback&&adopted.status==='BLOCKED'?['box']:[];
   if(fallback&&adopted.status==='BLOCKED'&&!differences.length)differences=['unavailable'];
   sleep=nights.status==='SLEEP_READY'?nights.teams:Array.from({length:7},()=>null);
@@ -1183,7 +1186,8 @@ async function preflight(allowDuring=false){
  await synchronize(true);
  if(!bound||data?.eventId!==c.eventId)return null;
  const now=ctx();
- if(now.status!=='CONTEXT_READY'||dataFingerprint(now)!==dataFingerprint(c)){
+ if(bound.boxRaw!==raw(sleepBoxKey)||bound.ledgerRevision!==raw(store.LEDGER)||
+  now.status!=='CONTEXT_READY'||dataFingerprint(now)!==dataFingerprint(c)){
   error=now.status!=='CONTEXT_READY'?(now.message||'保存条件を確認してください。'):'イベント・在庫・ボックスが変更されました。もう一度提案してください。';
   renderEffective();return null;
  }
@@ -1205,7 +1209,7 @@ async function propose(){
   }
   const o={manualNights:sleep,previousWeekSleepIndices:null,
    weeklyOptimization:true,prepPreference:pref.status==='READY'?pref:null};
-  const result=auto.propose(c,o,{...deps,...mods});
+  const result=auto.propose({...c,excludedIndices:bound.excludedIndices},o,{...deps,...mods});
   if(result.status!=='PROVISIONAL'){
    const reason={
     EX_EVENT_CONDITIONS_UNVERIFIED:'EXの好物きのみ3種と週替わり効果を確認してください。',
@@ -1218,7 +1222,7 @@ async function propose(){
     FOUR_NON_HEALERS_MISSING:'ボックスにヒーラー以外の個体が4匹必要です。',
     PLAYER_VALUES_UNCONFIRMED:'プレイヤー情報の鍋・バッグ・フィールドボーナスを確認してください。'
    }[result.reason]||deps.m1Lite.eventIssue(result)||'今回の条件では自動提案できません。イベント条件・在庫・ボックスを確認してください。';
-   error=reason;return;
+   error=reason+(bound.excludedIndices.size?' 「提案対象外」の設定も確認してください。':'');return;
   }
   // Capture the saved plan when the review actually begins.
   draftPlanRaw=localStorage.getItem(store.key('plan',c.weekStart,c.eventId));
@@ -1239,7 +1243,8 @@ async function proposeDuring(){
    const pref=prepPreference(c);
    if(pref.status==='BLOCKED'){error=pref.reason;return;}
   if(plan?.frozen){error='以前の作戦の個体を照合できません。ボックスを復元してから再提案してください。';return;}
-  if(plan&&differences.includes('box')){
+  if(plan&&differences.includes('box')&&(!plan.plan.inputBasis||
+   plan.plan.inputBasis.box!==(await inputBasis(c,bound)).box)){
    const previous=val(store.SHARED_UNDO);
    const oldRows=previous?.boxCaptured&&previous.revision===plan.plan.revision?JSON.parse(previous.box)?.items:null;
    const ids=oldRows?JSON.parse(previous.ledger)?.ledger?.entries:null;
@@ -1259,7 +1264,7 @@ async function proposeDuring(){
    auto,base:deps.baseCore,policy:deps.healerPolicy,store,storage:localStorage,
    initial:!plan,weeklyOptimization:true,manualNights:sleep,prepPreference:pref.status==='READY'?pref:null});
   if(result.status!=='PROVISIONAL'){
-   error=refusalMessage(result,'propose');
+   error=refusalMessage(result,'propose')+(bound.excludedIndices.size?' 「提案対象外」の設定も確認してください。':'');
    return;
   }
   draftFingerprint=fingerprint;draft=result;draftPlanRaw=null;
@@ -1394,24 +1399,21 @@ async function openSleep(){
   }
   const nights=store.migrateSleep(localStorage,c,refs);
   const signature=sleepSignature(c);
-  // Fixed original-data fetch is OPTIONAL for sleep display/editing. A slow
-  // or offline calculation model may delay advisory badges, never the Box.
+  // Reading and removing saved picks never requires the model.
   const session={c,refs,eligible:null,signature,globalRaw:localStorage.getItem(store.SLEEP_GLOBAL),teams:nights.teams||empty(),
    legacyRepair:nights.reason==='LEGACY_SLEEP_MULTIPLE_EVENTS_AMBIGUOUS',
    problem:nights.status==='BLOCKED'?'保存済み睡眠編成を照合できません。個体を選び直してください。':''};
   sleepSession=session;sleepDay=deps.weekClock.editableSleepDays(sleepContext().clock)[0]??0;drawSleep();
   void models().then(mods=>{
    if(token!==sleepReadToken||sleepSession!==session||!sleepSnapshotCurrent())return;
-   const result=deps.roster.adapt({items:c.privateBoxRows,camp:false,fieldBonus:0,favoriteTypes:[]},
-    {snapshot:mods.snapshot,traits:mods.traits,legal:deps.legal,rates:deps.rates,master:deps.master});
-   if(result.status!=='READY')return;
-   session.eligible=new Set(result.profiles.map(p=>Number(p.id.slice(1))));
-   if(q('edit-dialog').open)for(const button of q('pick-grid').querySelectorAll('.pick-select')){
-    const meta=button.querySelector('.pick-meta');
-    if(meta&&!session.eligible.has(Number(button.dataset.id))&&!meta.querySelector('.sleep-ineligible'))
-     meta.append(textNode('span','作戦計算対象外','hint sleep-ineligible'));
-   }
-  }).catch(()=>{});
+   session.eligible=deps.roster.inspect(c.privateBoxRows,{...deps,...mods});
+   if(!session.eligible)throw Error('SOURCE_UNAVAILABLE');
+   if(q('edit-dialog').open)drawEditor();
+  }).catch(()=>{
+   if(sleepSession!==session)return;
+   session.sourceError=true;
+   if(q('edit-dialog').open)drawEditor();
+  });
  }catch(_){
   if(token!==sleepReadToken||q('sleep-manual').hidden)return;
   sleepSession={c:{clock:{phase:'ENDED'}},refs:null,teams:[],problem:'ボックスを読み込めません。'};
@@ -1422,11 +1424,13 @@ function drawEditor(){
  const s=sleepSession;if(!s?.refs)return;
  const grid=q('pick-grid');grid.replaceChildren();
  q('select-count').textContent=editPicks.length+' / 5';
- q('edit-save').disabled=editPicks.length!==5;
+ const verified=s.eligible&&editPicks.every(i=>s.eligible.has(i));
+ q('edit-error').textContent=s.sourceError?'計算原典を確認できません。編成を開き直してください。':
+  !s.eligible?'計算原典を確認中です。':!verified?'計算対象外の個体を外してください。':'';
  q('edit-save').textContent='この夜を保存';
  const repair=s.legacyRepair&&futureDays(sleepContext()).length===7;
- q('edit-save').disabled=repair||editPicks.length!==5;
- q('sleep-repair').hidden=!repair;q('sleep-repair').disabled=editPicks.length!==5;
+ q('edit-save').disabled=repair||!verified||editPicks.length!==5;
+ q('sleep-repair').hidden=!repair;q('sleep-repair').disabled=!verified||editPicks.length!==5;
  const sorted=s.c.privateBoxRows.map((item,index)=>({item,index}))
   .sort((a,b)=>b.item.level-a.item.level||a.index-b.index);
  for(const {item,index:i} of sorted){
@@ -1440,7 +1444,7 @@ function drawEditor(){
   choose.type='button';choose.dataset.id=String(i);
   choose.setAttribute('aria-pressed',String(on));
   choose.setAttribute('aria-label',label(i,s.c.privateBoxRows)+(on?'を選択解除':'を選択'));
-  choose.disabled=!on&&editPicks.length>=5;
+  choose.disabled=!on&&(editPicks.length>=5||!s.eligible?.has(i));
   const meta=textNode('span',undefined,'pick-meta');
   meta.append(textNode('span','Lv.'+item.level,'pick-level'),
    textNode('span',label(i,s.c.privateBoxRows),'pick-name'));
@@ -1471,6 +1475,12 @@ function saveNight(teams,fingerprint,changedDays,fullReplacement=false){
  const days=deps.weekClock.editableSleepDays(c.clock);
  if(!Array.isArray(changedDays)||!changedDays.length||changedDays.some(d=>!days.includes(d))){
   sleepNotice('睡眠枠が開始済みになりました。未開始の夜を選び直してください。');drawSleep();return false;
+ }
+ if(!s.eligible||changedDays.some(d=>!teams[d]?.every(i=>s.eligible.has(i)))){
+  sleepNotice('計算できる個体を確認してから保存してください。');return false;
+ }
+ if(changedDays.some(d=>!deps.skillValues.legalSpecialTeam(teams[d].map(i=>s.eligible.get(i))))){
+  sleepNotice('特別なポケモンは1匹までにしてください。');return false;
  }
  // A deliberate full replacement may repair an ambiguous legacy template.
  // Partial edits must preserve all untouched opaque stable IDs.
@@ -1585,6 +1595,7 @@ doc.addEventListener('click',e=>{
 },false);
 root.addEventListener('storage',e=>{
  if(!store.guardUndoScreen(root))return;
+ if(draft&&e.key===sleepBoxKey&&e.oldValue!==e.newValue)draftFingerprint='';
  if(!q('sleep-manual').hidden&&(!e.key||[sleepBoxKey,sleepSelectedKey,store.LEDGER,store.SLEEP_GLOBAL].includes(e.key))&&
   (!sleepBusy||e.key!==store.LEDGER)&&!sleepSnapshotCurrent()){
   closeSleepSession();sleepNotice('保存内容が変更されました。睡眠編成を開き直してください。');

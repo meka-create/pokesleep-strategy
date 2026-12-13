@@ -63,7 +63,7 @@
     !Array.isArray(input.nightTeams)||input.nightTeams.length!==7||
     input.nightTeams.some(t=>!verified(t)))
     return blocked('REAL_MANUAL_SLEEP_TEAMS_REQUIRED');
-   const policy=deps.policy.validate({profiles:input.profiles,
+   const policy=deps.policy.validate({profiles:input.automaticProfiles??input.profiles,
     primaryHealerId:input.primaryHealerId,
     secondaryHealerId:input.secondaryHealerId,soloBonusCounts:input.soloBonusCounts,
     legalSpecialTeam:deps.skillValues?.legalSpecialTeam,sleepScore:100});

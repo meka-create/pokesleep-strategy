@@ -1575,3 +1575,85 @@ test('Stage5 X02 existing non-support shard exception and stable references',()=
  const plan=full(c).result;assertProposal(plan);
  assert.equal(b.save4(c,replaceTeam(plan,4)).status,'ADOPTED');
 });
+
+// Stage 7 uses the same real models as X01/X02. Keep the bound row IDs
+// throughout so a filter that compacts the Box fails these comparisons.
+function exclude(b,indices){
+ const {identity:id}=b;
+ id.excludedIndices=new Set(indices);
+ id.boxRaw=JSON.stringify({version:1,items:id.rows,excludedIds:indices.map(i=>id.ids[i])});
+ b.storage.setItem('pokesleep-strategy-e7-box-v1',id.boxRaw);
+}
+const mid7=(c,b,prior=null,options={})=>deps.mid.reference(c,prior,b.identity,
+ {...deps,base:deps.baseCore,policy:deps.healerPolicy,storage:b.storage,
+  initial:!prior,weeklyOptimization:true,manualNights:nights,...options});
+test('Stage7 individual eligibility and top three after filtering',()=>{
+ const bad=mewRow(0,{mainSkill:null});
+ for(const item of [...mewChoices.map((_,i)=>mewRow(i)),row('フワライド',50,3),row('トゲキッス',50,3)]){
+  assert.deepEqual([...deps.roster.inspect([item],deps).keys()],[0],item.pokemon);
+ }
+ assert.equal(deps.roster.inspect([bad],deps).size,0);
+ assert.equal(deps.roster.inspect([bad],{...deps,traits:null}),null);
+ const prep={module:{exports:{}}};
+ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../f3/f3-b-production-scenario-v1.js'),'utf8'),prep);
+ const items=[bad,...Array(5).fill(mewRow(0))];
+ for(const [indices,want] of [[[1,3],[2,4,5]],[[1,2,3,4],[5]],[[1,2,3,4,5],[]]]){
+  const result=prep.module.exports.recommend({items,excludedIndices:new Set(indices),camp:false,targetIngredients:{egg:1}},deps);
+  assert.deepEqual([...result.byIngredient.egg],want);
+ }
+});
+test('Stage7 manual night retains all five rates, carry, X02 and initial F5',()=>{
+ const b=boundBox(A),excludedIndices=new Set([2]);
+ exclude(b,[2]);
+ const pre=context(A,PRE,field,{autoSleep:false,excludedIndices}),c=context(A,MID);
+ const weekly=full(pre,false,{},{manualNights:nights,previousWeekSleepIndices:nights[0]}).result;
+ const mid=mid7(c,b);
+ for(const plan of [weekly,mid]){
+  assertProposal(plan);
+  for(const w of plan.slots.filter(w=>w.team.length)){
+   assert.equal(w.team.includes('p2'),w.slot==='sleep');
+   if(w.slot==='sleep')assert.deepEqual([...w.team],nights[0].map(i=>'p'+i));
+  }
+ }
+ const before=b.raw();
+ assert.equal(b.save4(pre,weekly).reason,'ADOPTION_EXCLUDED_INDIVIDUAL');
+ assert.equal(b.raw(),before);
+ b.storage.setItem(deps.store.SLEEP_GLOBAL,JSON.stringify({version:1,kind:'GLOBAL_MANUAL_SLEEP_V126',
+  revision:'signed',teams:nights.map(t=>t.map(i=>b.identity.ids[i]))}));
+ const bad=replaceTeam(mid,mid.anchorIndex,['p2',...mid.slots[mid.anchorIndex].team.slice(1)]);
+ const saved=b.raw();
+ assert.equal(b.save5(c,bad).reason,'ADOPTION_EXCLUDED_INDIVIDUAL');
+ assert.equal(b.raw(),saved);
+ assert.equal(b.save5(c,mid).status,'ADOPTED');
+ assert.equal(b.save4(pre,weekly).status,'ADOPTED');
+});
+test('Stage7 F5 reuses legal nights, replaces excluded nights and preserves ACTIVE',()=>{
+ const b=boundBox(A),pre=context(A),c=context(A,MID,field,{autoSleep:true});
+ const weekly=full(pre).result,root=b.save4(pre,weekly);
+ assert.equal(root.status,'ADOPTED');
+ let calls=0;
+ const run=()=>mid7(c,b,root,{auto:{...deps.auto,selectNight(...args){calls++;return deps.auto.selectNight(...args);}}});
+ const first=run();assertProposal(first);assert.equal(calls,0);
+ const k=first.anchorIndex,active=weekly.slots[k].team;
+ const future=weekly.slots.slice(k+1).filter(w=>w.slot==='sleep');
+ const id=active.find(id=>Number(id.slice(1))>=2&&future.some(w=>w.team.includes(id)));
+ assert(id);exclude(b,[Number(id.slice(1))]);
+ const next=run();assertProposal(next);
+ assert.equal(calls,future.filter(w=>w.team.includes(id)).length);
+ assert.deepEqual([...next.slots[k].team],[...active]);
+ assert(next.slots.slice(k+1).every(w=>!w.team.includes(id)));
+ assert.equal(b.save5(c,next).status,'ADOPTED');
+});
+test('Stage7 X01 shortlist, automatic sleep, insufficient pool and recovery',()=>{
+ const items=x01Box(),b=boundBox(items);
+ for(const indices of [[4,5],[7],items.map((_,i)=>i),[]]){
+  exclude(b,indices);
+  const pre=context(items,PRE,field,{excludedIndices:b.identity.excludedIndices});
+  const c=context(items,MID,field,{autoSleep:true});
+  for(const plan of [full(pre).result,mid7(c,b)]){
+   if(indices.includes(7)){assert.equal(plan.status,'BLOCKED');continue;}
+   assertProposal(plan);
+   assert(plan.slots.every(w=>w.team.every(id=>!indices.includes(Number(id.slice(1))))));
+  }
+ }
+});

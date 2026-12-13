@@ -7,8 +7,8 @@ const read=name=>fs.readFileSync(path.join(base,name),'utf8');
 const names=['U2_Prep_Local_Ingredients_20261109_v50_E7.html',
  'U3_Strategy_UI_20261109_v50_E7.html',
  'U4_Box_Preview_20261109_v50_E7.html'];
-// Maintenance 14 updates the Strategy conditions card only.
-const auditedSHA=['8bf8011eaa96bbe709836f3463953225ecc882ad', '93207c4c57c32683ec6ecdc1bd3f356f226ae99b', 'c576e671cde3b11a19619891e03294c0cb2f91d3'];
+// Stage 7 adds the approved per-individual exclusion switch and badges in U4 only.
+const auditedSHA=['8bf8011eaa96bbe709836f3463953225ecc882ad', '93207c4c57c32683ec6ecdc1bd3f356f226ae99b', '802d4ad858a0d1ecc65ea9194c3eed403dc31f37'];
 const gitBlobSHA=text=>{
  const bytes=Buffer.from(text,'utf8');
  return crypto.createHash('sha1').update(Buffer.from('blob '+bytes.length+'\0','utf8')).update(bytes).digest('hex');

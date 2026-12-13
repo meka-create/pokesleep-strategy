@@ -7,3 +7,13 @@
  height:32px;min-height:32px;padding:6px 10px;
  font-size:12px;line-height:18px;box-sizing:border-box
 }
+
+.box-detail-actions .proposal-setting{margin-right:auto;align-self:center;min-width:0}
+#box-exclude{display:flex;align-items:center;gap:7px;font:inherit;font-size:13px;font-weight:700;color:inherit;background:transparent;border:0;min-height:32px;padding:0;cursor:pointer}
+#box-exclude::after{content:"";width:34px;height:20px;border-radius:12px;background:radial-gradient(circle at 10px center,#fff 7px,transparent 8px),#546579}
+#box-exclude[aria-checked=true]::after{background:radial-gradient(circle at 24px center,#102136 7px,transparent 8px),#80deca}
+#box-exclude:disabled{opacity:.6}
+#box-unsupported{font-size:11px;color:#ffc9ab}
+#box-list .box-entry.excluded{background:#101c2b;border-radius:10px}
+#box-list .excluded .box-avatar{background:color-mix(in srgb,var(--tone,#8ca2b5),#070e17 90%);border-color:#485464}
+#box-list .box-ban{position:absolute;top:1px;right:-2px;width:15px;height:15px;color:#c1c9d1;background:#182535;border-radius:50%;pointer-events:none}

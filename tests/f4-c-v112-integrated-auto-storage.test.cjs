@@ -524,3 +524,105 @@ test('Maintenance 02 keeps planned and observed skill values in separate event a
  assert.equal(safe.readSkillOrigins(storage,stale).tastyExtra.at,later);
  assert.equal(safe.readPot(storage,during),30);
 });
+
+test('Stage7 stable duplicate IDs, rollback, settings-only undo and sync lifecycle',async()=>{
+ const {storageKeys:{box,ledger},owner,storage,rows,deps,writes}=await undoFixture(false);
+ await safe.commitUndo(storage,owner,writes);
+ const original=storage.getItem(box),raw=storage.getItem(ledger);
+ const start=await safe.identities(storage,rows,deps);
+ assert.equal(start.exclusionKey,undefined);
+ storage.beforeWrite=k=>{if(k===box)throw Error('QUOTA');};
+ await assert.rejects(safe.setExcluded(storage,start,1,true,deps),/QUOTA/);
+ storage.beforeWrite=null;
+ assert.equal(storage.getItem(box),original);
+ const on=await safe.setExcluded(storage,start,1,true,deps);
+ await assert.rejects(safe.setExcluded(storage,start,2,true,deps),/BOX_CHANGED/);
+ assert.equal(storage.getItem(ledger),raw);
+ assert.deepEqual([...on.excludedIndices],[1]);
+ assert.equal(await safe.boxBasis(on,crypto),await safe.boxBasis(start,crypto));
+ const snapshots=[];
+ storage.afterWrite=k=>{if(storage.getItem(safe.UNDO_PENDING))snapshots.push(new Map(storage.values));};
+ await safe.commitUndo(storage,owner,[[box,on.boxRaw,original],[ledger,raw,raw]]);
+ storage.afterWrite=null;
+ assert.equal(snapshots.length,2);
+ for(const [i,values] of snapshots.entries()){
+  const restart=trackedStorage(values);
+  await safe.recoverUndo(restart);
+  assert.equal(restart.getItem(box),i?original:on.boxRaw);
+  assert.equal(restart.getItem(ledger),raw);
+ }
+ let live=start;
+ for(const flag of [true,false,true])live=await safe.setExcluded(storage,live,1,flag,deps);
+ const items=[{...rows[1],level:55,nickname:rows[0].nickname},rows[0],rows[0]];
+ await safe.replaceBox(storage,live.boxRaw,{version:1,items},[1,null,0],deps,()=>true);
+ const updated=await safe.identities(storage,items,deps);
+ assert.equal(updated.ids[0],start.ids[1]);
+ assert.deepEqual([...updated.excludedIndices],[0]);
+ for(const invalid of [null,{},false,'x',['unknown'],[start.ids[1],start.ids[1]]]){
+  storage.setItem(box,JSON.stringify({version:1,items,excludedIds:invalid}));
+  assert.equal((await safe.identities(storage,items,deps)).status,'BLOCKED');
+  await assert.rejects(safe.replaceBox(storage,storage.getItem(box),{items:[]},[],deps,()=>true));
+ }
+ storage.setItem(box,updated.boxRaw);
+ await safe.replaceBox(storage,updated.boxRaw,{version:1,items:[]},[],deps,()=>true);
+ assert(!Object.hasOwn(JSON.parse(storage.getItem(box)),'excludedIds'));
+ await safe.replaceBox(storage,storage.getItem(box),{version:1,items},[null,null,null],deps,()=>true);
+ const fresh=await safe.identities(storage,items,deps);
+ assert.equal(fresh.excludedIndices.size,0);
+ assert(!fresh.ids.includes(start.ids[1]));
+});
+
+test('S7-I02 empty exclusions match absent settings across empty, populated and cleared Boxes',async()=>{
+ const {storageKeys:{box},rows,deps}=await undoFixture(false);
+ for(const fields of [{},{excludedIds:[]}]){
+  for(const initial of [[],rows]){
+   const storage=trackedStorage(new Map());
+   const seed=items=>storage.setItem(box,JSON.stringify({version:1,items,...fields}));
+   const replace=(items,indices)=>safe.replaceBox(storage,storage.getItem(box),{version:1,items},indices,deps,()=>true);
+   seed(initial);
+   assert.equal(safe.hasExclusions(JSON.parse(storage.getItem(box))),false);
+   await replace(rows,rows.map((_,i)=>i<initial.length?i:null));
+   const first=await safe.identities(storage,rows,deps);
+   assert.equal(first.status,'IDENTITIES_READY');
+   seed(rows);
+   const updated=rows.map(r=>({...r,level:r.level+1})).reverse();
+   await replace(updated,rows.map((_,i)=>i).reverse());
+   const next=await safe.verifyExistingIdentities(storage,updated,deps);
+   assert.deepEqual([...next.ids],[...first.ids].reverse());
+   assert.equal(next.excludedIndices.size,0);
+   await replace([],[]);
+   assert.equal(JSON.parse(storage.getItem(safe.LEDGER)).ledger.entries.length,0);
+   seed([]);
+   await replace(rows,rows.map(()=>null));
+   const readded=await safe.verifyExistingIdentities(storage,rows,deps);
+   assert(readded.ids.every(id=>!first.ids.includes(id)));
+   assert.equal(storage.getItem(safe.BOX_PENDING),null);
+   assert(!Object.hasOwn(JSON.parse(storage.getItem(box)),'excludedIds'));
+  }
+ }
+});
+
+test('S7-I02/I03 invalid settings or unresolved non-empty IDs never fall back to all OFF',async()=>{
+ const {storageKeys:{box},rows,deps,refs}=await undoFixture(false);
+ const id=refs.ids[0];
+ for(const items of [[],rows]){
+  for(const excludedIds of [null,false,0,'',{},[id,id],['unknown'],[id]]){
+   const raw=JSON.stringify({version:1,items,excludedIds});
+   const storage=trackedStorage(new Map([[box,raw]]));
+   if(!Array.isArray(excludedIds))assert.throws(()=>safe.hasExclusions({excludedIds}),/INVALID_EXCLUDED_IDS/);
+   else assert(safe.hasExclusions({excludedIds}));
+   await assert.rejects(safe.replaceBox(storage,raw,{version:1,items:rows},rows.map(()=>null),deps,()=>true));
+   assert.deepEqual([...storage.values],[[box,raw]]);
+  }
+ }
+ const storage=trackedStorage(new Map([[box,JSON.stringify({version:1,items:rows})]]));
+ const live=await safe.identities(storage,rows,deps);
+ const on=await safe.setExcluded(storage,live,0,true,deps);
+ const damaged=JSON.parse(on.ledgerRevision);
+ damaged.ledger.entries.reverse();
+ storage.setItem(safe.LEDGER,JSON.stringify(damaged));
+ const before=[...storage.values];
+ assert.equal((await safe.verifyExistingIdentities(storage,rows,deps)).status,'BLOCKED');
+ await assert.rejects(safe.replaceBox(storage,on.boxRaw,{version:1,items:[]},[],deps,()=>true));
+ assert.deepEqual([...storage.values],before);
+});

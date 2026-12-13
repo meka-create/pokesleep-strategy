@@ -70,6 +70,7 @@
    let assumedMints=0,assumedRibbons=0,excluded=0,unsupported=0;
    const candidates=[];
    for(let i=0;i<input.items.length;i++){
+    if(rankIngredients&&input.excludedIndices?.has(i))continue;
     const row=input.items[i];
     if(!row||(!identities.has(row.pokemon)&&!legal.additionalForm?.(row.pokemon))){unsupported++;continue;}
     const adapted=normalization(row);
