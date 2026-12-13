@@ -9,3 +9,10 @@ test('UI-01 Chromium: four real proposals, modal, live rotation, parity and adop
  });
  t.diagnostic(log);
 });
+
+test('UI-01 Chromium: history, recovery locks and malformed replies',t=>{
+ const log=execFileSync('python3',[path.join(__dirname,'preview_browser_ui01_recovery.py')],{
+  encoding:'utf8',timeout:150000
+ });
+ t.diagnostic(log);
+});

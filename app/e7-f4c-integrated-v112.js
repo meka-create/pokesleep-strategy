@@ -21,7 +21,7 @@ let draftPlanRaw=null,draftFingerprint='',editFingerprint='';
 let targetDay=0,reviewDay=0,sleepDay=0,editPicks=[],pending=false;
 // Volatile view state only: game day and event ownership are not saved.
 let dayOwner='',dayClockKey=null;
-let activeProposal=null,proposalSequence=0;
+let activeProposal=null,proposalSequence=0,boxRecovering=false;
 let readToken=0,owner='',lastKey='',error='',sleepBusy=false,detailVersion=0;
 let eligibleIndices=new Set();
 let sleepSession=null,sleepReadToken=0;
@@ -1059,7 +1059,7 @@ async function models(){
  return modelPromise;
 }
 async function synchronize(force=false){
- if(!store.guardUndoScreen(root))return;
+ if(!storageReady())return;
  const id=++readToken,sel=selected();
  const clock=sel&&deps.weekClock.build(sel.weekStart,instant());
  if(clock?.phase==='ENDED'){
@@ -1173,6 +1173,7 @@ async function synchronize(force=false){
     '手動の睡眠編成に計算対象外の個体がいます。作戦を提案するには、その個体を入れ替えるか睡眠編成を自動にしてください。':
    eligibility.status!=='READY'?'睡眠編成用の合法個体判定ができません：'+eligibility.reason:'';
   lastKey=dataFingerprint(c);renderEffective();
+  return id===readToken;
  }catch(_){
   if(id!==readToken)return;
   fallback??=await frozenPlan(sel,clock);
@@ -1184,13 +1185,14 @@ async function synchronize(force=false){
 }
 function refresh(){void synchronize();}
 async function preflight(allowDuring=false){
- if(!finishSkills(skillField))return null;
+ if(!storageReady()||!finishSkills(skillField))return null;
  const c=ctx();
  if(c.status!=='CONTEXT_READY'){error=c.message||c.reason;renderEffective();return null;}
  if(c.clock.phase!=='BEFORE'&&!(allowDuring&&c.clock.phase==='DURING')){
   error='現在の週ではこの操作を行えません。';renderEffective();return null;}
- await synchronize(true);
- if(!bound||data?.eventId!==c.eventId)return null;
+ // An interrupted synchronization must never authorize the previous binding.
+ const ready=await synchronize(true);
+ if(!storageReady()||!ready||!bound||data?.eventId!==c.eventId)return null;
  const now=ctx();
  if(bound.boxRaw!==raw(sleepBoxKey)||bound.ledgerRevision!==raw(store.LEDGER)||
   now.status!=='CONTEXT_READY'||dataFingerprint(now)!==dataFingerprint(c)){
@@ -1221,16 +1223,49 @@ function releaseProposal(job){
  job.dialog?.remove();
  pending=false;
 }
-root.addEventListener('pagehide',()=>{
+function invalidateProposal(){
+ ++readToken;
  const job=activeProposal;
  if(job){
-  ++readToken;
   job.abort?.();
   releaseProposal(job);
  }
  draft=null;draftFingerprint='';draftPlanRaw=null;
+ q('review-adopt').disabled=true;
  if(q('review-dialog').open)q('review-dialog').close();
+}
+root.addEventListener('pagehide',invalidateProposal);
+root.addEventListener('e7-plan-history-leave',()=>{
+ if(!activeProposal&&!draft)return;
+ invalidateProposal();
+ renderEffective();
 });
+function storageReady(){
+ // guardUndoScreen owns the recovery screen and remains false until reload,
+ // including the interval after recoverUndo has removed its journal.
+ if(!store.guardUndoScreen(root)){
+  invalidateProposal();
+  return false;
+ }
+ if(boxRecovering)return false;
+ if(raw(store.BOX_PENDING)===null)return true;
+ invalidateProposal();
+ boxRecovering=true;
+ bound=null;lastKey='';
+ renderEffective();
+ // A busy proposal uses read-only identities. Resume the normal locked BOX
+ // recovery even when no subsequent storage event will arrive.
+ void store.boxLock(async()=>store.recoverBox(localStorage,deps.identity)).then(()=>{
+  boxRecovering=false;
+  if(raw(store.BOX_PENDING)===null)return synchronize(true);
+  throw Error('BOX_RECOVERY_INCOMPLETE');
+ }).catch(()=>{
+  boxRecovering=false;
+  error='ボックスの同期を復旧できません。保存内容を確認してください。';
+  renderEffective();
+ });
+ return false;
+}
 async function runProposal(job,input){
  const data=await new Promise((resolve,reject)=>{
   const worker=job.worker=new Worker('e7-proposal-worker.js');
@@ -1242,31 +1277,43 @@ async function runProposal(job,input){
  });
  // Validate inside the async chain so even malformed replies reach cleanup.
  const {id,result}=data||{},c=input.context;
+ const anchor=Date.parse(c.inventorySavedAt);
+ const anchorIndex=c.clock.windows.findIndex(w=>Date.parse(w.startsAt)<=anchor&&anchor<Date.parse(w.endsAt));
+ const first=input.previous?input.previous.plan.firstAnchorIndex:input.plans?anchorIndex:undefined;
+ const validMember=id=>typeof id==='string'&&/^p(?:0|[1-9]\d*)$/.test(id)&&
+  Boolean(c.privateBoxRows[Number(id.slice(1))]);
  if(id!==job.id)throw Error('Unexpected proposal id');
  if(result?.status==='BLOCKED'&&typeof result.reason==='string')return result;
  if(result?.status!=='PROVISIONAL'||result.stage!==(input.plans?'F5_REMAINING_V119':'F4_C_INTEGRATED_V112')||
     result.sourceCommit!==input.models.snapshot.upstream.commit||
     result.weekStart!==c.weekStart||result.eventId!==c.eventId||
     result.conditionRevision!==c.conditionRevision||result.inventoryRevision!==c.inventoryRevision||
+    !validMember(result.selectedPrimary)||result.selectedPrimary===result.selectedSecondary||
+    (result.selectedSecondary!==null&&!validMember(result.selectedSecondary))||
     !Array.isArray(result.slots)||result.slots.length!==29||
     !c.clock.windows.every((w,i)=>{
      const slot=result.slots[i];
-     return slot?.startsAt===w.startsAt&&slot.endsAt===w.endsAt&&Array.isArray(slot.team)&&
-      slot.team.every(id=>typeof id==='string'&&/^p\d+$/.test(id)&&c.privateBoxRows[Number(id.slice(1))]);
+     if(slot?.startsAt!==w.startsAt||slot.endsAt!==w.endsAt||!Array.isArray(slot.team))return false;
+     // Only the unplanned prefix and the unknown prior-Sunday carry can be empty.
+     if(Number.isInteger(first)&&i<first)return slot.team.length===0;
+     if(!slot.team.length)return i===0&&w.source==='PREVIOUS_WEEK_SLEEP'&&
+      (input.plans?!input.previous?.slots[0].teamIndices.length:result.previousWeekCarryUnknown===true);
+     return slot.team.length===5&&new Set(slot.team).size===5&&slot.team.every(validMember);
     }))throw Error('Invalid proposal');
  if(input.plans&&(result.rootPlanRaw!==input.plans.get(store.key('plan',c.weekStart,c.eventId))||
     result.expectedPartialRaw!==input.plans.get(mid.key(c))||result.inventorySavedAt!==c.inventorySavedAt||
-    !Number.isInteger(result.anchorIndex)||!result.slots[result.anchorIndex]))throw Error('Invalid partial proposal');
+    anchorIndex<0||result.anchorIndex!==anchorIndex||Date.parse(result.anchorAt)!==anchor||
+    result.firstAnchorIndex!==first))throw Error('Invalid partial proposal');
  return result;
 }
 function proposalInputs(c){
- const keys=[sleepSelectedKey,sleepBoxKey,store.LEDGER,store.BOX_PENDING,store.SLEEP_GLOBAL,store.SHARED_UNDO,
+ const keys=[sleepSelectedKey,sleepBoxKey,store.LEDGER,store.BOX_PENDING,store.UNDO_PENDING,store.SLEEP_GLOBAL,store.SHARED_UNDO,
   playerKey,...Object.values(eventInputKeys(c)),store.key('plan',c.weekStart,c.eventId),
   store.key('sleep',c.weekStart,c.eventId),mid.key(c)];
  return new Map(keys.map(k=>[k,raw(k)]));
 }
 async function propose(){
- if(pending)return;
+ if(!storageReady()||pending)return;
  const job=activeProposal={id:++proposalSequence};
  pending=true;error='';draft=null;
  try{
@@ -1281,14 +1328,14 @@ async function propose(){
   const stale='イベント・在庫・ボックスなどの条件が変わりました。再提案してください。';
   // Give the top layer a paint opportunity before preflight and dispatch.
   await new Promise(resolve=>root.requestAnimationFrame(()=>root.requestAnimationFrame(resolve)));
-  if(activeProposal!==job)return;
+  if(activeProposal!==job||!storageReady())return;
   if(changed()){error=stale;return;}
   const c=await preflight(during);
-  if(activeProposal!==job)return;
+  if(activeProposal!==job||!storageReady())return;
   if(changed()){error=stale;return;}
   if(!c)return;
   const mods=await models();
-  if(activeProposal!==job)return;
+  if(activeProposal!==job||!storageReady())return;
   if(changed()){error=stale;return;}
   const pref=prepPreference(c);
   if(pref.status==='BLOCKED'){error=pref.reason;return;}
@@ -1316,14 +1363,14 @@ async function propose(){
     }
    }
    const live=plan&&plan.plan.conditionRevision!==c.conditionRevision?await inputBasis(c,bound):null;
-   if(activeProposal!==job)return;
+   if(activeProposal!==job||!storageReady())return;
    if(changed()){error=stale;return;}
    const {status,ids,byId,excludedIndices}=bound;
    const plans=new Map([store.key('plan',c.weekStart,c.eventId),mid.key(c)].map(k=>[k,inputs.get(k)]));
    result=await runProposal(job,{context:live?{...c,inputBasis:live}:c,options,models:mods,
     previous:plan,identity:{status,ids,byId,excludedIndices},plans});
   }
-  if(activeProposal!==job)return;
+  if(activeProposal!==job||!storageReady())return;
   if(changed()){error=stale;return;}
   if(during){
    const issue=mid.anchorIssue(ctx().clock,Date.parse(c.inventorySavedAt));
@@ -1352,10 +1399,11 @@ async function propose(){
   draftFingerprint=fingerprint;draft=result;
   reviewDay=during?Math.max(0,result.slots[result.anchorIndex].day):0;
   drawReview();
+  if(!storageReady())return;
   job.dialog.close();
   q('review-dialog').showModal();
  }catch(_){
-  if(activeProposal!==job)return;
+  if(activeProposal!==job||!storageReady())return;
   draft=null;
   error='作戦を計算できませんでした。通信状態と保存内容を確認して、もう一度提案してください。';
  }finally{
@@ -1367,12 +1415,14 @@ async function propose(){
  }
 }
 async function adopt(){
- if(!draft||pending||!bound)return;
+ if(!storageReady()||!draft||pending||!bound)return;
+ const requested=draft;
+ const current=()=>storageReady()&&draft===requested;
  pending=true;error='';reviewError();q('review-adopt').disabled=true;
  try{
   const partial=draft.stage==='F5_REMAINING_V119';
   let c=await preflight(partial);
-  if(!c)return;
+  if(!current()||!c)return;
    if(mealAlignment(draft,c).status!=='ALIGNMENT_READY'){
     error='料理と準備目標の条件が変更されました。作戦を再提案してください。';return;
    }
@@ -1383,18 +1433,18 @@ async function adopt(){
   const mods=await models();
   const refs=bound;
   const latest=ctx();
-  if(!draft||latest.status!=='CONTEXT_READY'||latest.clock.phase!==(partial?'DURING':'BEFORE')||
+  if(!current()||latest.status!=='CONTEXT_READY'||latest.clock.phase!==(partial?'DURING':'BEFORE')||
    draftFingerprint!==dataFingerprint(latest)){
    error=latest.status!=='CONTEXT_READY'?(latest.message||'保存条件を確認してください。'):'提案後に保存内容が変わりました。作戦を再提案してください。';return;
   }
   const adoptedBasis=await inputBasis(latest,refs);
-  if(!draft||draftFingerprint!==dataFingerprint(ctx())){
+  if(!current()||draftFingerprint!==dataFingerprint(ctx())){
    error='採用前に保存内容が変わりました。再提案してください。';return;
   }
   c={...latest,inputBasis:{...adoptedBasis,phase:latest.clock.phase},undoWrites:undoWriter(latest)};
   const adopted=await store.boxLock(()=>{
    const final=ctx();
-   if(!draft||final.status!=='CONTEXT_READY'||dataFingerprint(final)!==draftFingerprint)
+   if(!current()||final.status!=='CONTEXT_READY'||dataFingerprint(final)!==draftFingerprint)
     return {status:'BLOCKED',reason:'F5_PROPOSAL_CONTEXT_CHANGED'};
    c={...c,clock:final.clock,undoWrites:undoWriter(final),teamModel:{...deps,...mods}};
    return partial?mid.adopt(localStorage,c,draft,refs,
@@ -1402,6 +1452,7 @@ async function adopt(){
     store.adopt(localStorage,c,draft,refs,
      mods.snapshot.upstream.commit,deps.recipes,c.clock,draftPlanRaw);
   });
+  if(draft!==requested)return;
   if(adopted.status!=='ADOPTED'){error=refusalMessage(adopted,'adopt');return;}
   data=c;bound=refs;plan=adopted;draft=null;draftPlanRaw=null;forecastExpanded=false;
   differences=[];
@@ -1411,7 +1462,7 @@ async function adopt(){
    adopted.plan.firstAnchorIndex===adopted.plan.anchorIndex?'残期間の作戦を採用しました':partial?
    '現在庫を基準に残期間の作戦を更新しました':'作戦を採用しました');
  }catch(_){error='実個体作戦を安全に保存できませんでした。';}
- finally{pending=false;q('review-adopt').disabled=false;renderEffective();
+ finally{pending=false;q('review-adopt').disabled=!draft;renderEffective();
   if(error){flash(error,true);reviewError(error);}}
 }
 // The sleep editor has its own fresh Box session, independent of planner readiness.
@@ -1687,8 +1738,11 @@ doc.addEventListener('click',e=>{
   });
 },false);
 root.addEventListener('storage',e=>{
- if(activeProposal?.inputs&&(!e.key||activeProposal.inputs.has(e.key)))activeProposal.invalid=true;
- if(!store.guardUndoScreen(root))return;
+ // Use the notification as well as live values: another tab may already
+ // have cleared the journal by the time this event is delivered.
+ if(!e.key||e.key===store.UNDO_PENDING||e.key===store.BOX_PENDING)invalidateProposal();
+ if(activeProposal?.inputs&&activeProposal.inputs.has(e.key))activeProposal.invalid=true;
+ if(!storageReady())return;
  if(draft&&e.key===sleepBoxKey&&e.oldValue!==e.newValue)draftFingerprint='';
  if(!q('sleep-manual').hidden&&(!e.key||[sleepBoxKey,sleepSelectedKey,store.LEDGER,store.SLEEP_GLOBAL].includes(e.key))&&
   (!sleepBusy||e.key!==store.LEDGER)&&!sleepSnapshotCurrent()){
