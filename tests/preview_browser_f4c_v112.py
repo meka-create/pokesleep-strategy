@@ -732,24 +732,37 @@ def main():
             page.locator('#pick-grid .pick-select').nth(index).click()
         page.locator('#edit-save').click()
         sleep_copy=page.locator('#sleep-copy')
+        # Maintenance 15-A B: the 32/26px visuals are separate from the 44px hit areas.
+        sleep_segment_check="""el=>{
+          const a=el.querySelector('#auto-sleep'),m=el.querySelector('#manual-sleep');
+          const ar=a.getBoundingClientRect(),mr=m.getBoundingClientRect(),r=el.getBoundingClientRect();
+          const title=document.querySelector('#sleep-title').getBoundingClientRect();
+          const arrow=document.querySelector('#sleep-open').getBoundingClientRect();
+          const active=el.querySelector('.btn[aria-pressed="true"]');
+          const inactive=el.querySelector('.btn[aria-pressed="false"]');
+          if(!active||!inactive)return false;
+          const track=getComputedStyle(el,'::before'),chip=getComputedStyle(active,'::before');
+          return getComputedStyle(el).display==='grid' && Math.abs(ar.width-mr.width)<1
+            && ar.width>=44 && ar.height>=44 && mr.height>=44 && ar.right<=mr.left
+            && title.right<=r.left && r.right<=arrow.left && r.height===44
+            && track.height==='32px' && track.borderRadius==='9px'
+            && chip.height==='26px' && chip.borderRadius==='6px'
+            && chip.backgroundColor==='rgb(85, 74, 57)' && chip.borderTopColor==='rgb(216, 173, 105)'
+            && getComputedStyle(active).color==='rgb(255, 229, 180)'
+            && getComputedStyle(a).backgroundColor==='rgba(0, 0, 0, 0)'
+            && getComputedStyle(m).backgroundColor==='rgba(0, 0, 0, 0)'
+            && getComputedStyle(inactive,'::before').content==='none'
+            && getComputedStyle(m).fontFamily===getComputedStyle(a).fontFamily
+            && getComputedStyle(m).fontWeight==='700' && getComputedStyle(a).fontWeight==='700'
+            && getComputedStyle(m).fontSize==='13px' && getComputedStyle(a).fontSize==='13px';
+        }"""
         for width in (320,350,393):
             page.set_viewport_size({'width':width,'height':852})
             rect=sleep_copy.bounding_box()
             assert rect and rect['width']==rect['height']==44
             assert page.locator('#sleep-title').evaluate('(el)=>getComputedStyle(el).fontSize')=='16px'
-            # Maintenance 15-A: actual segment geometry, type and active theme.
-            assert page.locator('.sleep-modes').evaluate("""el=>{
-              const a=el.querySelector('#auto-sleep'),m=el.querySelector('#manual-sleep');
-              const ar=a.getBoundingClientRect(),mr=m.getBoundingClientRect(),r=el.getBoundingClientRect();
-              const title=document.querySelector('#sleep-title').getBoundingClientRect();
-              const arrow=document.querySelector('#sleep-open').getBoundingClientRect();
-              return getComputedStyle(el).display==='grid' && Math.abs(ar.width-mr.width)<1
-                && ar.width>=44 && ar.height>=44 && ar.right<=mr.left && title.right<=r.left && r.right<=arrow.left
-                && getComputedStyle(m).backgroundColor==='rgb(245, 202, 120)'
-                && getComputedStyle(a).backgroundColor==='rgba(0, 0, 0, 0)'
-                && getComputedStyle(m).fontFamily===getComputedStyle(a).fontFamily
-                && getComputedStyle(m).fontWeight==='800';
-            }""")
+            assert page.locator('#manual-sleep').get_attribute('aria-pressed')=='true'
+            assert page.locator('.sleep-modes').evaluate(sleep_segment_check)
         saved_night=page.evaluate('k=>localStorage.getItem(k)',sleep_key)
         page.locator('#sleep-copy').click()
         expect(page.locator('#e7-feedback-message')).to_contain_text('火曜・水曜・木曜・金曜・土曜・日曜')
@@ -803,8 +816,12 @@ def main():
         assert page.evaluate('k=>JSON.parse(localStorage.getItem(k))',partial_key)==partial
         page.locator('#auto-sleep').click()
         assert page.locator('#sleep-open').is_disabled()
+        assert page.locator('#auto-sleep').get_attribute('aria-pressed')=='true'
+        assert page.locator('.sleep-modes').evaluate(sleep_segment_check)
         page.locator('#manual-sleep').click()
         expect(page.locator('#sleep-change')).to_be_enabled()
+        assert page.locator('#manual-sleep').get_attribute('aria-pressed')=='true'
+        assert page.locator('.sleep-modes').evaluate(sleep_segment_check)
         page.locator('#sleep-open').click()
         assert not errors,errors
         print('Maintenance 12-A: Monday manual edit, F5 adoption, exact midnight, scoped copy PASS')
