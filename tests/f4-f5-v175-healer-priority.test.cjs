@@ -45,7 +45,7 @@ function context(items,at=PRE,f=field,extra={}){
   clock:deps.weekClock.build(W,at),fields:{field:f,source:null,camp:false,food:'curry'},
   player:{bag:800,pot:57,bonuses:{[f]:50}},inventorySavedAt:at,
   inventoryValues:Object.fromEntries(Object.values(deps.master.ingredients).map(k=>[k,0])),
-  privateBoxRows:items,autoSleep:at===PRE,conditionRevision:'c',inventoryRevision:'i',...extra};
+  privateBoxRows:items,teamModel:deps,autoSleep:at===PRE,conditionRevision:'c',inventoryRevision:'i',...extra};
 }
 function profiles(items,camp=false,favs=favorite){
  const r=deps.roster.adapt({items,camp,fieldBonus:50,favoriteTypes:favs},deps);
@@ -1429,4 +1429,149 @@ test('F13-02 both EX fields: Burst from the adjusted actor and four night allies
   const burst=triggerMultiplier>1?30*262+5*allies:27*131+4*allies;
   close(night.energyForecast.spread.skill+pm.energyForecast.spread.skill,casts*burst);
  }
+});
+
+// Stage 5 cross-checks. Same order and box as the independent X01 report.
+const x01Box=(n=5)=>[...Array.from({length:n},(_,i)=>({
+ ...row('ミュウ',54+i,8,'Careful',['Skill Trigger M','Skill Trigger S','Inventory Up L','Inventory Up M','Inventory Up S']),
+ mainSkill:d.mainSkills['Energy for Everyone S'],ing2:d.ingredients.soy,ing3:d.ingredients.tail})),
+ row('サーナイト',35,5),row('ニンフィア',35,5),
+ ...['ラッタ','リーフィア','キュウコン','ウツボット'].map(name=>row(name,43,3))];
+test('Stage5 X01 original 11: F4, F5 auto and fixed nights',()=>{
+ const items=x01Box(),p=profiles(items),weekly=full(context(items),true);
+ let shortlist;
+ const auto=remaining(context(items,MID,field,{autoSleep:true}),null,undefined,true,
+  {auto:{...deps.auto,shortlistHealerPairs:(pairs,cap)=>{
+   assert.equal(pairs.length,22);
+   shortlist=deps.auto.shortlistHealerPairs(pairs,cap);
+   return shortlist;
+  }}});
+ const manual=remaining(context(items,MID),null,undefined,true,{manualNights:Array(7).fill([5,7,8,9,10])});
+ const plans=[weekly.result,auto,manual];
+ close(q(['p5','p6'],p).expected,46.091944536);
+ assert(shortlist.some(x=>x.key==='p5|p6'));
+ for(const plan of plans){
+  assertProposal(plan);
+  assert.equal(plan.candidatePairsChecked,18);
+  for(const w of plan.slots){
+   assert(deps.skillValues.legalSpecialTeam(w.team.map(id=>p.get(id))));
+   if(w.slot!=='sleep'&&w.team.length)assert.equal(w.team[4],plan.selectedPrimary);
+   if(w.slot==='morning'&&w.team.length)assert.equal(w.team[3],plan.selectedSecondary);
+  }
+ }
+ assert(weekly.tried.has('p5|p6'));
+ assert.equal(weekly.tried.size,18);
+});
+test('Stage5 X01 box size and order, scarce legal fillers and impossible pairs',()=>{
+ for(const items of [x01Box(4),x01Box(6).reverse()]){
+  const weekly=full(context(items)).result;
+  const mid=remaining(context(items,MID,field,{autoSleep:true}));
+  for(const x of [weekly,mid]){
+   assertProposal(x);
+   assert.equal(x.candidatePairsChecked,18);
+  }
+ }
+ const box=x01Box(1),sv=deps.skillValues;
+ const crowded=[box[0],box[1],...Array.from({length:13},(_,i)=>mewRow(0,{level:40+i})),...box.slice(3)];
+ const roster=[...profiles(crowded).values()];
+ const policy=deps.healerPolicy.validate({profiles:roster,primaryHealerId:'p0',secondaryHealerId:'p1',
+  sleepScore:100,legalSpecialTeam:sv.legalSpecialTeam});
+ const result=deps.healerPolicy.candidateTeams(policy,'noon',policy.fillerIds);
+ assert.equal(result.status,'CANDIDATES_READY');
+ assert.deepEqual([...result.teams[0]],['p15','p16','p17','p18','p0']);
+ const plan=full(context(crowded),true).result;
+ assertProposal(plan);
+ const short=crowded.slice(0,-1);
+ const screen=deps.healerPolicy.daytimeScreen(roster.slice(0,-1),sv.legalSpecialTeam);
+ assert(!screen(roster[0],roster[1]));
+ assert(screen(roster[1],roster[0]));
+ const only=full(context(short)).result;
+ assertProposal(only);
+ assert.equal(only.selectedPrimary,'p1');
+ assert.equal(only.candidatePairsChecked,1);
+ const impossible=crowded.slice(0,-2);
+ assert.equal(full(context(impossible)).result.status,'BLOCKED');
+ assert.equal(remaining(context(impossible,MID,field,{autoSleep:true})).status,'BLOCKED');
+});
+test('Stage5 X01 event solo shortlist excludes unfillable bonus counts before its cap',()=>{
+ const items=[...x01Box().slice(0,5),row('サーナイト',50,6,'Careful',trigger),
+  mewRow(0,{lv10:d.subskills['Helping Bonus']}),...mewAllies.slice(0,3)];
+ const source=v177Event({skillTrigger:3});
+ const c=v177Context(items,PRE,{source}),sv=deps.skillValues;
+ const roster=deps.m1Lite.withEvent([...profiles(items).values()],deps.m1Lite.event(c,deps.master),sv).profiles;
+ const screen=deps.healerPolicy.daytimeScreen(roster,sv.legalSpecialTeam);
+ const options=deps.auto.soloHealerCandidates(roster,sv,screen);
+ assert.deepEqual(Array.from(options,x=>x.key),['p5']);
+ assert.deepEqual([...options[0].eligibleBonusCounts],[1]);
+ const plan=full(c,true).result;
+ assertProposal(plan);
+ assert(plan.healerComparison.one&&plan.healerComparison.two);
+ assert.equal(plan.selectedPrimary,'p5');
+});
+const x02Items=()=>[...A.slice(0,2),mewRow(0),...mewAllies,mewRow(5)];
+const replaceTeam=(plan,index,team=['p2','p3','p4','p5','p7'])=>({...plan,
+ slots:plan.slots.map((w,i)=>i===index?{...w,team}:w)});
+function boundBox(items){
+ const {identity,commit}=f13Storage(items);
+ identity.rows=items;
+ identity.boxRaw=JSON.stringify({version:1,items});
+ const map=new Map([['pokesleep-strategy-e7-box-v1',identity.boxRaw],[deps.store.LEDGER,identity.ledgerRevision],
+  ['inventory','retained'],['notification','retained'],[deps.store.SHARED_UNDO,'retained']]);
+ const storage={getItem:k=>map.get(k)??null,setItem:(k,v)=>map.set(k,v)};
+ const raw=()=>JSON.stringify([...map]);
+ const save4=(c,p,old=null)=>deps.store.adopt(storage,c,p,identity,commit,deps.recipes,c.clock,old);
+ const save5=(c,p)=>deps.mid.adopt(storage,c,p,identity,commit,deps.recipes,c.clock,deps.store,deps.master.ingredients);
+ return {identity,storage,commit,raw,save4,save5};
+}
+test('Stage5 X02 F4 sleep 4 and F5 future 24, initial ACTIVE, no writes',()=>{
+ const items=x02Items(),pre=context(items),c=context(items,MID);
+ const b=boundBox(items),weekly=full(pre).result,mid=remaining(c);
+ assertProposal(weekly);assertProposal(mid);
+ const before=b.raw(),limit='ADOPTION_SPECIAL_TEAM_LIMIT';
+ assert.equal(b.save4(pre,replaceTeam(weekly,4)).reason,limit);
+ assert.equal(b.save4(pre,replaceTeam(weekly,2,['p2','p3','p4','p7',weekly.selectedPrimary])).reason,limit);
+ assert.equal(b.save5(c,replaceTeam(mid,24)).reason,limit);
+ const current=replaceTeam(mid,mid.anchorIndex,['p2','p3','p4','p7',mid.selectedPrimary]);
+ assert.equal(b.save5(c,{...current,initial:false}).reason,limit);
+ assert.equal(b.save5({...c,teamModel:null},mid).reason,'ADOPTION_TEAM_UNVERIFIED');
+ assert.equal(b.raw(),before);
+ const saved=b.save5(c,mid);
+ assert.equal(saved.status,'ADOPTED',saved.reason);
+ const next=remaining(c,saved,b.storage);
+ assertProposal(next);
+ const prior=b.raw();
+ assert.equal(b.save5(c,replaceTeam(next,24)).reason,limit);
+ assert.equal(b.raw(),prior);
+ assert.equal(b.save5(c,next).status,'ADOPTED');
+});
+test('Stage5 X02 carry, old past and inherited ACTIVE remain readable and adoptable',()=>{
+ const items=x02Items(),pre=context(items),c=context(items,'2026-12-11T01:00:00+09:00');
+ const b=boundBox(items),priorNight=[2,3,4,5,7];
+ const weekly=full(pre,false,{},{previousWeekSleepIndices:priorNight}).result;
+ assertProposal(weekly);
+ const root=b.save4(pre,weekly);
+ assert.equal(root.status,'ADOPTED',root.reason);
+ const key=deps.store.key('plan',W,c.eventId),old=JSON.parse(b.storage.getItem(key));
+ const ids=priorNight.map(i=>b.identity.ids[i]);
+ assert.deepEqual(old.slots[0].teamIds,ids);
+ for(const i of [4,16])old.slots[i].teamIds=ids;
+ const raw=JSON.stringify(old);
+ b.storage.setItem(key,raw);
+ const prior=deps.store.readPlan(b.storage,c,b.identity,b.commit,deps.recipes,c.clock);
+ assert(['ADOPTED','STALE_ADOPTED'].includes(prior.status));
+ const next=remaining(c,prior,b.storage);
+ assertProposal(next);assert.equal(next.anchorIndex,16);
+ const before=b.raw();
+ assert.equal(b.save5(c,replaceTeam(next,24)).reason,'ADOPTION_SPECIAL_TEAM_LIMIT');
+ assert.equal(b.raw(),before);
+ const saved=b.save5(c,next);
+ assert.equal(saved.status,'ADOPTED',saved.reason);
+ for(const i of [0,4,16])assert.deepEqual([...saved.slots[i].teamIds],ids);
+ assert.equal(b.storage.getItem(key),raw);
+});
+test('Stage5 X02 existing non-support shard exception and stable references',()=>{
+ const items=x02Items();items[2]=mewRow(5,{level:49});
+ const c=context(items),b=boundBox(items);
+ const plan=full(c).result;assertProposal(plan);
+ assert.equal(b.save4(c,replaceTeam(plan,4)).status,'ADOPTED');
 });

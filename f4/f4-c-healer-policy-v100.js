@@ -19,6 +19,46 @@
  const plain=x=>!!x&&typeof x==='object'&&!Array.isArray(x);
  const integer=(x,lo,hi)=>Number.isSafeInteger(x)&&x>=lo&&x<=hi;
  const DAY=new Set(['morning','noon','evening']);
+ // Construct one legal completion without enumerating 3/4-member subsets.
+ // Ordinary members never constrain a later choice. If several specials
+ // are needed, try each first special to allow legacy-compatible groups.
+ function completion(healers,fillers,legal,bonus=null){
+  if(!legal(healers))return null;
+  const need=5-healers.length;
+  const fits=(p,chosen)=>bonus===null||chosen.filter(x=>!!x.helpingBonus===!!p.helpingBonus).length<
+   (p.helpingBonus?bonus:need-bonus);
+  const ordinary=[],special=[];
+  for(const p of fillers){
+   if(p.specialTeamMember)special.push(p);
+   else if(fits(p,ordinary))ordinary.push(p);
+   if(ordinary.length===need)return ordinary.map(x=>x.id);
+  }
+  for(let i=0;i<special.length;i++){
+   const chosen=ordinary.slice();
+   for(let j=i;j<special.length;j++){
+    const p=special[j];
+    if(!fits(p,chosen)||!legal([...healers,...chosen,p])){
+     if(j===i)break;
+     continue;
+    }
+    chosen.push(p);
+    if(chosen.length===need)return chosen.map(x=>x.id);
+   }
+  }
+  return null;
+ }
+ function daytimeScreen(profiles,legal){
+  if(!legal||profiles.filter(p=>p.specialTeamMember).length<2)return null;
+  const fillers=profiles.filter(p=>!p.sleepOnly&&!p.healerRole);
+  const cache=new Map();
+  function possible(healers,bonus=null){
+   const key=JSON.stringify([bonus,...healers.map(p=>p.specialTeamMember?p.id:null)]);
+   if(!cache.has(key))cache.set(key,!!completion(healers,fillers,legal,bonus));
+   return cache.get(key);
+  }
+  return (primary,secondary,bonus)=>secondary?
+   possible([primary,secondary])&&possible([primary]):possible([primary],bonus);
+ }
  function validate(options={}){
   const solo=options?.secondaryHealerId===null;
   if(!plain(options)||!Array.isArray(options.profiles)||
@@ -62,6 +102,14 @@
    secondaryHealerId:secondary?.id??null,sleepScore:100,
    ...(solo?{soloBonusCounts:options.soloBonusCounts}:{}),
    ...(solo||specialOverlap?{acceptsFillers:accept}:{}),
+   ...(specialOverlap?{fallbackFillers:slot=>{
+    const healers=slot==='morning'&&secondary?[primary,secondary]:[primary];
+    for(const count of solo?options.soloBonusCounts:[null]){
+     const ids=completion(healers,fillers,legalSpecialTeam,count);
+     if(ids)return ids;
+    }
+    return null;
+   }}:{}),
    dayTimeAssumption:'HEALER_MAINTAINS_HIGH_ENERGY_PROXY',
    fillerIds:fillers.map(p=>p.id),
    morningHealers:solo?1:2,noonHealers:1,eveningHealers:1,
@@ -100,10 +148,14 @@
     choose(i+1,[...items,pool[i]]);
   }
   choose(0,[]);
+  if(!results.length&&policy.fallbackFillers){
+   const ids=policy.fallbackFillers(slot);
+   if(ids)choose(0,ids);
+  }
   if(!results.length&&policy.acceptsFillers)return blocked('NO_LEGAL_DAYTIME_TEAM');
   return Object.freeze({status:'CANDIDATES_READY',
    teams:results.slice(0,maxCandidates),count:Math.min(results.length,maxCandidates),
    weeklyEnergyCertified:false,writesSavedData:false});
  }
- return Object.freeze({validate,makeTeam,candidateTeams});
+ return Object.freeze({validate,makeTeam,candidateTeams,daytimeScreen});
 });

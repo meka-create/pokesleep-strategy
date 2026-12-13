@@ -288,6 +288,10 @@
     rec(0,[]);
    }
    for(const p of pools)makeTeams(p);
+   if(!seen.size&&policy.fallbackFillers){
+    const ids=policy.fallbackFillers(slot);
+    if(ids)makeTeams(ids);
+   }
    const entries=[...seen.values()];
    if(!entries.length)return fail('V125_NO_FEASIBLE_TEAMS');
    if(independent){

@@ -450,7 +450,8 @@
     deps.auto.assessHealer(p,deps.skillValues).qualified).map(p=>p.id);
    if(liveProfiles.filter(p=>!p.sleepOnly&&!p.healerRole).length<4)
     return fail('F5_HEALER_ROSTER_INSUFFICIENT');
-   const solo=deps.auto.soloHealerCandidates?.(liveProfiles,deps.skillValues)??[];
+   const screen=deps.policy.daytimeScreen?.(liveProfiles,deps.skillValues.legalSpecialTeam);
+   const solo=deps.auto.soloHealerCandidates?.(liveProfiles,deps.skillValues,screen)??[];
    if(healerIds.length<2&&!solo.length)return fail('F5_TWO_QUALIFIED_HEALERS_REQUIRED');
    function rate(id,team){
     const p=people.get(id);
@@ -646,13 +647,15 @@
    const pairs=[],profileMap=new Map(liveProfiles.map(p=>[p.id,p]));
    for(const primary of healerIds)for(const secondary of healerIds){
     if(primary===secondary||!deps.auto.healerPairQuality(
-     [primary,secondary],profileMap,deps.skillValues).qualified)continue;
+     [primary,secondary],profileMap,deps.skillValues).qualified||
+     screen&&!screen(profileMap.get(primary),profileMap.get(secondary)))continue;
     const ids=[primary,secondary],energy=4.5*teamValue(ids,100)+12*teamValue([primary],100);
     const recover=deps.auto.rankingScore({energyExpected:energy},ids,
      profileMap,deps.skillValues);
     if(!finite(recover?.score)||!finite(recover?.recoveryProxyPoints))
      return fail('F5_HEALER_RECOVERY_MODEL_INVALID');
     pairs.push({ids,key:ids.join('|'),rough:recover.score,
+     openSpecialSlot:!!screen&&ids.every(id=>!profileMap.get(id).specialTeamMember),
      priority:recover.recoveryPriority??0});
    }
    if(!pairs.length&&!solo.length)return fail('F5_HEALER_PAIR_RECOVERY_INSUFFICIENT');
@@ -1198,6 +1201,14 @@
    const dup=record.slots.flatMap(w=>w.teamIds)
     .concat(record.primaryId,record.secondaryId===null?[]:[record.secondaryId]);
    if(!idsOK(dup,identity))return fail('F5_IDENTITY_INVALID');
+   // Only the saved baseline can establish an inherited ACTIVE team.
+   // Inventory time has already passed the current-window freshness check.
+   const anchor=Date.parse(ctx.inventorySavedAt);
+   const activeIndex=clock.windows.findIndex(w=>Date.parse(w.endsAt)>anchor);
+   if(record.anchorIndex!==activeIndex||Date.parse(record.anchorAt)!==anchor||
+    (!baseline&&record.firstAnchorIndex!==activeIndex))return fail('F5_PROPOSAL_CONTEXT_CHANGED');
+   const teamIssue=store.adoptionTeamIssue(ctx,identity,slots,activeIndex+Number(!!baseline));
+   if(teamIssue)return fail(teamIssue);
    if(storage.getItem(key(ctx))!==currentPartial||
     storage.getItem(oldKey(store,ctx))!==currentRoot)
     return fail('F5_CONCURRENT_PLAN_CHANGE');

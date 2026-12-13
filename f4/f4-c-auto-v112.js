@@ -94,7 +94,7 @@
  // The v175 coverage proxy saturates at 6 recovery points per daytime
  // hour. A single healer must cover that rate in every newly planned
  // daytime lineup, using the actual number of Helping Bonus teammates.
- function soloHealerCandidates(profiles,skillValues){
+ function soloHealerCandidates(profiles,skillValues,screen){
   const fillers=profiles.filter(p=>!p.sleepOnly&&!p.healerRole);
   const reachable=Math.min(4,fillers.filter(p=>p.helpingBonus).length);
   const options=[];
@@ -103,11 +103,12 @@
    const recoveryByBonus=Array.from({length:5},(_,count)=>
     assessHealer(p,skillValues,count));
    const eligibleBonusCounts=recoveryByBonus.flatMap((q,count)=>
-    q.qualified&&count<=reachable&&q.expectedDaily/24>=DAYTIME_RECOVERY_PER_HOUR?[count]:[]);
+    q.qualified&&count<=reachable&&q.expectedDaily/24>=DAYTIME_RECOVERY_PER_HOUR&&
+    (!screen||screen(p,null,count))?[count]:[]);
    if(!eligibleBonusCounts.length)continue;
    options.push({ids:[p.id,null],key:p.id,eligibleBonusCounts,
     hourlyRecovery:recoveryByBonus.map(q=>q.expectedDaily/24),
-    priority:recoveryByBonus[reachable].expectedDaily,
+    priority:recoveryByBonus[eligibleBonusCounts.at(-1)].expectedDaily,
     rough:quickScore(p,true,0)});
   }
   // Keep both strong recovery and strong production within a small budget.
@@ -252,11 +253,20 @@
   const add=p=>{if(chosen.size<cap)chosen.set(p.key,p);};
   for(const p of byRecovery.slice(0,Math.ceil(cap/2)))add(p);
   for(const p of byEnergy.slice(0,Math.floor(cap/2)))add(p);
+  // Keep a recovery-leading pair that leaves the special slot free.
+  // Prefer a spare seat from overlapping lists, otherwise use the last
+  // production seat, retaining both leaders and the existing total cap.
+  const open=byRecovery.find(p=>p.openSpecialSlot);
+  if(open&&![...chosen.values()].some(p=>p.openSpecialSlot)){
+   if(chosen.size===cap)chosen.delete([...chosen.keys()].at(-1));
+   add(open);
+  }
   for(const p of byRecovery)add(p);
   return [...chosen.values()];
  }
  function extract(input,ctx,deps){
-  const solo=soloHealerCandidates(input.profiles,deps.skillValues);
+  const screen=deps.healerPolicy.daytimeScreen?.(input.profiles,deps.skillValues.legalSpecialTeam);
+  const solo=soloHealerCandidates(input.profiles,deps.skillValues,screen);
   const pairSet=new Set(input.profiles.filter(p=>
    p.healerRole==='TEAM_WIDE_HEALER').map(p=>p.id));
   if(pairSet.size<2&&!solo.length)return {error:'TWO_VERIFIED_HEALERS_MISSING'};
@@ -282,8 +292,9 @@
   for(const a of healers)for(const b of healers){
    if(a.id===b.id)continue;
    const q=healerPairQuality([a.id,b.id],map,deps.skillValues);
-   if(!q.qualified)continue;
+   if(!q.qualified||screen&&!screen(a,b))continue;
    choices.push({key:a.id+'|'+b.id,ids:[a.id,b.id],priority:q.recoveryPriority,
+    openSpecialSlot:!!screen&&!a.specialTeamMember&&!b.specialTeamMember,
     rough:quickScore(a,true,mainGain)+quickScore(b,false,morningGain)});
   }
   const shortlist=shortlistHealerPairs(choices,healers.length<=5?20:18).map(p=>p.ids);
