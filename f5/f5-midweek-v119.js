@@ -359,10 +359,21 @@
     {status:'ROSTER_READY',profiles:roster.profiles};
    if(adjusted.status!=='ROSTER_READY')
     return fail(adjusted.reason||'F5_M1_ROSTER_UNVERIFIED');
-   const liveProfiles=adjusted.profiles;
    const automatic=identity.excludedIndices?.size?
-    deps.roster.automatic(liveProfiles,identity.excludedIndices):liveProfiles;
+    deps.roster.automatic(adjusted.profiles,identity.excludedIndices):adjusted.profiles;
    const automaticIds=new Set(automatic.map(p=>p.id));
+   // Validate all prior slots (including future slots before replacement)
+   // and explicit sleep references without admitting them to new selections.
+   const fixedTeams=[];
+   const retain=indices=>{
+    if(!Array.isArray(indices)||indices.length>5)throw Error('FIXED_TEAM_SIZE');
+    fixedTeams.push(indices.map(i=>'p'+i));
+   };
+   if(!initial)for(const slot of previous.slots)retain(slot.teamIndices);
+   if(!ctx.autoSleep&&Array.isArray(deps.manualNights))
+    for(const team of deps.manualNights.slice(0,7))if(team!=null)retain(team);
+   const fixedIds=new Set(fixedTeams.flat());
+   const liveProfiles=adjusted.profiles.filter(p=>automaticIds.has(p.id)||fixedIds.has(p.id));
    const magnetMean=m1?(deps.skillValues.averageIngredientEnergy?.(deps.master)??null):null;
    const magnetValues=new Map(liveProfiles.map(p=>[p.id,
     m1?(deps.skillValues.ingredientMagnetReference?.(p,1,magnetMean)??null):null]));
@@ -647,23 +658,26 @@
    const rank=state=>comparison(state)+state.pendingCredit+(state.nextMealCredit||0)+Object.values(state.stock).reduce((a,b)=>a+b,0)*8;
    const preferenceOrder=(a,b)=>preferredIds.size?
     preferredTotal(b)-preferredTotal(a):0;
-   const pairs=[],profileMap=new Map(liveProfiles.map(p=>[p.id,p]));
+   const cap=healerIds.length<=5?20:18;
+   const pairs=[],profileMap=rawById;
+   const primaryEnergy=new Map(healerIds.map(id=>[id,12*teamValue([id],100)]));
    for(const primary of healerIds)for(const secondary of healerIds){
     if(primary===secondary||!deps.auto.healerPairQuality(
      [primary,secondary],profileMap,deps.skillValues).qualified||
      screen&&!screen(profileMap.get(primary),profileMap.get(secondary)))continue;
-    const ids=[primary,secondary],energy=4.5*teamValue(ids,100)+12*teamValue([primary],100);
+    const ids=[primary,secondary],energy=4.5*teamValue(ids,100)+primaryEnergy.get(primary);
     const recover=deps.auto.rankingScore({energyExpected:energy},ids,
      profileMap,deps.skillValues);
     if(!finite(recover?.score)||!finite(recover?.recoveryProxyPoints))
      return fail('F5_HEALER_RECOVERY_MODEL_INVALID');
-    pairs.push({ids,key:ids.join('|'),rough:recover.score,
+    const pair={ids,key:ids.join('|'),rough:recover.score,
      openSpecialSlot:!!screen&&ids.every(id=>!profileMap.get(id).specialTeamMember),
-     priority:recover.recoveryPriority??0});
+     priority:recover.recoveryPriority??0};
+    if(deps.auto.collectPair)deps.auto.collectPair(pairs,pair,cap);
+    else pairs.push(pair);
    }
    if(!pairs.length&&!solo.length)return fail('F5_HEALER_PAIR_RECOVERY_INSUFFICIENT');
    // F4 and F5 share the bounded recovery/production candidate screen.
-   const cap=healerIds.length<=5?20:18;
    // Legacy injected test doubles may only implement rankingScore.
    const short=deps.auto.shortlistHealerPairs?
     deps.auto.shortlistHealerPairs(pairs,cap):

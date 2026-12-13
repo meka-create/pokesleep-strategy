@@ -45,6 +45,7 @@
    // Sleeping parties are explicitly selected real anonymous individuals.
    // No POOL IDs, automatic overnight changes or inferred prior-week team.
    const profiles=deps.base.normalizeProfiles(input.profiles);
+   const rawById=new Map(input.profiles.map(p=>[p.id,p]));
    const recipes=deps.base.normalizeRecipes(input.recipes);
    const lightweight=input.m1Mode==='M1_LIGHTWEIGHT_EVENT_V128';
    if(lightweight){
@@ -122,7 +123,7 @@
     for(const id of team){
      const r=rate(id,team),help=3600/r.helpSeconds;
      berries+=r.berryEnergyPerHelp*help;
-     const own=input.profiles.find(p=>p.id===id),bonus=team.reduce((n,other)=>n+Number(other!==id&&byId.get(other).helpingBonus),0);
+     const own=rawById.get(id),bonus=team.reduce((n,other)=>n+Number(other!==id&&byId.get(other).helpingBonus),0);
      const raw=own?.ratesByTeammateBonus?.[bonus],magnet=magnetValues.get(id)||0;
      if(magnetEligible&&magnet&&Number.isFinite(raw?.skillProbabilityPerEligibleHelp))berries+=deps.skillValues.windowStock(own,raw,hours*help/.45).mean*.45/hours*magnet;
      for(const k of foods)ingredients+=help*r.ingredientCountsPerHelp[k]*
@@ -203,7 +204,7 @@
    // Evaluate evening and its fixed night together before pruning.
    // Only members present at the next tap can spend the stock.
    const supportsTeamHelps=lightweight&&input.profiles.some(p=>deps.skillValues.usesTeamHelps?.(p));
-   const effects=new Map(),rawById=new Map(input.profiles.map(p=>[p.id,p]));
+   const effects=new Map();
    if(lightweight)for(const p of input.profiles){
     const effect=deps.skillValues.skillValue(p.skillCode,p.selectedMainSkillLevel,
      {fieldBonusPercent:input.fieldBonus});

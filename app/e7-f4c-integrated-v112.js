@@ -1155,7 +1155,10 @@ async function synchronize(force=false){
   owner=newOwner;data=c;bound=refs;eligibleIndices=nextEligible;
   plan=['ADOPTED','STALE_ADOPTED'].includes(adopted.status)?adopted:fallback;
   differences=plan?.plan.inputBasis?verifiedChanges??[]:
-   fallback&&(refs.exclusionKey||fallback.plan.legacyBoxBasis&&fallback.plan.legacyBoxBasis!==latestBasis?.box)?['box']:
+   fallback&&fallback.plan.legacyBoxBasis&&fallback.plan.legacyBoxBasis!==latestBasis?.box?['box']:
+   // v189 has no undo snapshot. A verified legacy plan with only a new
+   // exclusion still needs reproposal, but no ability change was detected.
+   fallback&&refs.exclusionKey?(['ADOPTED','STALE_ADOPTED'].includes(adopted.status)?['legacy']:['box']):
    adopted.status==='STALE_ADOPTED'?['legacy']:fallback&&adopted.status==='BLOCKED'?['box']:[];
   if(fallback&&adopted.status==='BLOCKED'&&!differences.length)differences=['unavailable'];
   sleep=nights.status==='SLEEP_READY'?nights.teams:Array.from({length:7},()=>null);

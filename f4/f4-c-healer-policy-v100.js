@@ -61,8 +61,9 @@
  }
  function validate(options={}){
   const solo=options?.secondaryHealerId===null;
+  // Structural bound matches the Box format, independent of the detailed search budget.
   if(!plain(options)||!Array.isArray(options.profiles)||
-   options.profiles.length<(solo?5:6)||options.profiles.length>100||
+   options.profiles.length<(solo?5:6)||options.profiles.length>10000||
    !integer(options.sleepScore,100,100)||
    typeof options.primaryHealerId!=='string'||
    !solo&&typeof options.secondaryHealerId!=='string'||
@@ -130,10 +131,11 @@
    weeklyEnergyCertified:false,writesSavedData:false});
  }
  function candidateTeams(policy,slot,orderedFillers,maxCandidates=12){
+  const members=Array.isArray(policy?.fillerIds)?new Set(policy.fillerIds):null;
   if(policy?.status!=='POLICY_READY'||!DAY.has(slot)||
-   !Array.isArray(orderedFillers)||orderedFillers.length!==policy.fillerIds.length||
+   !members||!Array.isArray(orderedFillers)||orderedFillers.length!==policy.fillerIds.length||
    new Set(orderedFillers).size!==orderedFillers.length||
-   orderedFillers.some(id=>!policy.fillerIds.includes(id))||
+   orderedFillers.some(id=>!members.has(id))||
    !integer(maxCandidates,1,24))return blocked('CANDIDATE_INPUT_INVALID');
   const count=secondaryAt(policy,slot)?3:4,pool=orderedFillers.slice(0,Math.min(12,orderedFillers.length));
   const results=[];

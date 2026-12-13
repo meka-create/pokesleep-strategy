@@ -347,7 +347,7 @@
   }
   return writes;
  }
- function commitLocal(storage,writes,journal=null,guard=[]){
+ function commitLocal(storage,writes,journal=null,guard=[],verify=null){
   const check=()=>storage.getItem(UNDO_PENDING)===journal&&matchesStorage(storage,guard);
   if(!check()||writes.some(([k,before])=>storage.getItem(k)!==before))throw Error('STORAGE_CHANGED');
   const set=(k,v)=>v===null?storage.removeItem(k):storage.setItem(k,v);
@@ -359,6 +359,7 @@
     set(k,after);done.push([k,before,after]);
     if(storage.getItem(k)!==after)throw Error('WRITE_NOT_CONFIRMED');
    }
+   verify?.(); // Include whole-store restore verification in the same rollback scope.
   }catch(error){
    for(const [k,before,after] of done.reverse()){
     if(storage.getItem(k)===after)set(k,before);
