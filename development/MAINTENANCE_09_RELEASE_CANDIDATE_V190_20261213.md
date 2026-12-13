@@ -1,5 +1,7 @@
 # 保守09 第8工程 8-A　正式公開候補 v190（2026-12-13 JST）
 
+**履歴（8-A初回候補）**：8-DでUI-01を含む最終候補に更新済み。初回93資産からWorker1資産追加で最終94資産。最終基準・監査結果は [8-D記録](MAINTENANCE_09_FINAL_INDEPENDENT_AUDIT_V190_20261213.md) を参照。本記録の初回SHAと93資産一覧は当時の証跡。
+
 ## 基準と固定条件
 
 - 正式版は [main の v189](https://meka-create.github.io/pokesleep-strategy/)（6348e80f3f0654236a106dffa1098d937ee0d482）。v190 は内部候補。
