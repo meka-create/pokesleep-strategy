@@ -105,8 +105,8 @@ async function verifyBackupBox(records){
  if(result.status!=='IDENTITIES_READY')
   throw Error('ボックスの提案対象外設定と個体情報が一致しません。');
 }
-function sameStore(records){
- const actual=readStore(),expected=new Map(records.map(r=>[r.key,r.value]));
+function same(actual,records){
+ const expected=new Map(records.map(r=>[r.key,r.value]));
  return actual.length===expected.size&&actual.every(r=>expected.get(r.key)===r.value);
 }
 function replaceStore(before,records,store){
@@ -117,7 +117,7 @@ function replaceStore(before,records,store){
  const growth=([key,a,b])=>(b===null?0:key.length+b.length)-(a===null?0:key.length+a.length);
  writes.sort((a,b)=>growth(a)-growth(b));
  store.commitLocal(localStorage,writes,null,[[store.BOX_PENDING,null]],()=>{
-  if(!sameStore(records))throw Error('書き込み内容が一致しません。');
+  if(!same(readStore(),records))throw Error('書き込み内容が一致しません。');
  });
 }
 function parseBackup(text){
@@ -304,13 +304,13 @@ function build(){
    if(!active())return;
    await store.boxLock(()=>{
     if(!active())return;
-    if(!sameStore(before))throw Error('現在のデータが変更されました。もう一度確認してください。');
+    if(!same(readStore(),before))throw Error('現在のデータが変更されました。もう一度確認してください。');
     try{
      replaceStore(before,records,store);
      committed=true;
     }catch{
      let recovered=false;
-     try{recovered=sameStore(before);}catch{}
+     try{recovered=same(readStore(),before);}catch{}
      throw Error(recovered?'復元に失敗しました。元のデータは保持されています。':
       '復元前の状態を確認できません。一部変更の可能性があります。他のタブを閉じ、保存領域とバックアップを確認してください。');
     }
