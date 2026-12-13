@@ -37,7 +37,7 @@ try:
     box=page.frame_locator('#view-box')
     assert box.locator('#e7-import-panel > summary').inner_text()=='CSV・TSVから登録'
     assert not box.locator('#e7-import-panel').evaluate('(x)=>x.open')
-    assert box.locator('#box-clear').is_hidden()
+    assert box.locator('#box-clear').is_visible()
     assert box.locator('#box-registration').evaluate('(x)=>x.getBoundingClientRect().height')<90
     assert box.locator('.box-entry').count()==5
     assert box.locator('.box-entry').filter(has_text='たま').locator('img[data-sprite-url]').get_attribute('data-sprite-url').endswith('/363.png')
@@ -90,19 +90,33 @@ try:
     assert box.locator('#box-detail-title').get_attribute('class')=='visually-hidden'
     box.locator('#box-detail-close').click()
     assert box.locator('#box-detail-dialog').is_hidden()
-    # Clear must not leak outside an expanded import section.
+    # M15-C: equal registration actions; deletion belongs to the bottom of the Box.
     box.locator('#e7-import-panel > summary').click()
+    assert box.locator('#box-sync').inner_text()=='ボックスを同期'
+    assert box.locator('#box-commit').inner_text()=='追加登録'
+    for width in (320,393,430):
+      page.set_viewport_size({'width':width,'height':852})
+      assert box.locator('#box-clear').evaluate("""x=>{
+        const a=document.getElementById('box-sync'),b=document.getElementById('box-commit');
+        const ar=a.getBoundingClientRect(),br=b.getBoundingClientRect(),xr=x.getBoundingClientRect();
+        const list=document.getElementById('box-list').getBoundingClientRect();
+        const card=x.closest('section');
+        const cr=card.getBoundingClientRect();
+        const as=getComputedStyle(a),bs=getComputedStyle(b);
+        return x.closest('.import-content')===null && card.getAttribute('aria-labelledby')==='box-title'
+          && xr.top>list.bottom && xr.right<=cr.right && cr.right-xr.right<20
+          && Math.abs(ar.width-br.width)<1 && ar.height===44 && br.height===44
+          && Math.abs(ar.top-br.top)<1 && ar.right<br.left
+          && as.fontSize===bs.fontSize && as.fontWeight===bs.fontWeight && as.borderRadius===bs.borderRadius
+          && as.backgroundColor==='rgb(233, 198, 126)' && bs.backgroundColor==='rgb(35, 57, 80)'
+          && a.disabled && b.disabled && !x.disabled;
+      }""")
+    box.locator('#e7-import-panel > summary').click()
+    assert box.locator('#box-sync').is_hidden() and box.locator('#box-commit').is_hidden()
     assert box.locator('#box-clear').is_visible()
-    assert box.locator('#box-clear').evaluate('(x)=>x.closest(".import-content")!==null')
-    assert box.locator('#box-clear').evaluate("""x=>{
-      const b=x.getBoundingClientRect(),form=document.getElementById('box-commit').getBoundingClientRect();
-      return Math.abs(b.top-form.top)<1&&Math.abs(b.height-form.height)<1&&b.left>=form.right
-    }""")
-    box.locator('#e7-import-panel > summary').click()
-    assert box.locator('#box-clear').is_hidden()
     assert box.locator('.box-entry').count()==5
     assert not errors,errors
     browser.close()
 finally:
   server.shutdown()
-print('E7 v60: compact import, hidden delete, costume sprite, type tones, equal gaps, strategy status PASS')
+print('E7 v60: compact import, separate bottom delete, costume sprite, type tones, equal gaps, strategy status PASS')

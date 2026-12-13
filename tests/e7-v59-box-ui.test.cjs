@@ -8,7 +8,7 @@ test('E7 v59 retains E7 v58 UI invariants and adds safe compact Box',()=>{
  const bridge=read('e7-unified-bridge-v51.js'),sw=read('../e7-sw-v50.js');
  const species=read('e7-species-v59.js'),sprites=read('e7-sprites-v59.js');
  assert.match(box,/id="box-registration"/);
- assert.match(box,/id="box-clear">全削除/);
+ assert.match(box,/id="box-clear">[\s\S]*?<\/svg>全削除<\/button>/);
  assert.ok(box.indexOf('id="box-registration"')<box.indexOf('id="box-title"'));
  assert.match(box,/grid-template-columns:repeat\(4,minmax\(0,1fr\)\)/);
  assert.match(box,/normalizeSearch\(item.nickname\).startsWith\(q\)/);

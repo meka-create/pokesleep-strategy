@@ -54,7 +54,7 @@ try:
         assert box.locator('#box-registration').is_visible()
         assert box.locator('#box-registration').evaluate('(el)=>el.getBoundingClientRect().top') < box.locator('#box-title').evaluate('(el)=>el.getBoundingClientRect().top')
         assert box.locator('#box-clear').text_content().strip()=='全削除'
-        assert box.locator('#box-clear').is_hidden()
+        assert box.locator('#box-clear').is_visible()
         assert not box.locator('#e7-import-panel').evaluate('(el)=>el.open')
         assert box.locator('#box-list').evaluate('(el)=>getComputedStyle(el).gridTemplateColumns.split(" ").length')==4
         assert box.locator('.box-entry').first.locator('.box-level').inner_text()=='Lv. 56'
@@ -109,11 +109,15 @@ try:
         box=tab('box')
 
         # Full delete confirmation protects every non-Box key.
-        box.locator('#e7-import-panel > summary').click()
+        assert not box.locator('#e7-import-panel').evaluate('(el)=>el.open')
         assert box.locator('#box-clear').is_visible()
         box.locator('#box-clear').click()
         box.locator('#e7-feedback-dialog').wait_for(state='visible')
         prompts.append(box.locator('#e7-feedback-message').inner_text())
+        assert box.locator('#e7-feedback-title').inner_text()=='ボックスの全削除'
+        assert box.locator('#e7-feedback-ok').inner_text()=='全削除する'
+        assert box.locator('#e7-feedback-ok').get_attribute('data-danger')=='true'
+        assert '取り消せません' in prompts[-1] and 'プレイヤー情報・イベント・作戦は保持' in prompts[-1]
         box.locator('#e7-feedback-cancel').click()
         assert box.locator('.box-entry').count()==4
         box.locator('#box-clear').click()

@@ -29,12 +29,17 @@ test('E7 v60 only known costumes reuse ordinary art; regional variants retain sp
  assert.ok(url('ロコン（アローラ）').endsWith('/10103.png'));
  assert.equal(url('タマザラシ（未知）'),'');
 });
-test('E7 v60 collapsed registration contains full delete only inside',()=>{
+test('E7 v60 / M15-C collapsed registration and separate bottom Box deletion',()=>{
  const box=read('U4_Box_Preview_20261109_v50_E7.html');
  const sec=box.slice(box.indexOf('<section class="card" id="box-registration"'),box.indexOf('<section class="card" aria-labelledby="box-title">'));
  assert.match(sec,/<details id="e7-import-panel"><summary id="box-import-title">CSV・TSVから登録<\/summary>/);
- assert.ok(sec.indexOf('id="box-commit"')<sec.indexOf('id="box-clear"'));
- assert.ok(sec.indexOf('id="box-clear"')<sec.indexOf('</details>'));
+ assert.match(sec,/id="box-sync"[^>]*>ボックスを同期<\/button>/);
+ assert.match(sec,/id="box-commit"[^>]*>追加登録<\/button>/);
+ assert.doesNotMatch(sec,/id="box-clear"/);
+ const listing=box.slice(box.indexOf('<section class="card" aria-labelledby="box-title">'),box.indexOf('</main>'));
+ assert.ok(listing.indexOf('id="box-more"')<listing.indexOf('id="box-clear"'));
+ assert.match(listing,/<div class="box-clear-actions">[\s\S]*?id="box-clear"/);
+ assert.match(box,/id="box-sync",#e7-import-panel/ .source ? /#box-sync,#e7-import-panel \.import-actions #box-commit\{flex:1 1 0;min-width:0\}/ : /never/);
  assert.doesNotMatch(sec,/\bopen\b/);
  assert.match(box,/icon\.style\.setProperty\('--tone',E7BoxDetail\.tone\(item\)\)/);
  assert.match(box,/E7BoxDetail\.render\(item\)/);
