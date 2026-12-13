@@ -30,9 +30,17 @@
  const finite=(n,lo,hi)=>typeof n==='number'&&Number.isFinite(n)&&n>=lo&&n<=hi;
  const round=n=>Math.round(n*1e6)/1e6;
  // Adding probability branches can place a unit mass a few ULPs above one.
- const capDist=d=>Array.isArray(d)&&d.length===71&&
-  d.every(x=>finite(x,0,1+1e-12))&&
-  Math.abs(d.reduce((a,b)=>a+b,0)-1)<1e-8;
+ const hasOwn=Object.hasOwn;
+ function capDist(d){
+  if(!Array.isArray(d)||d.length!==71)return false;
+  let sum=0;
+  for(let i=0;i<71;i++){
+   const v=d[i];
+   if(!hasOwn(d,i)||typeof v!=='number'||!(v>=0&&v<=1+1e-12))return false;
+   sum+=v;
+  }
+  return Math.abs(sum-1)<1e-8;
+ }
  const stateOK=s=>plain(s)&&s.status==='STATE_READY'&&
   whole(s.potExtra,0,200)&&capDist(s.tastyDistribution);
  const pack=(potExtra,distribution)=>Object.freeze({
@@ -149,5 +157,5 @@
    consumedPotBonus:state.potExtra,
    weeklyEnergyCertified:false,writesSavedData:false});
  }
- return Object.freeze({initial,capacity,cast,cook});
+ return Object.freeze({initial,capacity,cast,cook,stateOK});
 });

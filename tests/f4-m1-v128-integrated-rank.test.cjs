@@ -1,4 +1,5 @@
 'use strict';
+const oracle=require('./f13-oracle.cjs');
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 function load(p){
@@ -274,10 +275,11 @@ test('C13-03-01 F4: collected magnet reference is separate from forecast, bag an
   const run=mean=>ranker.rank({...input,magnetMean:mean},{...deps,search:fixed});
   const unpriced=run(null),priced=run(143.15);
   for(const result of [unpriced,priced])assert.equal(result.status,'PROVISIONAL',result.reason);
-  // Each lunch/evening and Tue-Sun breakfast collects one stock.
+  // Seven lunches, seven dinners and six following breakfasts.
+  const casts=7*(oracle(10,.1,1).mean+oracle(6/.45,.1,1).mean)+6*oracle(6/.45+7.5,.1,1).mean;
   // Monday's prior-week carry and the uncollected final night are excluded.
-  assert(Math.abs(priced.ingredientMagnetReferenceExpected-20*amount*143.15)<.001);
-  assert.equal(unpriced.ingredientMagnetUnpricedExpected,20);
+  assert(Math.abs(priced.ingredientMagnetReferenceExpected-casts*amount*143.15)<.001);
+  assert(Math.abs(unpriced.ingredientMagnetUnpricedExpected-casts)<.001);
   assert.equal(priced.ingredientMagnetUnpricedExpected,0);
   assert.equal(priced.energyExpected,unpriced.energyExpected);
   assert.equal(priced.directSkillEnergyExpected,0);
@@ -403,7 +405,32 @@ test('I02: real F4 beam and final replay exclude final evening/night, keep norma
   const nights=input.nightTeams.map((t,i)=>i===5?input.nightTeams[6]:t);
   const normal=ranker.rank({...input,nightTeams:nights,independentStrategySearch:enhanced},{...deps,diversity:screening});
   assert.equal(normal.status,'PROVISIONAL',normal.reason);
-  assert(Math.abs(normal.ingredientMagnetReferenceExpected-6871.2)<.001);
+  assert(Math.abs(normal.ingredientMagnetReferenceExpected-oracle(7.5,.5).mean*24*143.15)<.001);
   assert.equal(normal.directSkillEnergyExpected,0);
  }
+});
+
+test('F13 F4 direct skill uses one distribution through midnight and resets on departure',()=>{
+ const input=fixture(1);
+ Object.assign(input,{previousWeekCarryUnknown:true,previousWeekSleepTeam:[],initialInventory:{},
+  candidateStrategy:'V125_DIVERSE',weeklyOptimization:true,potCapacity:7});
+ for(const p of input.profiles){
+  p.helpingBonus=false;
+  p.skillCode=p.id==='p2'?'Charge Strength S':null;
+  p.selectedMainSkillLevel=p.skillCode?1:null;
+  for(const r of p.ratesByTeammateBonus)Object.assign(r,{helpSeconds:3600,
+   ingredientCountsPerHelp:{},skillProbabilityPerEligibleHelp:p.skillCode ? .1 : 0});
+ }
+ input.nightTeams[1]=['p0','p3','p4','p5','p6'];
+ const diversity={...load('f4/f4-c-diverse-candidates-v125.js'),selectTeams:({slot})=>({
+  status:'CANDIDATES_READY',teams:[slot==='morning'?['p2','p3','p4','p1','p0']:['p2','p3','p4','p5','p0']]
+ })};
+ const result=ranker.rank(input,{...deps,diversity});
+ assert.equal(result.status,'PROVISIONAL',result.reason);
+ const actual=i=>result.slots[i].energyForecast.instant.skill;
+ assert(Math.abs(actual(2)-400*.9152226308)<1e-9);
+ assert(Math.abs(actual(5)-400*oracle(6/.45+7.5,.1).mean)<1e-9);
+ assert.equal(actual(9),0);
+ const total=7*(oracle(10,.1).mean+oracle(6/.45,.1).mean)+5*oracle(6/.45+7.5,.1).mean;
+ assert(Math.abs(result.directSkillEnergyExpected-total*400)<.001);
 });

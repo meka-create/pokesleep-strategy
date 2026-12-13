@@ -1205,6 +1205,67 @@ try:
         assert reconfirm.evaluate('k=>localStorage.getItem(k)',timeline_key)==saved_stock
         expect(reconfirm.locator('#tab-plan')).to_have_attribute('data-reproposal','false')
         expect(replan).to_be_hidden()
+        # X01-R2: compare the same snapshot with and without excessive elapsed skill.
+        def protected_records():
+            return reconfirm.evaluate('ks=>ks.map(k=>localStorage.getItem(k))',[breakfast_key,timeline_key])
+        def confirmed_replan(at):
+            reconfirm.goto(shell_f5.replace('07:49',at),wait_until='domcontentloaded')
+            prep.locator('#btn-inventory').click()
+            prep.locator('#save-inventory').click()
+            expect(reconfirm.locator('#tab-plan')).to_have_attribute('data-reproposal','true')
+            reconfirm.locator('#tab-plan').click()
+            saved=protected_records()
+            replan.click()
+            return saved
+        confirmed_replan('11:59')
+        f5view.locator('#review-cancel').click()
+        reconfirm.evaluate('''k=>{
+          const p=JSON.parse(localStorage.getItem(k));
+          p.slots[1].energyForecast.knownBefore.skill=1000000;
+          localStorage.setItem(k,JSON.stringify(p));
+        }''',breakfast_key)
+        protected_raw=protected_records()
+        reconfirm.reload(wait_until='domcontentloaded')
+        reconfirm.locator('#tab-plan').click()
+        replan.click()
+        expect(f5view.locator('#e3-warning')).to_contain_text(
+            '保存済みの経過予測が、現在の計算による回収区間全体の予測を超えています。採用済みの作戦を保護するため、再提案を停止しました。次の回収時間帯に切り替わった後、現在庫を確認・保存して、もう一度再提案してください。',timeout=30000)
+        expect(f5view.locator('#review-dialog')).to_be_hidden()
+        assert protected_records()==protected_raw
+        confirmed_replan('12:00')
+        f5view.locator('#review-adopt').click()
+        reconfirm.wait_for_function('k=>JSON.parse(localStorage.getItem(k)).anchorIndex===2',arg=breakfast_key)
+        reconfirm.reload(wait_until='domcontentloaded')
+        recovered=json.loads(protected_records()[0])
+        assert recovered['slots'][1]['energyForecast']==json.loads(protected_raw[0])['slots'][1]['energyForecast']
+        assert recovered['actualObservedCount']==0
+        print('X01-R2 Chromium: control, conflict warning, unchanged storage, next collection adoption and reload PASS')
+        # X01-R3: a malformed forecast is not an old plan without a ledger.
+        reconfirm.evaluate('''k=>{
+          const p=JSON.parse(localStorage.getItem(k));
+          p.slots[2].energyForecast.from='invalid-origin';
+          localStorage.setItem(k,JSON.stringify(p));
+        }''',breakfast_key)
+        damaged_raw=confirmed_replan('17:59')
+        expect(f5view.locator('#e3-warning')).to_contain_text(
+            '保存済みの経過予測と現在の計算条件・回収区間を照合できないため、再提案を停止しました。',timeout=30000)
+        expect(f5view.locator('#review-dialog')).to_be_hidden()
+        assert protected_records()==damaged_raw
+        f5view.locator('#e161-energy-toggle').click()
+        expect(f5view.locator('#e159-adopted-energy .forecast-total')).to_have_text('—')
+        confirmed_replan('18:00')
+        f5view.locator('#review-adopt').click()
+        reconfirm.wait_for_function('k=>JSON.parse(localStorage.getItem(k)).anchorIndex===3',arg=breakfast_key)
+        reconfirm.reload(wait_until='domcontentloaded')
+        reconfirm.locator('#tab-plan').click()
+        f5view.locator('#e161-energy-toggle').click()
+        energy=f5view.locator('#e159-adopted-energy')
+        expect(energy).to_contain_text('残期間予測総エナジー')
+        expect(energy.locator('.forecast-total')).not_to_have_text('—')
+        restored=json.loads(protected_records()[0])
+        assert restored['slots'][2]['energyForecast']==json.loads(damaged_raw[0])['slots'][2]['energyForecast']
+        assert restored['actualObservedCount']==0
+        print('X01-R3 Chromium: damaged ledger blocked, protected history, remaining forecast after reload PASS')
         reconfirm_context.close()
         print('F-I01 Chromium: 178 apples / 86 breakfast, same-count reconfirmation, partial undo and new F5 PASS')
 

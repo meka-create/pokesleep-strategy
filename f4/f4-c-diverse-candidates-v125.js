@@ -33,7 +33,7 @@
  function selectTeams({policy,slot,profiles,rawProfiles,recipes,foods,
    inventory={},count=12,skillValues,potCapacity=5000,camp=false,
    preferredRecipes={},fieldBonus=0,expandedPot=false,drawModel,bagCapacity=5000,
-   independent=false,openingTasty=0,openingPot=0,magnetMean=null}={}){
+   collectible=true,independent=false,openingTasty=0,openingPot=0,magnetMean=null}={}){
   try{
    if(policy?.status!=='POLICY_READY'||!DAY.has(slot)||
     !Array.isArray(profiles)||!Array.isArray(rawProfiles)||!Array.isArray(recipes)||
@@ -88,40 +88,40 @@
    const strongestAllyBerries=rawProfiles.filter(p=>fill.includes(p.id)||healers.includes(p.id))
     .sort((a,b)=>(b.berryEnergyPerItem||0)-(a.berryEnergyPerItem||0)).slice(0,5);
    function drawFor(own,rate,hourly){
-    if(!drawModel||!own?.ingredientDrawPool)return null;
-    return drawModel.windowDraw(own,rate,hourly*6,skillValues);
+    if(!collectible||!drawModel||!own?.ingredientDrawPool)return null;
+    const draw=drawModel.windowDraw(own,rate,hourly*6,skillValues);
+    return draw?.mean>0?draw:null;
    }
    const dayHours=slot==='morning'?4.5:6;
    const magnetValues=new Map(rawProfiles.map(p=>[p.id,
     skillValues?.ingredientMagnetReference?.(p,1,magnetMean)??0]));
-   // Screen in hourly units, using the same stock cap and carry proxy as
-   // the existing cooking-support screen. The finalists replay collection.
-   function magnetHourly(own,rate,hourly){
-    const value=magnetValues.get(own?.id)||0;
-    const chance=rate?.skillProbabilityPerEligibleHelp;
-    if(!value||!finite(chance)||chance>1)return 0;
-    const items=(rate.berryItemsPerHelp||0)+sum(rate.ingredientCountsPerHelp);
-    const helps=Math.min(dayHours*hourly/.45,items>0&&own.carryLimit?own.carryLimit/items:Infinity);
-    const cap=['Skills','All'].includes(own.skillSpecialty)?2:1;
-    return Math.min(cap,helps*chance)*value*.45/dayHours;
+   // At most five bonus rates per profile, scoped to this screen.
+   const windows=new Map();
+   function screenStock(own,rate,hourly){
+    if(!collectible||rate?.skillProbabilityPerEligibleHelp==null)return null;
+    let rates=windows.get(own);
+    if(!rates)windows.set(own,rates=new Map());
+    if(!rates.has(rate))rates.set(rate,skillValues.windowStock(own,rate,dayHours*hourly/.45));
+    return rates.get(rate);
    }
    const single=id=>{
     const p=all.get(id),r=p.rates?.[0];
     if(!r||!finite(r.helpSeconds)||r.helpSeconds<=0)throw Error('INVALID_RATE');
     const hourly=3600/r.helpSeconds;
     const food=Object.fromEntries(foods.map(k=>[k,(r.ingredientCountsPerHelp[k]||0)*hourly]));
-    const own=raw.get(id),chance=own?.ratesByTeammateBonus?.[0]?.skillProbabilityPerEligibleHelp;
+    const own=raw.get(id),stock=screenStock(own,own?.ratesByTeammateBonus?.[0],hourly);
+    const castsHourly=(stock?.mean??0)*.45/dayHours;
     const skill=own?.skillCode;
     const allyBerries=strongestAllyBerries.filter(p=>p.id!==id).slice(0,4)
      .reduce((total,p)=>total+(p.berryEnergyPerItem||0),0);
     const burst=skillValues?.berryBurstEnergy?.(own,allyBerries)||0;
-    const direct=finite(chance)?hourly*chance*((directValues.get(id)||0)+burst):0;
-    const support=finite(chance)?hourly*chance*supportWeight(skill,own?.selectedMainSkillLevel):0;
+    const direct=castsHourly*((directValues.get(id)||0)+burst);
+    const support=castsHourly*supportWeight(skill,own?.selectedMainSkillLevel);
     return {id,berry:(r.berryEnergyPerHelp||0)*hourly,
      food,draw:drawFor(own,own?.ratesByTeammateBonus?.[0],hourly),amount:sum(food),direct,
-     magnet:magnetHourly(own,own?.ratesByTeammateBonus?.[0],hourly),support,pot:skill==='Cooking Power-Up S'?support:0,tasty:skill==='Tasty Chance S'?support:0};
+     magnet:castsHourly*(magnetValues.get(id)||0),support,pot:skill==='Cooking Power-Up S'?support:0,tasty:skill==='Tasty Chance S'?support:0};
    };
-   const helpers=fill.filter(id=>skillValues?.usesTeamHelps?.(raw.get(id)));
+   const helpers=collectible?fill.filter(id=>skillValues?.usesTeamHelps?.(raw.get(id))):[];
    const helpRank=new Map(helpers.map(id=>{
     const actor=raw.get(id),r=actor.ratesByTeammateBonus[0];
     const plausible=[actor,...fill.filter(other=>other!==id&&raw.get(other).pokemonType===actor.pokemonType)
@@ -184,7 +184,7 @@
    }
    const seen=new Map();
    function metrics(team){
-    let berry=0,direct=0,magnet=0,support=0,tasty=0,pot=0,tastyCount=0,tastyPoints=0,potPoints=0,food=Object.fromEntries(foods.map(k=>[k,0]));
+    let berry=0,direct=0,magnet=0,support=0,tasty=0,pot=0,tastyCount=0,tastyPoints=0,potOdds=null,food=Object.fromEntries(foods.map(k=>[k,0]));
     const draws=[],teamCasts=[];
     const berryUnits=team.reduce((total,id)=>total+(raw.get(id)?.berryEnergyPerItem||0),0);
     for(const id of team){
@@ -197,29 +197,26 @@
      berry+=hourly*rate.berryEnergyPerHelp;
      for(const k of foods)food[k]+=hourly*(rate.ingredientCountsPerHelp[k]||0);
      const baseRate=own?.ratesByTeammateBonus?.[bonus];
-     magnet+=magnetHourly(own,baseRate,hourly);
+     const stock=screenStock(own,baseRate,hourly);
+     const castsHourly=(stock?.mean??0)*.45/dayHours;
+     magnet+=castsHourly*(magnetValues.get(id)||0);
      const draw=drawFor(own,baseRate,hourly);
      if(draw)draws.push(draw);
-     const chance=baseRate?.skillProbabilityPerEligibleHelp;
-     if(finite(chance)){
+     if(stock){
       const skill=own.skillCode;
       if(helpers.length&&skillValues.usesTeamHelps(own))
-       teamCasts.push({actor:own,count:skillValues.teamHelpCastCount(own,baseRate,dayHours*hourly/.45)});
+       teamCasts.push({actor:own,count:stock.mean});
       const burst=skillValues?.berryBurstEnergy?.(own,berryUnits-(own.berryEnergyPerItem||0))||0;
-      direct+=hourly*chance*((directValues.get(id)||0)+burst);
-      const weight=hourly*chance*supportWeight(skill,own.selectedMainSkillLevel);
+      direct+=castsHourly*((directValues.get(id)||0)+burst);
+      const weight=castsHourly*supportWeight(skill,own.selectedMainSkillLevel);
       support+=weight;
       if(skill==='Tasty Chance S')tasty+=weight;
       if(skill==='Cooking Power-Up S')pot+=weight;
       if(independent&&(skill==='Tasty Chance S'||skill==='Cooking Power-Up S')){
        const effect=skillValues.skillValue(skill,own.selectedMainSkillLevel);
        if(effect.status==='BASE_VALUE_ONLY'&&effect.value>0){
-        const hours=slot==='morning'?4.5:6;
-        const items=(baseRate.berryItemsPerHelp||0)+sum(rate.ingredientCountsPerHelp);
-        const helps=Math.min(hours*hourly/.45,items&&own.carryLimit?own.carryLimit/items:Infinity);
-        const casts=Math.min(['Skills','All'].includes(own.skillSpecialty)?2:1,helps*chance);
-        if(skill==='Tasty Chance S'&&casts>0){tastyCount++;tastyPoints+=casts*effect.value;}
-        if(skill==='Cooking Power-Up S')potPoints+=casts*effect.value;
+        if(skill==='Tasty Chance S'&&stock.mean>0){tastyCount++;tastyPoints+=stock.mean*effect.value;}
+        if(skill==='Cooking Power-Up S')potOdds=drawModel.potCast(potOdds??new Map([[0,1]]),effect.value,stock,stock.cap);
        }
       }
      }
@@ -244,8 +241,8 @@
      const benefit=ready.length&&cover<1?drawModel.mealFoodChance(forecast,r.requirements,ready)*r.baseStrength:0;
      drawGain=Math.max(drawGain,benefit);
      if(independent){
-      const weekday=r.size<=basePot?1:Math.min(1,potPoints/Math.max(1,r.size-basePot));
-      const sunday=r.size<=basePot*2?1:Math.min(1,potPoints/Math.max(1,r.size-basePot*2));
+      const weekday=r.size<=basePot?1:potOdds?drawModel.potProbability(potOdds,r.size,potCapacity,false,camp):0;
+      const sunday=r.size<=basePot*2?1:potOdds?drawModel.potProbability(potOdds,r.size,potCapacity,true,camp):0;
       const readiness=Math.max(cover,r.baseStrength>0?benefit/r.baseStrength:0);
       const weekdayGain=(r.weekdaySuccess??r.baseStrength*2)-r.baseStrength;
       const sundayGain=(r.sundaySuccess??r.baseStrength*3)-r.baseStrength;
@@ -423,7 +420,7 @@
  // compared using realized forecast energy from the normal evaluator.
  function strategyFrontier(states,strategy,preferredCount){
   const comparison=s=>s.energy+(s.magnetReference||0);
-  const value=s=>comparison(s)+(strategy==='cooking'?s.futureCooking||0:
+  const value=s=>comparison(s)+(s.pendingCredit||0)+(strategy==='cooking'?s.futureCooking||0:
    strategy==='balanced'?(s.futureCooking||0)*.45:
    strategy==='skill'?(s.skillTotal||0)*.65+(s.futureTasty||0):
    (s.berryTotal||0)*.45);

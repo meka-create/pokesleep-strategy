@@ -301,6 +301,8 @@ function refusalMessage(result,action){
   F5_PLAYER_VALUES_REQUIRED:'プレイヤー設定の鍋・バッグ・フィールドボーナスを確認してください。',
   F5_BERRY_OR_EX_MODEL_UNVERIFIED:'好物きのみやEXの週替わり効果を確認してください。',
   F5_M2_EVENT_POT_UNVERIFIED:'イベントの鍋容量条件を確認してください。',
+  F5_SKILL_HISTORY_CONFLICT:'保存済みの経過予測が、現在の計算による回収区間全体の予測を超えています。採用済みの作戦を保護するため、再提案を停止しました。次の回収時間帯に切り替わった後、現在庫を確認・保存して、もう一度再提案してください。',
+  F5_SKILL_HISTORY_UNVERIFIED:'保存済みの経過予測と現在の計算条件・回収区間を照合できないため、再提案を停止しました。次の回収時間帯に切り替わった後、現在庫を確認・保存して、もう一度再提案してください。',
   F5_PREP_SKILL_INPUT_INVALID:'準備スキルの入力を確認してください。',
   F5_PROPOSAL_CONTEXT_CHANGED:'提案後に条件・在庫が変更されました。再提案してください。',
   F5_ADOPTION_CHANGED_SINCE_REVIEW:'提案後に採用済み作戦が変更されました。再提案してください。',
@@ -599,13 +601,14 @@ function drawEnergy(container,source){
  if(!container)return;
  container.replaceChildren();
  const partial=source?.stage==='F5_REMAINING_V119'||source?.kind==='F5_PARTIAL_PLAN_V119';
- const summary=mid.energySummary(source?.slots),full=summary.weekly;
+ const summary=mid.energySummary(source?.slots,source),full=summary.weekly;
  const values=full||(partial?summary.remaining:null);
  const labels=['きのみ期待エナジー','料理期待エナジー','スキル期待エナジー'];
  const keys=['berry','meal','skill'];
  const fmt=n=>Number.isFinite(n)&&n>=0?Math.round(n).toLocaleString('ja-JP'):'—';
  const whole=values?keys.map(k=>Math.round(values[k])):null;
- const total=whole?whole.reduce((a,b)=>a+b,0):partial?source?.expectedRemainingEnergy:source?.expectedEnergy;
+ const hasLedger=source?.slots?.some(w=>w&&Object.hasOwn(w,'energyForecast'));
+ const total=whole?whole.reduce((a,b)=>a+b,0):hasLedger?null:partial?source?.expectedRemainingEnergy:source?.expectedEnergy;
  const heading=textNode('div',undefined,'forecast-heading');
  heading.append(textNode('span',partial&&!full?'残期間予測総エナジー':'週間予測総エナジー'),
   textNode('b',fmt(total),'forecast-total'));
@@ -1246,7 +1249,11 @@ async function proposeDuring(){
     error='活動中の編成の能力を採用時と照合できません。ボックスを元に戻すか、現在の枠が終了してから在庫を確認し、再提案してください。';return;
    }
   }
-  const result=mid.reference(c,plan,bound,{...deps,...mods,
+  const live=plan&&plan.plan.conditionRevision!==c.conditionRevision?await inputBasis(c,bound):null;
+  if(live&&fingerprint!==dataFingerprint(ctx())){
+   error='イベント・在庫・ボックスが変更されました。再提案してください。';return;
+  }
+  const result=mid.reference(live?{...c,inputBasis:live}:c,plan,bound,{...deps,...mods,
    auto,base:deps.baseCore,policy:deps.healerPolicy,store,storage:localStorage,
    initial:!plan,weeklyOptimization:true,manualNights:sleep,prepPreference:pref.status==='READY'?pref:null});
   if(result.status!=='PROVISIONAL'){
