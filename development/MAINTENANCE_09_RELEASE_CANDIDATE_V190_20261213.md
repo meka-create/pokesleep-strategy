@@ -1,5 +1,15 @@
 # 保守09 第8工程 8-A　正式公開候補 v190（2026-12-13 JST）
 
+**2026-12-14 JST 最新管理確定：UI-02内部完了・8-D再確定。第1〜8工程内部完了（8/10）、監査A〜L全12分野PASS、旧6件＋UI02-I01の計7件解消、必須未解決0。** 正式main `6348e80f3f0654236a106dffa1098d937ee0d482`・v189維持。第9工程main統合・v190正式公開はユーザー着手承認待ち、第10工程Android受入・安定版確定は未着手。旧94資産候補・UI-02未完了・画像待ち記載は履歴。本決定を優先する。
+
+[PR #355](https://github.com/meka-create/pokesleep-strategy/pull/355) を固定head `40b8441239617f54c07e73553d72e6af38301f73` でintegrationへmerge。base `dfca1fd2c2aa8b761e18916f13eaa5732a7e4e45`、予定merge `57d156938a49ea10b71bae30112268d2df4a6e3f`、実統合 `2b2fba75d7101167847baec2e8121cd211fad2e9`、候補・予定・実統合共通tree `3c4a594f0e9b56e385de4f15961cdf6b9d385056`、親順base→head直接確認。 [最終CI実ログ](https://github.com/meka-create/pokesleep-strategy/actions/runs/49131080332/job/151134088923) 予定SHA checkout・820/820 PASS・失敗/取消/skip/TODO各0・v190公開入力97資産。管理文書のみ追加して再固定（自己参照SHAは記載せず、実HEADと差分で照合）。[独立PASS管理記録](https://github.com/meka-create/pokesleep-strategy/pull/355#issuecomment-7675767348)、[最終監査記録](MAINTENANCE_09_FINAL_INDEPENDENT_AUDIT_V190_20261213.md)。
+
+現行公開入力97資産は8-Aの93資産にUI-01 Worker 1件、UI-02の app/e7-stock-features.json・app/e7-stock-import.js・app/e7-stock-worker.js 3件を加えたもの。旧93/94資産記録は履歴。正式root・manifest ID/start_url/scope・SW登録先・保存キー維持。旧画像/正解/証跡は未収録。製品と試験の固定基準は上記実統合tree。管理文書更新後のintegration HEADを第9工程の固定候補として扱う。
+
+---
+
+**以下は従前の決定・検証履歴（最新管理確定を優先）。**
+
 **履歴（8-A初回候補）**：8-DでUI-01を含む最終候補に更新済み。初回93資産からWorker1資産追加で最終94資産。最終基準・監査結果は [8-D記録](MAINTENANCE_09_FINAL_INDEPENDENT_AUDIT_V190_20261213.md) を参照。本記録の初回SHAと93資産一覧は当時の証跡。
 
 ## 基準と固定条件
