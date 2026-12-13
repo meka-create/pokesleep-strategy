@@ -175,9 +175,9 @@ function readContext(){
  if(player&&player.version!==1)throw Error('プレイヤー情報を確認してください。');
  const lite=window.PokeM1LiteEnergyV128;
  const verified=window.PokeF3M3EventV131?.resolveSaved({
-  weekStart:week,eventId:id,fields,potCapacity:player?.pot,
+  weekStart:week,eventId:id,fields,missingFields:ledger.confirmed.missingFields,potCapacity:player?.pot,
   planRaw:localStorage.getItem('pokesleep-strategy-u3-e3-v1:'+suffix+':plan')},lite,window.PokeMaster);
- if(verified?.status!=='EVENT_READY')
+ if(!['EVENT_READY','PREP_PENDING'].includes(verified?.status))
   throw Error(lite?.eventIssue(verified)||'作戦タブのイベント条件とプレイヤー設定の鍋容量を確認してください。');
  // Inventory is optional for the independent preparation target. Keep an
  // unreadable record intact; never treat it as observed zero inventory.
@@ -198,7 +198,7 @@ function readContext(){
   categories:chosenCategories,foodUnconfirmed:!fields.food,draft:draft?.input||null,
   preparationMode:fields.food==='all'?'ALL_MEALS':'ALTERNATIVE_WEEKLY_FOOD',
   camp:fields.camp,pot:verified.effectivePot,bag:player?.bag,current,
-   event:verified.event,eventPotMultiplier:verified.event.potSize,
+  pending:verified.status==='PREP_PENDING',event:verified.event,eventPotMultiplier:verified.event?.potSize,
   preference:Prefs.read(week,id)};
 }
 function badge(cell,count){
@@ -385,9 +385,10 @@ function render(){
   if(result.status!=='PROVISIONAL')throw Error(result.message);
   drawGoals(result.goals);
   syncFreeCapacity(result.goals,ctx.bag);
-  const caveat=ctx.event.unmodeled.length>0;
+  const caveat=ctx.pending||ctx.event.unmodeled.length>0;
   const baseNote=ctx.draft?'未保存の目標プレビュー':ctx.foodUnconfirmed?'料理未確定の備蓄目安':'';
-  const reference=caveat?'参考の備蓄目安。'+window.PokeM1LiteEnergyV128.omissionNames(ctx.event.unmodeled)+
+  const reference=ctx.pending?'きのみ・EX効果未確定のため、備蓄目標は参考値です。':
+   caveat?'参考の備蓄目安。'+window.PokeM1LiteEnergyV128.omissionNames(ctx.event.unmodeled)+
    'を反映できないため、生産は控除していません。':'';
   status.textContent=[baseNote,reference].filter(Boolean).join('。');
   status.dataset.state='ready';

@@ -194,6 +194,29 @@
   return Object.freeze({status:'EX_READY',field,types:Object.freeze(types),
    effect:setup.exEffect,...rules});
  }
+ // Only the saved F3 form can project a pot from incomplete weekly choices.
+ // Never construct an energy model or fill missing slots here.
+ function pendingPrepPot(ctx,master){
+  const verified=inspectEvent(ctx);
+  if(verified.status!=='EVENT_READY')return verified;
+  const {field,source}=ctx.fields,setup=ctx.savedBerrySetup,rules=EX_FIELDS[field];
+  const invalid=fail(rules?'EX_EVENT_CONDITIONS_UNVERIFIED':'EVENT_FAVORITE_BERRIES_UNKNOWN');
+  if(!needsBerrySetup(field,verified)||!plain(setup)||!Array.isArray(setup.types)||
+   setup.types.length!==3||Object.keys(setup).some(k=>!['types','exEffect'].includes(k))||
+   (rules?!['','berry','ingredient','skill'].includes(setup.exEffect):setup.exEffect!==null))
+   return invalid;
+  const chosen=new Set();
+  for(let i=0;i<3;i++){
+   const value=setup.types[i],fixed=verified.fixed[i];
+   if(value===''&&!fixed)continue;
+   const type=typeof value==='string'&&code(value,master);
+   if(!type||chosen.has(type)||fixed&&fixed!==type||
+    i===0&&rules?.mainTypes&&!rules.mainTypes.includes(type))return invalid;
+   chosen.add(type);
+  }
+  if(chosen.size===3&&setup.exEffect!=='')return invalid;
+  return {status:'PREP_PENDING',potSize:verified.applicable?source.verifiedEffects.potSize??1:1};
+ }
  function event(ctx,master){
   const verified=inspectEvent(ctx??{});
   if(verified.status!=='EVENT_READY')return verified;
@@ -680,5 +703,5 @@
    successEnergy:day===6?level.sundaySuccess:level.weekdaySuccess,
    day,useCritical:true});
  }
- return Object.freeze({event,inspectEvent,eventIssue,omissionNames,favoriteTypes,needsBerrySetup,verifiedScope,HOLIDAY_ID,HOLIDAY_EFFECTS:holiday.effects,exField,applies,skillLevelBonus,withEvent,recipeEnergy,expectedTastyCast,extraFoodPolicy,keepsMeal,nextMealCredit,strategyMealCredit,potLimit,potCast,potProbability,spendPot,mixTasty,cook,forecastDraw,drawMean,windowDraw,mergeHeldDraws,collectDraws,mealFoodChance});
+ return Object.freeze({event,inspectEvent,pendingPrepPot,eventIssue,omissionNames,favoriteTypes,needsBerrySetup,verifiedScope,HOLIDAY_ID,HOLIDAY_EFFECTS:holiday.effects,exField,applies,skillLevelBonus,withEvent,recipeEnergy,expectedTastyCast,extraFoodPolicy,keepsMeal,nextMealCredit,strategyMealCredit,potLimit,potCast,potProbability,spendPot,mixTasty,cook,forecastDraw,drawMean,windowDraw,mergeHeldDraws,collectDraws,mealFoodChance});
 });

@@ -54,19 +54,23 @@
    const player=raw?JSON.parse(raw):null;
    const suffix=week+':'+encodeURIComponent(id);
    const prefix='pokesleep-strategy-u3-e3-v1:'+suffix+':';
-   const c=JSON.parse(localStorage.getItem(prefix+'conditions')||'null');
+   if(player?.version!==1)return {};
+   const c=root.PokeE7E1.validateConditionLedger(JSON.parse(localStorage.getItem(prefix+'conditions')));
    const fields=c?.weekStart===week&&c.eventId===id?c.confirmed?.fields:null;
+   if(!['','curry','salad','dessert','all'].includes(fields?.food)||typeof fields.camp!=='boolean')
+    return {eventBlocked:'イベントの料理・チケット条件を確認してください。'};
    const lite=root.PokeM1LiteEnergyV128;
    const verified=root.PokeF3M3EventV131?.resolveSaved({
-    weekStart:week,eventId:id,fields,potCapacity:player?.pot,planRaw:localStorage.getItem(prefix+'plan')
+    weekStart:week,eventId:id,fields,missingFields:c.confirmed.missingFields,
+    potCapacity:player?.pot,planRaw:localStorage.getItem(prefix+'plan')
    },lite,root.PokeMaster);
-   return {potCapacity:verified?.status==='EVENT_READY'?verified.effectivePot:null,
+   return {potCapacity:['EVENT_READY','PREP_PENDING'].includes(verified?.status)?verified.effectivePot:null,
     bagCapacity:player?.bag,camp:fields?.camp,
     // One fixed weekly food = mutually exclusive alternative food cases.
     preparationMode:fields?.food==='all'?'ALL_MEALS':'ALTERNATIVE_WEEKLY_FOOD',
     eventBlocked:verified?.status==='BLOCKED'?
      lite?.eventIssue(verified)||'作戦タブのイベント条件とプレイヤー設定の鍋容量を確認してください。':null};
-  }catch(_){return {};}
+  }catch(_){return {eventBlocked:'イベント条件とプレイヤー設定を確認してください。'};}
  }
  function categories(){
   const count=Number(q('[data-stock-count][aria-pressed="true"]')?.dataset.stockCount||0);
@@ -149,8 +153,7 @@
   const chosen={},wanted={};
   for(const c of cats){
    const top=recipeOptions(c,conf);
-   if(top.length)chosen[c]=recipes[c]&&top.some(x=>x.id===recipes[c])?
-    recipes[c]:top[0].id;
+   if(top.length)chosen[c]=recipes[c]||top[0].id;
    wanted[c]=meals[c]??'auto';
   }
   return {categories:cats,...conf,recipes:allRecipes,
@@ -220,6 +223,11 @@
    line(row,'prep-v121-summary-type',label[type]);
    const recipeSelect=document.createElement('select');
    recipeSelect.setAttribute('aria-label',label[type]+'のレシピ');
+   if(top.length&&!top.some(r=>r.id===p.input.selectedRecipes[type])){
+    const stale=document.createElement('option');
+    stale.value=p.input.selectedRecipes[type];stale.disabled=true;
+    stale.textContent='保存した料理を再確認してください';recipeSelect.append(stale);
+   }
    for(const r of top){
     const o=document.createElement('option');o.value=r.id;
     o.textContent=r.name+'（'+r.baseStrength.toLocaleString('ja-JP')+'）';
@@ -249,7 +257,11 @@
     mealSelect.append(o);
    }
    const chosen=p.input.targetMeals[type];
-   if(chosen!=='auto'&&!allowed.includes(chosen)){
+   if(chosen!=='auto'&&result.reason==='RECIPE_SELECTION_STALE'){
+    const previous=document.createElement('option');previous.value=String(chosen);
+    previous.textContent=chosen+'食';previous.disabled=true;mealSelect.append(previous);
+    mealSelect.value=String(chosen);
+   }else if(chosen!=='auto'&&!allowed.includes(chosen)){
     meals[type]='auto';needsReview=true;
     warning='他の料理・バッグ容量の変更で、食数が容量を超えました。食数を再確認してください。';
     mealSelect.value='auto';

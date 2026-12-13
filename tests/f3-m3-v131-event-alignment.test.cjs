@@ -188,3 +188,52 @@ test('C13-03-02 F3: event/EX adjusted carry reaches adopted opening goals exactl
   }
  }
 });
+
+test('v193: only valid incomplete saved choices expose a pot, never an energy model',()=>{
+ const green='ワカクサ本島',ex=green+'EX',cyan='シアンの砂浜EX';
+ const master={types:{water:'みず',fire:'ほのお',grass:'くさ',ice:'こおり'}};
+ function check(field,types,exEffect,patch={}){
+  const fields={field,source:official({potSize:1.5,ingredient:1}),food:'',camp:true,...patch.fields};
+  const berrySetup={types,exEffect,...patch.setup};
+  const planRaw=JSON.stringify({version:1,weekStart:week,eventInfo:{start:week,...fields,berrySetup,...patch.info},...patch.plan});
+  const input={weekStart:week,eventId,fields,potCapacity:41,planRaw,...patch.input};
+  return m3.resolveSaved(input,m1,master);
+ }
+ const empty=['','',''],all=['みず','くさ','ほのお'];
+ for(const field of [green,ex,cyan]){
+  const effects=field===green?[null]:['','berry','ingredient','skill'];
+  for(const effect of effects)for(let mask=0;mask<8;mask++){
+   const types=all.map((v,i)=>mask&(1<<i)?v:'');
+   const result=check(field,types,effect);
+   const direct=m1.event({weekStart:week,eventId,fields:{field,source:official({potSize:1.5,ingredient:1})},
+    savedBerrySetup:{types,exEffect:effect}},master);
+   assert.equal(result.effectivePot,61);
+   if(mask===7&&effect!==''){
+    assert.equal(result.status,'EVENT_READY');
+    assert.equal(JSON.stringify(result.event),JSON.stringify(direct));
+   }else{
+    assert.equal(direct.status,'BLOCKED');
+    assert.equal(result.status,'PREP_PENDING');
+    assert.equal(result.event,null);
+    assert.equal(m3.adjust([],result.event,m1,{}).status,'BLOCKED');
+   }
+  }
+ }
+ const recipes=[...Array(6)].map((_,i)=>({id:String(i),type:'curry',baseStrength:100-i,requirements:{apple:96-i}}));
+ const pot=check(ex,empty,'').effectivePot;
+ assert.equal(stockpile.catalog(recipes,'curry',pot,true).length,6);
+ assert.equal(stockpile.catalog(recipes,'curry',pot,false).length,5);
+ assert.equal(check(ex,empty,'',{fields:{source:{...official({potSize:2}),eligibleFields:[green]}}}).effectivePot,41);
+ const fixed={...official({fixedBerries:['ice',null,null]}),end:'2026-11-30',eligibleFields:[ex]};
+ assert.equal(check(ex,['こおり','',''],'',{fields:{source:fixed}}).status,'PREP_PENDING');
+ for(const r of [
+  check(ex,empty,'',{fields:{source:fixed}}),check(ex,all,'',{fields:{source:fixed}}),
+  check(ex,['みず','water',''],''),check(ex,['未知','',''],''),check(ex,[null,'',''],''),
+  check(ex,['',''],''),check(ex,empty,'bad'),check(ex,empty,null),check(green,empty,'skill'),
+  check(cyan,['くさ','',''],''),check('未知EX',empty,''),check(ex,empty,'',{setup:{unknown:true}}),
+  ...[{input:{missingFields:[]}},{input:{missingFields:['未知条件']}},{plan:{version:2}},{plan:{eventId:'other'}},{info:{field:green}},{info:{camp:false}},
+   {info:{source:null}},{input:{planRaw:null}},{input:{planRaw:'{'}},{input:{potCapacity:6}},
+   {input:{potCapacity:4000}},{fields:{source:official({unknown:1})}},
+   {fields:{source:{...official({}),id:'other'}}}].map(p=>check(ex,empty,'',p))
+ ])assert.equal(r.status,'BLOCKED',JSON.stringify(r));
+});
