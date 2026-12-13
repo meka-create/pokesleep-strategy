@@ -81,13 +81,21 @@ async function refreshProduction(ctx,base,token){
  try{
   const deps=await sourceModels();
   if(token!==renderToken)return;
-  let result;
+  let result,excludedIndices;
+  if(Object.hasOwn(box,'excludedIds')){
+   const refs=await window.PokeF4CRealStoreV112.verifyExistingIdentities(localStorage,box.items,{
+    identity:window.PokeF4CStableBoxIDs,crypto:window.crypto});
+   if(token!==renderToken)return;
+   if(refs.status!=='IDENTITIES_READY')throw Error('BOX_NOT_VERIFIED');
+   excludedIndices=refs.excludedIndices;
+  }
   if(ctx.event.ex||ctx.event.official){
    const lite=window.PokeM1LiteEnergyV128,master=window.PokeMaster,event=ctx.event;
    const roster=window.PokeF4F1RosterAdapter.adapt({items:box.items,camp:ctx.camp,
     fieldBonus:0,favoriteTypes:event.favoriteTypes,forIngredientRecommendations:true},{...deps,master});
    const adjusted=roster.status==='READY'?
-    lite.withEvent(roster.profiles,event,window.PokeF1SkillValues):roster;
+    lite.withEvent(window.PokeF4F1RosterAdapter.automatic(roster.profiles,excludedIndices),
+     event,window.PokeF1SkillValues):roster;
    if(adjusted.status!=='ROSTER_READY'){
     productionBody.textContent='イベント条件で食材生産候補を照合できません。';return;
    }
@@ -101,7 +109,7 @@ async function refreshProduction(ctx,base,token){
      .slice(0,3).map(p=>p.index);
    }
    result={status:'PROVISIONAL',byIngredient};
-  }else result=bridge.recommend({items:box.items,camp:ctx.camp,
+  }else result=bridge.recommend({items:box.items,excludedIndices,camp:ctx.camp,
    targetIngredients:base.demand},deps);
   if(token!==renderToken)return;
   showRecommendations(result,box.items);
@@ -283,7 +291,8 @@ async function applyAdoptedOpening(ctx,base,token){
    }
    const adopted=Store.readPlan(localStorage,c,ids,roster.sourceCommit,
    window.PokeRecipes,c.clock);
-  if(adopted.status!=='ADOPTED'||adopted.plan?.previousWeekCarryUnknown!==true){
+  if(adopted.status!=='ADOPTED'||adopted.plan?.inputBasis?.exclusions!==ids.exclusionKey||
+   adopted.plan?.previousWeekCarryUnknown!==true){
    explanation('採用済み作戦が現在の条件と一致しないため、生産予測を控除していません。再提案・採用後に更新されます。');return;
   }
   // Match U3's adopted-plan freshness gate: a changed or unresolved manual

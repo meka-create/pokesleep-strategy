@@ -360,6 +360,9 @@
    if(adjusted.status!=='ROSTER_READY')
     return fail(adjusted.reason||'F5_M1_ROSTER_UNVERIFIED');
    const liveProfiles=adjusted.profiles;
+   const automatic=identity.excludedIndices?.size?
+    deps.roster.automatic(liveProfiles,identity.excludedIndices):liveProfiles;
+   const automaticIds=new Set(automatic.map(p=>p.id));
    const magnetMean=m1?(deps.skillValues.averageIngredientEnergy?.(deps.master)??null):null;
    const magnetValues=new Map(liveProfiles.map(p=>[p.id,
     m1?(deps.skillValues.ingredientMagnetReference?.(p,1,magnetMean)??null):null]));
@@ -404,10 +407,10 @@
    for(const w of clock.windows.slice(anchorIndex+Number(!initial))){
     if(w.slot!=='sleep'||w.day<0)continue;
     const i=clock.windows.indexOf(w);
-    if(!refreshNights&&legalSpecialTeam(old[i].team))continue;
+    if(!refreshNights&&(!ctx.autoSleep||old[i].team.every(id=>automaticIds.has(id)))&&legalSpecialTeam(old[i].team))continue;
     // Night selection has its own overnight potential objective (including
     // next-week carry). Only this week's path valuation uses collected[].
-    const indices=ctx.autoSleep?deps.auto.selectNight?.(liveProfiles,deps.skillValues,
+    const indices=ctx.autoSleep?deps.auto.selectNight?.(automatic,deps.skillValues,
      Math.min(w.hours,(Date.parse(w.endsAt)-anchor)/HOUR),fieldBonus,magnetMean):deps.manualNights?.[w.day];
     if(!five(indices)||indices.some(i=>!eligible.has('p'+i)))
      return fail('SLEEP_PARTIES_NOT_CONFIGURED');
@@ -445,13 +448,13 @@
     const preferredIds=new Set(Object.values(pref));
     const preferredTotal=state=>Object.keys(pref).reduce((n,c)=>
      n+Math.min(remainingBudget[c],state.prefCount?.[c]||0),0);
-   const allHealers=liveProfiles.filter(p=>p.healerRole==='TEAM_WIDE_HEALER');
+   const allHealers=automatic.filter(p=>p.healerRole==='TEAM_WIDE_HEALER');
    const healerIds=allHealers.filter(p=>
     deps.auto.assessHealer(p,deps.skillValues).qualified).map(p=>p.id);
-   if(liveProfiles.filter(p=>!p.sleepOnly&&!p.healerRole).length<4)
+   if(automatic.filter(p=>!p.sleepOnly&&!p.healerRole).length<4)
     return fail('F5_HEALER_ROSTER_INSUFFICIENT');
-   const screen=deps.policy.daytimeScreen?.(liveProfiles,deps.skillValues.legalSpecialTeam);
-   const solo=deps.auto.soloHealerCandidates?.(liveProfiles,deps.skillValues,screen)??[];
+   const screen=deps.policy.daytimeScreen?.(automatic,deps.skillValues.legalSpecialTeam);
+   const solo=deps.auto.soloHealerCandidates?.(automatic,deps.skillValues,screen)??[];
    if(healerIds.length<2&&!solo.length)return fail('F5_TWO_QUALIFIED_HEALERS_REQUIRED');
    function rate(id,team){
     const p=people.get(id);
@@ -673,7 +676,7 @@
    const newlyPlannedHours=w=>initial||w.windowPhase==='FUTURE_FORECAST'?w.remainingHours:0;
    function searchPair(ids,enhanced=false,soloOption=null){
     const [primary,secondary]=ids;
-    const policy=deps.policy.validate({profiles:liveProfiles,
+    const policy=deps.policy.validate({profiles:automatic,
      primaryHealerId:primary,secondaryHealerId:secondary,
      soloBonusCounts:soloOption?.eligibleBonusCounts,
      legalSpecialTeam:deps.skillValues.legalSpecialTeam,sleepScore:100});
@@ -1207,7 +1210,7 @@
    const activeIndex=clock.windows.findIndex(w=>Date.parse(w.endsAt)>anchor);
    if(record.anchorIndex!==activeIndex||Date.parse(record.anchorAt)!==anchor||
     (!baseline&&record.firstAnchorIndex!==activeIndex))return fail('F5_PROPOSAL_CONTEXT_CHANGED');
-   const teamIssue=store.adoptionTeamIssue(ctx,identity,slots,activeIndex+Number(!!baseline));
+   const teamIssue=store.adoptionTeamIssue(ctx,identity,slots,activeIndex+Number(!!baseline),storage);
    if(teamIssue)return fail(teamIssue);
    if(storage.getItem(key(ctx))!==currentPartial||
     storage.getItem(oldKey(store,ctx))!==currentRoot)

@@ -167,6 +167,18 @@
   if(k==='mint')return row.mint??false;
   return row[k]??null;
  }));
+ // Stable IDs are the only persisted keys. Resolve to original row positions
+ // once per verified snapshot, before any ranking or candidate truncation.
+ function exclusions(box,ids){
+  const list=Object.hasOwn(box,'excludedIds')?box.excludedIds:[];
+  const selected=new Set(Array.isArray(list)?list:[]);
+  if(!Array.isArray(list)||selected.size!==list.length||list.length>ids.length)
+   throw Error('INVALID_EXCLUDED_IDS');
+  const excludedIndices=new Set();
+  ids.forEach((id,i)=>{if(selected.has(id))excludedIndices.add(i);});
+  if(excludedIndices.size!==selected.size)throw Error('UNKNOWN_EXCLUDED_ID');
+  return {excludedIndices,exclusionKey:list.length?JSON.stringify([...list].sort()):undefined};
+ }
  async function boxBasis(refs,crypto,rates){
   const rows=refs.rows.map((row,i)=>[refs.ids[i],ability(row,rates)]);
   rows.sort(([a],[b])=>a.localeCompare(b));
@@ -225,12 +237,14 @@
     if(storage.getItem(BOX)!==boxRaw)return fail('BOX_CHANGED_BEFORE_MAPPING');
     if(storage.getItem(LEDGER)!==old.raw)continue;
     const encoded=JSON.stringify({version:1,salt,ledger:mapped.ledger});
+    const selection=exclusions(JSON.parse(boxRaw),mapped.ledger.entries.map(e=>e.id));
+    if(selection.excludedIndices.size&&encoded!==old.raw)return fail('BOX_LEDGER_NOT_CURRENT');
     if(encoded!==old.raw)storage.setItem(LEDGER,encoded);
     if(storage.getItem(BOX)!==boxRaw)return fail('BOX_CHANGED_BEFORE_MAPPING');
     if(storage.getItem(LEDGER)!==encoded)continue;
     const byId=new Map(mapped.ledger.entries.map((e,i)=>[e.id,i]));
     return {status:'IDENTITIES_READY',ids:mapped.ledger.entries.map(x=>x.id),
-     byId,digests,boxRaw,ledgerRevision:encoded,rows};
+     ...selection,byId,digests,boxRaw,ledgerRevision:encoded,rows};
    }
    return fail('IDENTITY_LEDGER_CONTENTION_EXCEEDED');
   }catch(_){return fail('IDENTITY_READ_OR_SAVE_FAILED');}
@@ -256,7 +270,7 @@
    if(storage.getItem(BOX)!==boxRaw||storage.getItem(LEDGER)!==ledgerRaw)
     return fail('BOX_CHANGED_DURING_READONLY_MAPPING');
    const ids=record.ledger.entries.map(e=>e.id);
-   return {status:'IDENTITIES_READY',ids,
+   return {status:'IDENTITIES_READY',ids,...exclusions(JSON.parse(boxRaw),ids),
     byId:new Map(ids.map((id,i)=>[id,i])),
     digests,boxRaw,ledgerRevision:ledgerRaw,readOnly:true,rows};
   }catch(_){return fail('READONLY_IDENTITY_VERIFICATION_FAILED');}
@@ -400,7 +414,7 @@
   validateUndoKeys(writes.map(([k])=>k),targets);
   const changes=await Promise.all(writes.map(async ([k,before,after])=>{
    const target=targets.get(k),reference=Object.hasOwn(target,'reference');
-   if(!validRaw(before)||!validRaw(after)||before===after||reference&&after!==target.reference)
+   if(!validRaw(before)||!validRaw(after)||before===after&&k!==LEDGER||reference&&after!==target.reference)
     throw Error('INVALID_UNDO_CHANGE');
    return [k,await checksum(before),...(reference?[]:[after])];
   }));
@@ -411,7 +425,7 @@
   storage.setItem(UNDO_PENDING,journal);
   if(storage.getItem(UNDO_PENDING)!==journal)throw Error('UNDO_JOURNAL_WRITE_FAILED');
   try{
-   commitLocal(storage,writes,journal,guard);
+   commitLocal(storage,writes,journal,[...guard,...writes.filter(([k,b,a])=>k===LEDGER&&b===a)]);
   }catch(error){
    if(matchesStorage(storage,writes)&&storage.getItem(UNDO_PENDING)===journal)storage.removeItem(UNDO_PENDING);
    throw error;
@@ -433,13 +447,20 @@
    throw Error('UNDO_RECOVERY_OWNER_CHANGED');
   if(record.changes.some(change=>!Array.isArray(change)))throw Error('INVALID_UNDO_CHANGE');
   validateUndoKeys(record.changes.map(([k])=>k),targets);
-  const writes=await Promise.all(record.changes.map(async ([k,changed,...stored])=>{
+  const recovered=await Promise.all(record.changes.map(async ([k,changed,...stored])=>{
    const target=targets.get(k),reference=Object.hasOwn(target,'reference');
    const after=reference?target.reference:stored[0],current=storage.getItem(k);
    if(!validHash(changed)||!validRaw(after)||stored.length!==(reference?0:1)||
     current!==after&&await checksum(current)!==changed)throw Error('UNDO_RECOVERY_CONFLICT');
+   // Settings-only undo still binds the unchanged ledger. It is a guard,
+   // not evidence that the transaction has written its first change.
+   if(k===LEDGER&&changed===await checksum(after)){
+    if(current!==after)throw Error('UNDO_RECOVERY_CONFLICT');
+    guard.push([k,current]);return null;
+   }
    return [k,current,after];
   }));
+  const writes=recovered.filter(Boolean);
   // A crash (including during rollback) leaves a written prefix. If nothing
   // was written, abandon the intent. Otherwise finish the reviewed operation.
   const prefix=writes.findIndex(([,current,after])=>current!==after);
@@ -489,6 +510,25 @@
    {...undo.value,blocked:[...undo.value.blocked,group]};
   return [[SHARED_UNDO,undo.raw,JSON.stringify(next)]];
  }
+ async function setExcluded(storage,refs,index,on,deps){
+  return boxLock(async()=>{
+   await recoverUndo(storage);
+   recoverBox(storage,deps.identity);
+   const live=await verifyExistingIdentities(storage,refs.rows,deps);
+   if(live.status!=='IDENTITIES_READY'||refs.boxRaw!==live.boxRaw||
+    refs.ledgerRevision!==live.ledgerRevision||!Number.isInteger(index)||
+    !live.ids[index]||live.ids[index]!==refs.ids[index]||typeof on!=='boolean')
+    throw Error('BOX_CHANGED');
+   const box=JSON.parse(live.boxRaw),ids=new Set(box.excludedIds);
+   if(on)ids.add(live.ids[index]);else ids.delete(live.ids[index]);
+   if(ids.size)box.excludedIds=[...ids].sort();else delete box.excludedIds;
+   const next=JSON.stringify(box);
+   if(next.length>4000000)throw Error('STORAGE_TOO_BIG');
+   commitLocal(storage,[...sharedUndoGuard(storage,'box',{box:live.boxRaw,ledger:live.ledgerRevision}),
+    [BOX,live.boxRaw,next]],null,[[LEDGER,live.ledgerRevision],[BOX_PENDING,null]]);
+   return {...live,boxRaw:next,...exclusions(box,live.ids)};
+  });
+ }
  async function replaceBox(storage,expected,next,oldIndices,deps,isCurrent){
   return boxLock(async()=>{
    const {crypto,identity}=deps;
@@ -496,8 +536,10 @@
    recoverBox(storage,identity);
    if(storage.getItem(BOX)!==expected||!isCurrent())throw Error('BOX_CHANGED');
    const old=entry(storage,LEDGER);
-   const rows=JSON.parse(expected)?.items??[];
+   const previous=JSON.parse(expected)??{},rows=previous.items??[];
    const verified=rows.length?await verifyExistingIdentities(storage,rows,deps):null;
+   if(Object.hasOwn(previous,'excludedIds')&&
+    (verified?.status!=='IDENTITIES_READY'||verified.ledgerRevision!==old.raw))throw Error('BOX_CHANGED');
    const salt=old.value?.salt||hex(crypto.getRandomValues(new Uint8Array(16)));
    const before=rows.length?await hashes(rows,salt,crypto):[];
    const mapped=identity.reconcile(before,old.value?.ledger??null,()=> 'f4c_'+crypto.randomUUID());
@@ -516,7 +558,12 @@
    const history=protectLegacyDisplays(storage,verified,priorBasis),syncRevision=crypto.randomUUID();
    const currentLedger={version:1,salt,ledger};
    const marker=JSON.stringify({revision:syncRevision,ledger:currentLedger});
-   const nextBox=JSON.stringify({...next,syncRevision});
+   const updated={...next,syncRevision};
+   delete updated.excludedIds;
+   const retained=ledger.entries.filter((_,i)=>verified?.excludedIndices?.has(oldIndices[i])).map(e=>e.id);
+   if(retained.length)updated.excludedIds=retained.sort();
+   const nextBox=JSON.stringify(updated);
+   if(nextBox.length>4000000)throw Error('STORAGE_TOO_BIG');
    // The Box revision is the commit marker. If the page stops before writing
    // its ledger, the next locked reader can finish the same association.
    commitLocal(storage,[...history,...sharedUndoGuard(storage,'box',{box:expected,ledger:old.raw}),
@@ -663,17 +710,25 @@
  }
  // Called only on writes, after the Box and ledger revisions were checked.
  // Rebuild from the bound Box, never from proposal/display attributes.
- function adoptionTeamIssue(ctx,identity,slots,first){
+ function adoptionTeamIssue(ctx,identity,slots,first,storage){
   const invalid='ADOPTION_TEAM_UNVERIFIED',model=ctx.teamModel;
   const fresh=slots.slice(first);
   if(!fresh.length)return null;
   if(!model?.roster?.adapt||!model.skillValues?.legalSpecialTeam)return invalid;
-  const items=identity.rows?JSON.parse(identity.boxRaw).items:ctx.privateBoxRows;
+  const box=identity.rows?JSON.parse(identity.boxRaw):null;
+  const items=box?box.items:ctx.privateBoxRows;
   if(!Array.isArray(items)||items.length!==identity.ids.length)return invalid;
   const roster=model.roster.adapt({items,camp:false,fieldBonus:0,favoriteTypes:[]},model);
   if(roster.status!=='READY')return invalid;
   const profiles=new Map(roster.profiles.map(p=>[p.id,p]));
+  const excluded=box?exclusions(box,identity.ids).excludedIndices:new Set();
+  const manual=excluded.size&&ctx.autoSleep===false?readSleep(storage,ctx,identity):null;
   for(const slot of fresh){
+   if(slot.teamIds.some(id=>excluded.has(identity.byId.get(id)))){
+    const picks=manual?.teams?.[slot.day];
+    if(slot.slot!=='sleep'||manual?.status!=='SLEEP_READY'||!picks||
+     !slot.teamIds.every((id,i)=>identity.ids[picks[i]]===id))return 'ADOPTION_EXCLUDED_INDIVIDUAL';
+   }
    const team=slot.teamIds.map(id=>{
     const index=identity.byId.get(id);
     return identity.ids[index]===id&&profiles.get('p'+index);
@@ -699,7 +754,8 @@
     return fail('SAVED_PLAN_CHANGED_AFTER_REVIEW');
    if(check.value&&(!planShape(check.value)||
     check.value.eventId!==ctx.eventId))return fail('FOREIGN_OR_CORRUPT_OLD_PLAN');
-   const teamIssue=adoptionTeamIssue(ctx,identity,made.plan.slots,1);
+   if(made.plan.autoSleep!==ctx.autoSleep)return fail('PROPOSAL_CONTEXT_MISMATCH');
+   const teamIssue=adoptionTeamIssue(ctx,identity,made.plan.slots,1,storage);
    if(teamIssue)return fail(teamIssue);
    const adopted={...made.plan,revision:depsRevision(),...(ctx.inputBasis?{inputBasis:ctx.inputBasis}:{})};
    const now=JSON.stringify(adopted);
@@ -890,7 +946,7 @@
  }
  return Object.freeze({PREFIX,LEDGER,SLEEP_GLOBAL,PREPARATION_SKILLS,readSkills,readSkillOrigins,saveSkills,preparationSkillBasis,key,identities,verifyExistingIdentities,createRecord,
   readPlan,adopt,adoptionTeamIssue,readPot,savePot,readSleep,saveSleep,migrateSleep,readCarry,saveCarry,planShape,
-  planSourcesReason,displaySnapshot,displayAt,historicalIdentity,protectLegacyDisplays,replaceBox,commitLocal,boxLock,
+  planSourcesReason,displaySnapshot,displayAt,historicalIdentity,protectLegacyDisplays,replaceBox,setExcluded,commitLocal,boxLock,
   SHARED_UNDO,boxBasis,ability,sharedUndoGuard,recoverBox,BOX_PENDING,
   UNDO_PENDING,undoPending,guardUndoScreen,commitUndo,recoverUndo});
 });

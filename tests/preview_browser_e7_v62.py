@@ -83,6 +83,15 @@ try:
         box.locator('#e7-import-panel > summary').click()
         assert box.locator('#box-clear').is_hidden()
         # Exercise roster geometry on the inline card in this no-event fixture.
+        # Keep the tested order and levels, using legal builds for new sleep selections.
+        from sleep_fixture_v154 import seed_real_box
+        seed_real_box(page)
+        page.evaluate('''rows=>{
+          const k='pokesleep-strategy-e7-box-v1',box=JSON.parse(localStorage.getItem(k));
+          box.items=rows.map((r,i)=>({...box.items[i],nickname:r.nickname,level:r.level}));
+          localStorage.setItem(k,JSON.stringify(box));
+        }''',saved)
+        page.reload(wait_until='domcontentloaded')
         page.locator('#tab-plan').click()
         page.wait_for_function("""()=>document.documentElement.dataset.activeTab==='plan'&&
           document.getElementById('status').hidden&&

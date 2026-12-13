@@ -339,6 +339,8 @@
    if(ctx.autoSleep===true){
     const roster=m1?deps.m1Lite.withEvent(basic.profiles,event,deps.skillValues):basic;
     if(!roster.profiles)return fail(roster.reason||'M1_EVENT_PROFILE_INVALID');
+    const pool=ctx.excludedIndices?.size?deps.roster.automatic(roster.profiles,ctx.excludedIndices):roster.profiles;
+    if(pool.length<5)return fail('INSUFFICIENT_VERIFIED_POKEMON');
     const byHours=new Map();
     const order=Array.from({length:7},(_,day)=>{
      const w=ctx.clock.windows.find(w=>w.slot==='sleep'&&w.day===day);
@@ -346,7 +348,7 @@
      // Overnight potential selects the sleep team itself, including the
      // final night's next-week carry. The weekly ranker excludes uncollected
      // magnet reference; this screen is not a current-week energy ledger.
-     if(!byHours.has(hours))byHours.set(hours,nightScores(roster.profiles,deps.skillValues,hours,
+     if(!byHours.has(hours))byHours.set(hours,nightScores(pool,deps.skillValues,hours,
       player.bonuses[ctx.fields.field],magnetMean));
      return byHours.get(hours);
     });
@@ -408,7 +410,9 @@
      input.preferredRecipes=options.prepPreference.selectedRecipes;
      input.preferredMealCounts=options.prepPreference.targetCounts;
     }
-    const found=extract(input,ctx,deps);
+   // Keep the complete model for explicit nights and previous-week carry.
+   if(ctx.excludedIndices?.size)input.automaticProfiles=deps.roster.automatic(input.profiles,ctx.excludedIndices);
+   const found=extract(input.automaticProfiles?{...input,profiles:input.automaticProfiles}:input,ctx,deps);
    if(found.error)return fail(found.error);
    const profileMap=new Map(input.profiles.map(p=>[p.id,p]));
    const v125=typeof deps.diversity?.selectTeams==='function';

@@ -53,5 +53,5 @@ async function calculate(item){
    carry:String(speciesBaseCarry)+'（種族基礎）',state:'SPECIES_BASE_ONLY'};
  }catch(error){return {helpTime:'原典未確認',carry:'原典未確認',state:'SOURCE_UNAVAILABLE'};}
 }
-root.PokeE7BoxStats=Object.freeze({calculate,duration});
+root.PokeE7BoxStats=Object.freeze({calculate,duration,sources});
 })(window);

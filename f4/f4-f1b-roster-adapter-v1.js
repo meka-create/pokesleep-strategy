@@ -128,7 +128,7 @@
      skillProbabilityPerEligibleHelp:ratesByTeammateBonus[0].skillProbabilityPerEligibleHelp,
      selectedMainSkillLevel:ratesByTeammateBonus[0].selectedMainSkillLevel});
    }
-   if(results.length<minimum)
+   if(results.length<minimum&&input.inspectIndividuals!==true)
     return blocked('INSUFFICIENT_VERIFIED_POKEMON',
      '合法個体が5匹未満のためF4参考編成を生成できません。');
    return {status:'READY',source:'F1_B_PINNED_66_SPECIES',
@@ -140,5 +140,13 @@
    return blocked('INVALID_SOURCE','個体別の計算出典が一致しません。');
   }
  }
- return Object.freeze({adapt,berryUnit});
+ function inspect(items,deps){
+  const roster=adapt({items,camp:false,fieldBonus:0,favoriteTypes:[],
+   forIngredientRecommendations:true,inspectIndividuals:true},deps);
+  return roster.status==='READY'?new Map(roster.profiles.map(p=>[Number(p.id.slice(1)),p])):null;
+ }
+ function automatic(profiles,excludedIndices){
+  return excludedIndices?.size?profiles.filter(p=>!excludedIndices.has(Number(p.id.slice(1)))):profiles;
+ }
+ return Object.freeze({adapt,berryUnit,inspect,automatic});
 });

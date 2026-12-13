@@ -400,6 +400,36 @@ try:
         shell=BASE.split('/app/')[0]+'/?previewNow=2026-11-16T00:10&tab=box'
         desk.goto(shell,wait_until='domcontentloaded')
         box_frame=desk.frame_locator('#view-box')
+        toggle=box_frame.locator('#box-exclude')
+        badge=desk.locator('#tab-plan')
+        card=box_frame.locator('.box-entry[data-index="2"]')
+        expect(badge).to_have_attribute('data-reproposal','false')
+        for width in (320,350,393):
+            desk.set_viewport_size({'width':width,'height':820})
+            card.locator('.box-avatar').click()
+            a,b=toggle.bounding_box(),box_frame.locator('#box-delete').bounding_box()
+            assert a['x']+a['width']<b['x'] and abs(a['y']-b['y'])<1
+            toggle.click()
+            expect(toggle).to_have_attribute('aria-checked','true')
+            expect(card.locator('.box-ban')).to_have_count(1)
+            assert card.evaluate('''el=>{
+              const rect=s=>el.querySelector(s).getBoundingClientRect(),ban=rect('.box-ban');
+              return ban.left>=rect('.box-level').right || ban.top>=rect('.box-level').bottom;
+            }''')
+            expect(badge).to_have_attribute('data-reproposal','true')
+            assert desk.evaluate('key=>localStorage.getItem(key)',plan_key)==before_plan
+            if width!=393:
+                toggle.click()
+                expect(badge).to_have_attribute('data-reproposal','false')
+                expect(card.locator('.box-ban')).to_have_count(0)
+            box_frame.locator('#box-detail-close').click()
+        desk.locator('#tab-plan').click()
+        strategy=desk.frame_locator('#view-plan')
+        strategy.locator('#e3-undo').click()
+        strategy.locator('#e7-feedback-ok').click()
+        expect(badge).to_have_attribute('data-reproposal','false')
+        assert desk.evaluate("()=>localStorage.getItem('pokesleep-strategy-e7-box-v1')")==original_box
+        desk.locator('#tab-box').click()
         box_frame.locator('#box-import-title').click()
         csv_file=box_frame.locator('#upload')
         csv_file.set_input_files(export_csv([dict(row,level=51) for row in items]))
@@ -669,11 +699,30 @@ try:
         picker.goto(BASE,wait_until='domcontentloaded')
         picker_items=[dict(row) for row in items]
         picker_items[1]['level']=65
-        picker_items.append(dict(items[0],pokemon='ミュウ',nickname='テストミュウ',level=60))
+        mew=dict(items[0],pokemon='ミュウ',ing1=chosen_food(targets['ミュウ'],1),nickname='テストミュウ',level=60,skillLevel=8,
+                 mainSkill=snapshot['dictionaries']['mainSkills']['Charge Strength S (Random)'],
+                 ing2=ingredient_map['oil'],ing3=ingredient_map['tail'])
+        picker_items.extend([mew,dict(mew,nickname='未対応',mainSkill='エナジーチャージM',level=48)])
         picker_seed={**seed,key('plan'):json.dumps({**plan(event,None),'autoSleep':False}),
                      'pokesleep-strategy-e7-box-v1':json.dumps({**box,'items':picker_items})}
         picker.evaluate('(entries)=>Object.entries(entries).forEach(([k,v])=>localStorage.setItem(k,v))',picker_seed)
         picker.reload(wait_until='domcontentloaded')
+        box_url=BASE.split('/app/')[0]+'/app/U4_Box_Preview_20261109_v50_E7.html'
+        picker.goto(box_url)
+        unsupported=picker.locator('.box-entry[data-index="8"]')
+        expect(unsupported.locator('.box-ban')).to_have_count(1)
+        expect(picker.locator('.box-ban')).to_have_count(1)
+        for i in (8,7):
+            picker.locator(f'.box-entry[data-index="{i}"] .box-avatar').click()
+            assert picker.locator('#box-unsupported').is_visible()==(i==8)
+            picker.locator('#box-exclude').click()
+            expect(picker.locator('#box-exclude')).to_have_attribute('aria-checked','true')
+            picker.locator('#box-detail-close').click()
+        picker.reload()
+        expect(picker.locator('.box-ban')).to_have_count(2)
+        expect(unsupported.locator('.box-ban')).to_have_count(1)
+        picker_seed['pokesleep-strategy-e7-box-v1']=picker.evaluate("()=>localStorage.getItem('pokesleep-strategy-e7-box-v1')")
+        picker.goto(BASE)
         def open_picker():
             picker.locator('#e3-next[data-action="F4C_PROPOSE"]:not([disabled])').wait_for()
             picker.locator('#sleep-open').click()
@@ -682,6 +731,8 @@ try:
         buttons=picker.locator('#pick-grid .pick-select')
         expected=sorted(range(len(picker_items)),key=lambda i:-picker_items[i]['level'])
         assert buttons.evaluate_all('(els)=>els.map(e=>Number(e.dataset.id))')==expected
+        expect(buttons.last).to_contain_text('作戦計算対象外')
+        expect(buttons.last).to_be_disabled()
         for index in range(5):
             buttons.nth(index).click()
         picker.locator('#edit-save').click()
