@@ -737,6 +737,19 @@ def main():
             rect=sleep_copy.bounding_box()
             assert rect and rect['width']==rect['height']==44
             assert page.locator('#sleep-title').evaluate('(el)=>getComputedStyle(el).fontSize')=='16px'
+            # Maintenance 15-A: actual segment geometry, type and active theme.
+            assert page.locator('.sleep-modes').evaluate("""el=>{
+              const a=el.querySelector('#auto-sleep'),m=el.querySelector('#manual-sleep');
+              const ar=a.getBoundingClientRect(),mr=m.getBoundingClientRect(),r=el.getBoundingClientRect();
+              const title=document.querySelector('#sleep-title').getBoundingClientRect();
+              const arrow=document.querySelector('#sleep-open').getBoundingClientRect();
+              return getComputedStyle(el).display==='grid' && Math.abs(ar.width-mr.width)<1
+                && ar.width>=44 && ar.height>=44 && ar.right<=mr.left && title.right<=r.left && r.right<=arrow.left
+                && getComputedStyle(m).backgroundColor==='rgb(245, 202, 120)'
+                && getComputedStyle(a).backgroundColor==='rgba(0, 0, 0, 0)'
+                && getComputedStyle(m).fontFamily===getComputedStyle(a).fontFamily
+                && getComputedStyle(m).fontWeight==='800';
+            }""")
         saved_night=page.evaluate('k=>localStorage.getItem(k)',sleep_key)
         page.locator('#sleep-copy').click()
         expect(page.locator('#e7-feedback-message')).to_contain_text('火曜・水曜・木曜・金曜・土曜・日曜')
