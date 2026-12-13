@@ -89,7 +89,8 @@
     .sort((a,b)=>(b.berryEnergyPerItem||0)-(a.berryEnergyPerItem||0)).slice(0,5);
    function drawFor(own,rate,hourly){
     if(!collectible||!drawModel||!own?.ingredientDrawPool)return null;
-    return drawModel.windowDraw(own,rate,hourly*6,skillValues);
+    const draw=drawModel.windowDraw(own,rate,hourly*6,skillValues);
+    return draw?.mean>0?draw:null;
    }
    const dayHours=slot==='morning'?4.5:6;
    const magnetValues=new Map(rawProfiles.map(p=>[p.id,

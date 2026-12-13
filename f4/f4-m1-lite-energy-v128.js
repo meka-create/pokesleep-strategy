@@ -345,29 +345,34 @@
  }
  // Numeric inputs are retained only for legacy mean-only callers.
  function castMass(stock,cap){
+  if(cap!==1&&cap!==2)throw RangeError('INVALID_CAST_CAP');
   if(typeof stock==='number'){
    if(!valid(stock,0,cap))throw RangeError('INVALID_CAST_MEAN');
    const p=stock/cap;
    return cap===2?[(1-p)**2,2*p*(1-p),p*p]:[1-p,p];
   }
   const mass=stock?.mass;
-  if(!Array.isArray(mass)||mass.length!==cap+1||mass.some(x=>!valid(x,0,1+1e-12))||
-   Math.abs(mass.reduce((a,b)=>a+b,0)-1)>1e-12)throw RangeError('INVALID_CAST_MASS');
-  return mass;
+  if(!Array.isArray(mass)||mass.length!==cap+1)throw RangeError('INVALID_CAST_MASS');
+  let sum=0,mean=0;
+  for(let i=0;i<=cap;i++){
+   if(!Object.hasOwn(mass,i)||!valid(mass[i],0,1+1e-12))throw RangeError('INVALID_CAST_MASS');
+   sum+=mass[i];mean+=i*mass[i];
+  }
+  if(Math.abs(sum-1)>1e-12||mean>cap+1e-12||('mean' in stock&&
+   (!valid(stock.mean,0,cap+1e-12)||Math.abs(mean-stock.mean)>1e-12)))
+   throw RangeError('INVALID_CAST_MASS');
+  return sum===1?mass:mass.map(v=>v/sum);
  }
  function expectedTastyCast(state,level,stock,countCap,skillValues,kernel){
-  const mean=stock?.mean??stock;
-  if(!kernel?.initial||!kernel?.cook||!plain(state)||
-   state.status!=='STATE_READY'||!Number.isSafeInteger(countCap)||
-   ![1,2].includes(countCap)||!valid(mean,0,countCap)||
-   !Number.isSafeInteger(level))
+  if(!kernel?.stateOK?.(state)||!Number.isSafeInteger(level))
    return fail('M1_TASTY_EXPECTATION_INVALID');
+  let powers;
+  try{powers=castMass(stock,countCap);}catch(_){return fail('M1_TASTY_EXPECTATION_INVALID');}
   const lookup=skillValues?.skillValue?.('Tasty Chance S',level);
   if(lookup?.status!=='BASE_VALUE_ONLY'||
    lookup.unit!=='EXTRA_TASTY_CHANCE_POINTS'||
    !Number.isSafeInteger(lookup.value)||lookup.value<1||lookup.value>70)
    return fail('M1_TASTY_SKILL_VALUE_MISSING');
-  const powers=castMass(stock,countCap);
   const next=Array(71).fill(0);
   for(let b=0;b<=70;b++){
    const mass=state.tastyDistribution[b];
@@ -376,15 +381,14 @@
     next[Math.min(70,b+k*lookup.value)]+=mass*powers[k];
   }
   // Delegate state validity and the critical reset transition to v102.
-  const probe=kernel.initial({potExtra:0,tastyExtra:0});
-  if(probe.status!=='STATE_READY'||next.some(v=>!valid(v,0,1+1e-12)))return fail('M1_TASTY_PROBABILITY_INVALID');
-  return {status:'STATE_READY',potExtra:state.potExtra,
+  const result={status:'STATE_READY',potExtra:state.potExtra,
    tastyDistribution:next,weeklyEnergyCertified:false,writesSavedData:false};
+  return kernel.stateOK(result)?result:fail('M1_TASTY_PROBABILITY_INVALID');
  }
  // Bonus items are not doubled on Sunday.
  function potCast(distribution,delta,casts,cap,limit=200){
-  if(!delta||casts===0)return distribution;
   const stock=castMass(casts,cap);
+  if(!delta||casts===0)return distribution;
   const next=new Map();
   for(const [extra,mass] of distribution)for(let k=0;k<stock.length;k++){
    if(stock[k]===0)continue;
@@ -397,10 +401,12 @@
   Math.ceil((base*(sunday?2:1)+extra)*(camp?1.5:1)-1e-9);
  function potProbability(distribution,size,base,sunday,camp){
   if(size<=potLimit(base,sunday,camp))return 1;
-  let chance=0;
-  for(const [extra,mass] of distribution)
+  let chance=0,miss=false;
+  for(const [extra,mass] of distribution){
    if(potLimit(base,sunday,camp,extra)>=size)chance+=mass;
-  return Math.min(1,chance);
+   else if(mass>0)miss=true;
+  }
+  return !miss&&Math.abs(chance-1)<=1e-12?1:Math.min(1,chance);
  }
  function spendPot(distribution,size,base,sunday,camp,chance,foodChance=1){
   if(chance===1&&foodChance===1)return new Map([[0,1]]);
@@ -413,13 +419,14 @@
   return next;
  }
  function forecastDraw(profile,stock,skillValues){
-  const mean=stock?.mean??stock;
   const pool=profile?.ingredientDrawPool;
-  if(profile?.skillCode!=='Ingredient Draw S'||!Array.isArray(pool)||
-   pool.length!==3||!valid(mean,0,Infinity)||mean===0)return null;
+  if(profile?.skillCode!=='Ingredient Draw S'||!Array.isArray(pool)||pool.length!==3||stock==null)return null;
+  const cap=['Skills','All'].includes(profile.skillSpecialty)?2:1;
+  const mass=typeof stock==='number'?null:castMass(stock,cap);
+  const mean=mass?mass[1]+2*(mass[2]??0):stock;
+  if(!valid(mean,0,Infinity)||mean===0)return null;
   const value=skillValues.skillValue(profile.skillCode,profile.selectedMainSkillLevel);
   if(value.unit!=='INGREDIENT_ITEMS'||!Number.isSafeInteger(value.value)||value.value<=0)return null;
-  const cap=['Skills','All'].includes(profile.skillSpecialty)?2:1;
   return {id:profile.id,pool,amount:value.value,cap,mean:Math.min(cap,mean),...(stock?.mass?{stock}:{})};
  }
  function drawMean(profile,rate,helps,skillValues){
@@ -432,17 +439,28 @@
  function windowDraw(profile,rate,helps,skillValues,prior){
   const stock=skillValues.windowStock(profile,rate,helps,prior);
   const draw=forecastDraw(profile,stock,skillValues);
-  return draw?{...draw,profile,rate,helps,skillValues}:null;
+  if(draw)return {...draw,profile,rate,helps,skillValues};
+  if(profile.skillCode!=='Ingredient Draw S'||!profile.ingredientDrawPool||stock?.mean>0)return null;
+  // Occupancy is still relevant at p=0. An unevaluated window poisons
+  // the remainder of this interval only, never a later collection.
+  return {id:profile.id,stock,cap:stock?.cap,mean:stock===null?null:0,profile,rate,helps,skillValues};
  }
  function mergeHeldDraws(held,produced,team){
-  if(!held.length)return produced;
-  const retained=new Map(held.filter(draw=>team.includes(draw.id)).map(draw=>[draw.id,draw]));
+  const retained=new Map(held.filter(draw=>draw&&team.includes(draw.id)).map(draw=>[draw.id,draw]));
   for(const draw of produced){
+   // Produced batches can already target the fixed night party during
+   // F4 evening lookahead. The team filter applies to prior holdings only.
+   if(!draw)continue;
    const before=retained.get(draw.id);
-   if(before&&draw.stock){
-    if(!before.stock||!draw.rate)throw Error('DRAW_INTERVAL_MISSING');
-    retained.set(draw.id,windowDraw(draw.profile,draw.rate,draw.helps,draw.skillValues,before.stock));
-   }else retained.set(draw.id,before?{...draw,mean:Math.min(draw.cap,draw.capacityMean??Infinity,before.mean+draw.mean)}:draw);
+   if(!before)retained.set(draw.id,draw);
+   else if(Object.hasOwn(draw,'stock')){
+    if(!Object.hasOwn(before,'stock')||!draw.rate)throw Error('DRAW_INTERVAL_MISSING');
+    const combined=windowDraw(draw.profile,draw.rate,draw.helps,draw.skillValues,before.stock);
+    if(!combined)throw Error('INVALID_DRAW_INTERVAL');
+    retained.set(draw.id,combined);
+   }else if(!Object.hasOwn(before,'stock')){
+    retained.set(draw.id,{...draw,mean:Math.min(draw.cap,draw.capacityMean??Infinity,before.mean+draw.mean)});
+   }else throw Error('DRAW_INTERVAL_MISSING');
   }
   return [...retained.values()];
  }
@@ -453,13 +471,20 @@
   if(!previous.length&&!batches.length)return previous;
   const latest=[...previous];
   for(const {pool,amount,cap,mean,stock} of batches){
-   if(!stock){
+   if(stock===null)continue;
+   if(stock===undefined){
+    if(!valid(mean,0,cap))throw RangeError('INVALID_DRAW_MEAN');
+    if(!mean)continue;
     for(let i=0;i<cap;i++)latest.push({pool,amount,chance:mean/cap});
     continue;
    }
    // One group per tap. If room or the three-slot limit truncates a pair,
    // retain one opportunity with P(at least one), never half the mean.
    const mass=castMass(stock,cap),group={mass};
+   const expected=mass[1]+2*(mass[2]??0);
+   if(mean!==undefined&&(!valid(mean,0,cap+1e-12)||Math.abs(mean-expected)>1e-12))
+    throw RangeError('INVALID_DRAW_MEAN');
+   if(!expected)continue;
    for(let i=0;i<cap;i++)latest.push({pool,amount,group,chance:mass[1]+(mass[2]??0)});
   }
   const kept=[];

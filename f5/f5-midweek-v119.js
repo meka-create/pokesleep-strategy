@@ -494,13 +494,56 @@
    const opening=m1?openingSkillState({ctx,previous,initial,old,anchor,anchorIndex,recipes,
     level70ById,m1Lite:deps.m1Lite,kernel:deps.cookingSkills,fieldBonus,event,effectivePot,projectCasts,
     replayBreakfast:breakfastStock.same}):null;
-   function produce(stock,production,carry,tasty,potOdds,collectible){
+   // X01: reconstruct only the current collection interval. The previous
+   // forecast is evidence of modeled exposure, never of observed stock.
+   // Prep skills already have independent seeds and must not be replayed twice.
+   const active=old[anchorIndex],partial=previous?.plan?.kind==='F5_PARTIAL_PLAN_V119';
+   const continuous=!initial&&collected[anchorIndex]&&validForecast(active)&&
+    reusableHistory(previous?.plan,ctx)&&Date.parse(active.energyForecast.from)<=anchor;
+   function intervalHeld(){
+    const result=new Map(opening?.pending?.held);
+    if(!continuous)return result;
+    const origin=Date.parse(opening?.from??previous.plan.anchorAt??active.energyForecast.from);
+    const first=active.slot==='sleep'?anchorIndex-1:anchorIndex;
+    for(let i=first;i<=anchorIndex;i++){
+     const w=old[i];
+     if(!validForecast(w))continue;
+     const hours=(Math.min(anchor,Date.parse(w.endsAt))-Math.max(origin,Date.parse(w.startsAt)))/HOUR;
+     if(!(hours>0))continue;
+     for(const id of w.team){
+      if(!active.team.includes(id)||prepEffects.has(id))continue;
+      result.set(id,productionRates(id,w.team,hours,w.slot,result).held);
+     }
+    }
+    return result;
+   }
+   const activeHeld=intervalHeld();
+   // Only F5 spreads a collection's direct energy across the active row.
+   // F4 instant skill belongs to the preceding tap and stays in 'before'.
+   function remainingDirect(total){
+    if(!continuous||!partial)return total;
+    const e=active.energyForecast,end=Date.parse(active.endsAt);
+    if(active.slot==='sleep'&&previous.plan.prepForecastFrom&&
+       Date.parse(previous.plan.prepForecastFrom)<=Date.parse(active.startsAt)){
+     const frozen=elapsedPart(active,anchor,true).skill;
+     if(frozen>total+1e-8)throw Error('F5_SKILL_HISTORY_CONFLICT');
+     return Math.max(0,total-frozen);
+    }
+    // A partial day can already contain an earlier F4 tap or an earlier
+    // basis in its frozen prefix. Only its unchanged spread is divisible.
+    return e.spread.skill*((end-anchor)/(end-Date.parse(e.from)));
+   }
+   function produce(stock,production,carry,tasty,potOdds,collectible,night){
     const got={...stock},items=Object.fromEntries(foods.map(f=>[f,0]));
     let berry=0,skillEnergy=0,magnetReference=0,magnetUnpriced=0,afterTaste=tasty,afterPot=potOdds;
     const draws=[];
     for(const {rates,perCast} of production){
      const {own,r,raw,help,eligibleHelps,casts}=rates;
      if(help>eligibleHelps)berry+=(help-eligibleHelps)*raw.berryCountPerBerryHelp*own.berryEnergyPerItem;
+     // X02: uncollected regular items are forfeited at the night switch.
+     // The full-bag berry tail above is automatic. Terminal production has
+     // no in-week next tap and keeps the existing E12-02 accounting.
+     if(night&&!night.includes(own.id))continue;
      berry+=eligibleHelps*r.berryEnergyPerHelp;
      if(collectible&&perCast>0&&casts>0)skillEnergy+=casts*perCast;
      if(m1&&collectible&&deps.skillValues.isIngredientMagnet?.(own.skillCode)&&casts>0){
@@ -605,7 +648,7 @@
     // No observed zero count is inferred or written into the adopted plan.
     const start=opening?.pending??opening;
     let beam=[{stock:{...inventory},heldDraws:[],draws:[],energy:0,magnetReference:0,magnetUnpriced:0,slots:[],signature:'',prefCount:{},
-     held:start?.held,tasty:start?.tasty??null,potOdds:start?.potOdds??new Map([[0,1]])}];
+     held:activeHeld,tasty:start?.tasty??null,potOdds:start?.potOdds??new Map([[0,1]])}];
     for(let i=anchorIndex;i<29;i++){
      const w=clock.windows[i],future=i>anchorIndex;
      const remaining=Math.max(0,(Date.parse(w.endsAt)-
@@ -628,7 +671,7 @@
       return team.map(id=>({rates:productionRates(id,team,hours,slot,prior),perCast:directPerCast(id,team)}));
      }
      const daytimeProduction=tap?new Map(teams.map(team=>{
-      const production=project(team,remaining,w.slot,future?null:start?.held);
+      const production=project(team,remaining,w.slot,future?null:activeHeld);
       const held=new Map(production.map(({rates})=>[rates.own.id,rates.held]));
       const overnight=night?project(night,clock.windows[i+1].hours,'sleep',held):null;
       return [team,{production,overnight,held}];
@@ -697,7 +740,8 @@
        }
        for(const {team,production,pendingTeamHelp,held,overnight,pendingCredit} of teamProduction){
         const estimated=produce(eaten,production,
-         w.source==='PREVIOUS_WEEK_SLEEP',afterMeal,afterPot,collectible);
+         w.source==='PREVIOUS_WEEK_SLEEP',afterMeal,afterPot,collectible,night);
+        if(!future&&collectible)estimated.skillEnergy=remainingDirect(estimated.skillEnergy);
         const row=future||initial?{...old[i],team:[...team],recipeId:dish?.id||null}:
          {...old[i]};
         if(future||initial){
@@ -879,7 +923,9 @@
     canAdopt:true,writesSavedData:false,
     scopeNote:m1?'Lv70料理・大成功・料理チャンス・確認済みイベント倍率を含む残期間の軽量参考計算。過去の採用作戦は実績未確認':
      '現在庫からACTIVE残部と未来のみ参考試算。経過済み編成と料理は旧採用予測であり、実績未確認'});
-  }catch(_){return fail('F5_REFERENCE_INPUT_OR_MODEL_INVALID');}
+  }catch(error){
+   return fail(error?.message==='F5_SKILL_HISTORY_CONFLICT'?error.message:'F5_REFERENCE_INPUT_OR_MODEL_INVALID');
+  }
  }
  function shape(p,clock,recipes,initialAdoption=false){
   const validOmissions=keys=>keys===undefined||Array.isArray(keys)&&keys.length>0&&

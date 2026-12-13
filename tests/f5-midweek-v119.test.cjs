@@ -1169,3 +1169,31 @@ test('F13 F5 Sunday active direct skill matches F4 ten-help collection and exclu
  assert.equal(result.slots[27].energyForecast.spread.skill,0);
  assert.equal(result.slots[28].energyForecast.spread.skill,0);
 });
+
+test('X02 two departures lose ordinary pocket contents, not automatic berries or observed apples',()=>{
+ const f=make(),at='2026-11-21T18:00:00+09:00';
+ const roster=profiles.map((p,i)=>({...p,carryLimit:4,berryEnergyPerItem:100,
+  ratesByTeammateBonus:p.ratesByTeammateBonus.map(r=>({...r,
+   berryItemsPerHelp:1,berryCountPerBerryHelp:2,berryEnergyPerHelp:100,
+   ingredientCountsPerHelp:{apple:i===2||i===3?1:0},skillProbabilityPerEligibleHelp:0}))}));
+ const catalog=recipes.map(r=>({...r,requirements:{apple:4}}));
+ const run=(stay,apples)=>{
+  const inventoryValues={...f.ctx.inventoryValues,[dict.apple]:apples};
+  const c={...f.ctx,autoSleep:false,clock:clock.build(W,at),inventorySavedAt:at,inventoryValues};
+  const plan=mid.reference(c,f.previous,identity,{...deps,storage:f.storage,recipes:catalog,
+   manualNights:Array(7).fill(stay?[2,3,4,5,6]:[0,1,4,5,6]),
+   roster:{adapt:()=>({status:'READY',sourceCommit:COMMIT,profiles:roster})}});
+  assert.equal(plan.status,'PROVISIONAL',plan.reason);
+  assert.equal(inventoryValues[dict.apple],apples);
+  return plan.slots;
+ };
+ const lost=run(false,0),kept=run(true,0);
+ const tail=(6/.45-2)*200*2+(6/.45-4)*200*3;
+ // Three other pockets remain, all five automatic tails are credited.
+ assert(Math.abs(lost[23].energyForecast.spread.berry-tail-1200)<1e-8);
+ // In the control the healer leaves, so two 2-item pockets replace one 4-item pocket.
+ assert(Math.abs(kept[23].energyForecast.spread.berry-tail-1200)<1e-8);
+ assert.equal(lost[25].recipeId,null);
+ assert(kept[25].recipeId);
+ assert(run(false,4)[25].recipeId);
+});

@@ -179,16 +179,46 @@
    const upper=integer(lo+1);
    for(let i=0;i<=cap;i++)mass[i]=(1-fraction)*mass[i]+fraction*upper[i];
   }
-  return {mass,mean:mass[1]+(cap===2?2*mass[2]:0)};
+  return stockResult(mass,cap);
+ }
+ const STOCK_EPS=1e-12;
+ function checkedMass(stock,cap){
+  const mass=stock?.mass;
+  if(!Array.isArray(mass)||mass.length!==cap+1)throw RangeError('INVALID_SKILL_MASS');
+  let sum=0,mean=0;
+  for(let i=0;i<=cap;i++){
+   const v=mass[i];
+   if(!Object.hasOwn(mass,i)||!Number.isFinite(v)||v<0||v>1+STOCK_EPS)
+    throw RangeError('INVALID_SKILL_MASS');
+   sum+=v;
+   mean+=i*v;
+  }
+  if(Math.abs(sum-1)>STOCK_EPS||mean>cap+STOCK_EPS||
+   ('mean' in stock&&(!Number.isFinite(stock.mean)||stock.mean<0||
+    stock.mean>cap+STOCK_EPS||Math.abs(stock.mean-mean)>STOCK_EPS)))
+   throw RangeError('INVALID_SKILL_MASS');
+  return sum===1?mass:mass.map(v=>v/sum);
+ }
+ function stockResult(mass,cap){
+  let mean=mass[1]+(cap===2?2*mass[2]:0);
+  if(mean>cap){
+   // Only correct a verified floating-point overshoot. Keep tiny tails.
+   mass=checkedMass({mass,mean},cap);
+   mean=mass[1]+(cap===2?2*mass[2]:0);
+   if(mean>cap){
+    mass[cap]=(cap-(cap===2?mass[1]:0))/cap;
+    mean=mass[1]+(cap===2?2*mass[2]:0);
+   }
+  }
+  return {mass,mean};
  }
  function combineStock(a,b,cap){
-  if((cap!==1&&cap!==2)||![a,b].every(x=>x?.mass?.length===cap+1&&
-    x.mass.every(v=>Number.isFinite(v)&&v>=0)&&Math.abs(x.mass.reduce((s,v)=>s+v,0)-1)<=1e-12))
-   throw RangeError('INVALID_SKILL_MASS');
+  if(cap!==1&&cap!==2)throw RangeError('INVALID_SKILL_MASS');
+  const left=checkedMass(a,cap),right=checkedMass(b,cap);
   const mass=Array(cap+1).fill(0);
   for(let i=0;i<=cap;i++)for(let j=0;j<=cap;j++)
-   mass[Math.min(cap,i+j)]+=a.mass[i]*b.mass[j];
-  return {mass,mean:mass[1]+(cap===2?2*mass[2]:0)};
+   mass[Math.min(cap,i+j)]+=left[i]*right[j];
+  return stockResult(mass,cap);
  }
  // Keep only the last equal-rate run and a saturated prefix until the tap.
  function appendStock(prior,n,p,cap){
