@@ -956,6 +956,12 @@ test('X01 F4 to F5 preserves one collection through repeated active adoptions',(
   const expected=oracle(22.128915115751248,.0813*boost).mean*10287;
   for(const time of [saturday,...['00:00','03:45','07:29','07:30'].map(t=>'2026-12-13T'+t+':00+09:00')]){
    const ctx=at(time);
+   if(time.includes('00:00:00+09:00')){
+    const direct=remaining(at('2026-12-13T03:45:00+09:00'),prior,storage,true,{manualNights,extraFoodRerank:true});
+    assertProposal(direct);
+    close(direct.slots[24].energyForecast.before.skill,expected/2);
+    close(direct.slots[24].energyForecast.spread.skill,expected/2);
+   }
    const plan=remaining(ctx,prior,storage,true,{manualNights,extraFoodRerank:true});
    assertProposal(plan);
    const w=plan.slots[24].energyForecast;
@@ -1051,6 +1057,128 @@ test('X01 initial partial sleep keeps one-stock, Burst, support and draw exposur
   if(!first)first={total,receipt,draw:draws[0]};
   close(total,first.total);close(receipt,first.receipt);close(draws[0],first.draw);
   const saved=deps.mid.adopt(storage,ctx,plan,identity,commit,deps.recipes,ctx.clock,deps.store);
+  assert.equal(saved.status,'ADOPTED',saved.reason);
+  prior=deps.mid.read(storage,ctx,identity,commit,deps.recipes,ctx.clock,deps.store);
+  assert.equal(prior.status,'ADOPTED');
+ }
+});
+
+function r1Fixture(boost,night){
+ const items=[...soloHealers,v177Skills[0],v177Tasty[0],v177Ingredients[0],v177Ingredients[4]];
+ const manualNights=Array(7).fill([0,2,3,4,5]);
+ const {identity,storage,commit}=f13Storage(items);
+ const settings={food:'salad',source:boost===1?null:v177Event({skillTrigger:boost})};
+ function at(t){
+  const time=(night&&t<'12:00'?'2026-12-13T':'2026-12-12T')+t+':00+09:00';
+  const c=v177Context(items,time,settings);
+  c.inputBasis={box:'a'.repeat(64)};c.fields.camp=true;c.inventoryRevision=time;
+  return c;
+ }
+ const key=deps.mid.key(at('12:00'));
+ const read=c=>deps.mid.read(storage,c,identity,commit,deps.recipes,c.clock,deps.store);
+ const propose=c=>remaining(c,storage.getItem(key)?read(c):null,storage,true,{manualNights,extraFoodRerank:true});
+ function adopt(c,p=propose(c)){
+  assertProposal(p);
+  const saved=deps.mid.adopt(storage,c,p,identity,commit,deps.recipes,c.clock,deps.store);
+  assert.equal(saved.status,'ADOPTED',saved.reason);
+  assert.equal(read(c).plan.actualObservedCount,0);
+  return saved.plan.slots[p.anchorIndex].energyForecast;
+ }
+ return {at,key,storage,read,propose,adopt};
+}
+test('X01-R1 cabdf697 partial day and sleep spreads: subtract, stop and recover',()=>{
+ // Recorded from two actual cabdf697 adoptions. Pin only the faulty spread
+ // so CI needs neither a git history nor a copy of the old engine.
+ for(const [boost,night,total,legacy] of [
+  [1.8,false,18775.086293522974,16603.711504551346],[1,false,14337.330696153229,11427.707538340494],
+  [1.8,true,16405.590852874415,11698.318461314831],[1,true,11211.920522317037,7089.94616708494]]){
+  const {at,key,storage,propose,adopt}=r1Fixture(boost,night);
+  close(adopt(at(night?'01:00':'12:00')).spread.skill,total);
+  const second=adopt(at(night?'03:45':'15:00'));
+  const old=JSON.parse(storage.getItem(key)),i=old.anchorIndex;
+  old.slots[i].energyForecast.spread.skill=legacy;
+  const raw=JSON.stringify(old);
+  storage.setItem(key,raw);
+  const c=at(night?'03:46':'15:01'),safe=propose(c);
+  assertProposal(safe);
+  const e=safe.slots[i].energyForecast;
+  close(e.knownBefore.skill,second.knownBefore.skill+legacy/(night?225:180));
+  close(e.spread.skill,total-e.knownBefore.skill);
+  if(!night&&boost===1.8)close(e.spread.skill,9295.300305069535);
+  const late=at(night?'07:29':'17:59');
+  for(const conditionRevision of ['c','resaved']){
+   const stopped=propose({...late,conditionRevision});
+   assert.equal(stopped.reason,'F5_SKILL_HISTORY_CONFLICT');
+   assert.equal(storage.getItem(key),raw);
+  }
+  const after=at(night?'07:30':'18:00');
+  adopt(after);
+  assert.deepEqual(JSON.parse(storage.getItem(key)).slots[i].energyForecast,old.slots[i].energyForecast);
+ }
+});
+test('X01-R1 revision, ambiguous origin and absolute energy tolerance',()=>{
+ const {at,key,storage,propose,adopt}=r1Fixture(1.8,false);
+ const total=adopt(at('12:00')).spread.skill;
+ const c={...at('13:00'),conditionRevision:'resaved'};
+ const one=adopt(c);
+ close(one.knownBefore.skill,total/6);close(one.spread.skill,total*5/6);
+ const next={...at('14:00'),conditionRevision:'resaved'};
+ const two=adopt(next);
+ close(two.knownBefore.skill,total/3);close(two.spread.skill,total*2/3);
+ const raw=storage.getItem(key);
+ for(const delta of [{fields:{...next.fields,camp:false}},{conditionRevision:'new',inputBasis:null},
+  {conditionRevision:'new',inputBasis:{box:'b'.repeat(64)}}]){
+  assert.equal(propose({...next,...delta}).reason,'F5_SKILL_HISTORY_UNVERIFIED');
+  assert.equal(storage.getItem(key),raw);
+ }
+ const unknown=JSON.parse(raw);
+ unknown.prepForecastFrom=unknown.anchorAt;
+ storage.setItem(key,JSON.stringify(unknown));
+ assert.equal(propose(next).reason,'F5_SKILL_HISTORY_UNVERIFIED');
+ delete unknown.prepForecastFrom;
+ storage.setItem(key,JSON.stringify(unknown));
+ assert.equal(propose(next).reason,'F5_SKILL_HISTORY_UNVERIFIED');
+ for(const diff of [5e-9,2e-8]){
+  const prior=JSON.parse(raw);
+  prior.slots[prior.anchorIndex].energyForecast.knownBefore.skill=total+diff;
+  storage.setItem(key,JSON.stringify(prior));
+  const p=propose(next);
+  if(diff<1e-8){assertProposal(p);assert.equal(p.slots[p.anchorIndex].energyForecast.spread.skill,0);}
+  else assert.equal(p.reason,'F5_SKILL_HISTORY_CONFLICT');
+ }
+ storage.setItem(key,raw);
+ const last=adopt({...at('17:59'),conditionRevision:'resaved'});
+ close(last.spread.skill,total/360);
+ adopt(at('18:00'));
+});
+test('X01-R1 F4 preceding tap stays frozen outside the current day interval',()=>{
+ const items=[...soloHealers,v177Skills[0],v177Tasty[0],v177Ingredients[0],v177Ingredients[4]];
+ const manualNights=Array(7).fill([0,2,3,4,5]);
+ const settings={food:'salad',source:v177Event({skillTrigger:1.8})};
+ const {identity,storage,commit}=f13Storage(items);
+ function at(time){
+  const c=v177Context(items,time,settings);
+  c.fields.camp=true;c.autoSleep=false;c.inventoryRevision=time;
+  return c;
+ }
+ const c=at(PRE),proposal=full(c,true,{extraFoodRerank:true},{manualNights}).result;
+ assertProposal(proposal);
+ let prior=deps.store.adopt(storage,c,proposal,identity,commit,deps.recipes,c.clock,null);
+ assert.equal(prior.status,'ADOPTED');
+ const instant=prior.slots[22].energyForecast.instant.skill;
+ assert(instant>0);
+ let total;
+ for(const t of ['13:00','14:00','17:59','18:00']){
+  const ctx=at('2026-12-12T'+t+':00+09:00');
+  const p=remaining(ctx,prior,storage,true,{manualNights,extraFoodRerank:true});
+  assertProposal(p);
+  const e=p.slots[22].energyForecast;
+  if(total===undefined){
+   close(e.before.skill,instant);total=e.spread.skill;assert(total>0);
+  }
+  close(e.before.skill+e.spread.skill,instant+total);
+  if(t==='17:59')close(e.spread.skill,total/300);
+  const saved=deps.mid.adopt(storage,ctx,p,identity,commit,deps.recipes,ctx.clock,deps.store);
   assert.equal(saved.status,'ADOPTED',saved.reason);
   prior=deps.mid.read(storage,ctx,identity,commit,deps.recipes,ctx.clock,deps.store);
   assert.equal(prior.status,'ADOPTED');

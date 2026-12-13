@@ -26,10 +26,20 @@
   ...(c.openingPotExtra!=null||c.openingTastyExtra!=null?
    [['ACTUAL_PREP_SKILLS',c.openingPotExtra??null,c.openingTastyExtra??null]]:[])]);
  function reusableHistory(plan,ctx){
-  if(plan?.conditionRevision!==ctx.conditionRevision)return false;
+  // Inventory revisions are not production inputs. A condition re-save
+  // additionally needs the same owner and verified stable-ID/ability hash.
+  if(plan?.conditionRevision!==ctx.conditionRevision&&
+   (!plan?.conditionRevision||!ctx.conditionRevision||plan.weekStart!==ctx.weekStart||
+    plan.eventId!==ctx.eventId||!/^[0-9a-f]{64}$/.test(plan.inputBasis?.box)||
+    plan.inputBasis.box!==ctx.inputBasis?.box))return false;
   try{
    const saved=JSON.parse(plan.planningBasis);
-   return Array.isArray(saved)&&JSON.stringify(saved.slice(0,5))===JSON.stringify(productionBasis(ctx));
+   if(!Array.isArray(saved)||saved.length<5)return false;
+   // Replay uses the locked team in each saved row. The selection mode
+   // for future nights does not alter any member of those teams.
+   const current=productionBasis(ctx);
+   if(typeof saved[3]==='boolean')current[3]=saved[3];
+   return JSON.stringify(saved.slice(0,5))===JSON.stringify(current);
   }catch(_){return false;}
  }
  const boundedInput=(value,max)=>value==null||Number.isSafeInteger(value)&&value>=0&&value<=max;
@@ -247,16 +257,16 @@
    const rootRaw=deps.storage?.getItem(oldKey(deps.store,ctx));
    const partialRaw=deps.storage.getItem(key(ctx));
    const unplanned=previous?.plan?.firstAnchorIndex;
+   const rootPlan=initial?null:JSON.parse(rootRaw);
    if(initial){
     if(rootRaw!==null||partialRaw!==null)return fail('F5_EXISTING_ADOPTION_REQUIRED');
    }else{
     if(!rootRaw&&!Number.isInteger(unplanned))return fail('F5_ORIGINAL_ADOPTION_MISSING');
-    const original=JSON.parse(rootRaw);
-    if(rootRaw&&(original.kind!=='REAL_BOX_PLAN_V112'||original.weekStart!==ctx.weekStart||
-     original.eventId!==ctx.eventId||typeof original.revision!=='string'))
+    if(rootRaw&&(rootPlan.kind!=='REAL_BOX_PLAN_V112'||rootPlan.weekStart!==ctx.weekStart||
+     rootPlan.eventId!==ctx.eventId||typeof rootPlan.revision!=='string'))
      return fail('F5_ORIGINAL_OWNER_INVALID');
     if(previous.plan?.kind==='F5_PARTIAL_PLAN_V119'&&
-       previous.plan.rootPlanRevision!==(original?.revision??null))
+       previous.plan.rootPlanRevision!==(rootPlan?.revision??null))
      return fail('F5_PREVIOUS_PLAN_ROOT_CHANGED');
     if(partialRaw!==null&&previous.plan?.kind!=='F5_PARTIAL_PLAN_V119')
      return fail('F5_LATEST_ADOPTION_NOT_LOADED');
@@ -518,20 +528,42 @@
     return result;
    }
    const activeHeld=intervalHeld();
-   // Only F5 spreads a collection's direct energy across the active row.
-   // F4 instant skill belongs to the preceding tap and stays in 'before'.
-   function remainingDirect(total){
-    if(!continuous||!partial)return total;
-    const e=active.energyForecast,end=Date.parse(active.endsAt);
-    if(active.slot==='sleep'&&previous.plan.prepForecastFrom&&
-       Date.parse(previous.plan.prepForecastFrom)<=Date.parse(active.startsAt)){
-     const frozen=elapsedPart(active,anchor,true).skill;
-     if(frozen>total+1e-8)throw Error('F5_SKILL_HISTORY_CONFLICT');
-     return Math.max(0,total-frozen);
+   // A first F5 adoption over an active F4 row folds the preceding tap
+   // into before. Once F5 has planned an earlier row, later rows start
+   // with no such credit. Compare the immutable prefix in stable-ID space.
+   const historyUnknown=()=>{throw Error('F5_SKILL_HISTORY_UNVERIFIED');};
+   function frozenDirect(){
+    if(!partial||!collected[anchorIndex]||active.slot==='evening'||!validForecast(active))return 0;
+    const e=active.energyForecast,elapsed=elapsedPart(active,anchor,true);
+    if(!elapsed||e.instant.skill!==0)return historyUnknown();
+    let preceding=0;
+    if(rootPlan&&previous.plan.anchorIndex===anchorIndex&&e.before?.skill>0){
+     const root=rootPlan.slots[anchorIndex];
+     if(!validForecast(root))return historyUnknown();
+     if(root.energyForecast.instant.skill>0&&
+        rootPlan.slots.slice(0,anchorIndex).every((w,i)=>
+         JSON.stringify(w.energyForecast)===JSON.stringify(old[i].energyForecast))){
+      if(!clockFields(root,active)||!sameLine(root.teamIds,previous.plan.slots[anchorIndex].teamIds)||
+         e.before.skill<root.energyForecast.instant.skill)return historyUnknown();
+      preceding=root.energyForecast.instant.skill;
+     }
     }
-    // A partial day can already contain an earlier F4 tap or an earlier
-    // basis in its frozen prefix. Only its unchanged spread is divisible.
-    return e.spread.skill*((end-anchor)/(end-Date.parse(e.from)));
+    // The latest anchor alone cannot identify a partial interval's
+    // original start. Do not restart from empty over an existing credit.
+    const frozen=elapsed.skill-preceding;
+    if(frozen>0&&!continuous)return historyUnknown();
+    if(frozen>0&&previous.plan.anchorIndex===anchorIndex){
+     const origin=Date.parse(previous.plan.prepForecastFrom);
+     const prior=(e.before??e.knownBefore)?.skill??0;
+     if(!Number.isFinite(origin)||origin>Date.parse(e.from)||
+        prior>preceding&&origin===Date.parse(e.from))return historyUnknown();
+    }
+    return frozen;
+   }
+   const frozen=frozenDirect();
+   function remainingDirect(total){
+    if(frozen>total+1e-8)throw Error('F5_SKILL_HISTORY_CONFLICT');
+    return Math.max(0,total-frozen);
    }
    function produce(stock,production,carry,tasty,potOdds,collectible,night){
     const got={...stock},items=Object.fromEntries(foods.map(f=>[f,0]));
@@ -924,7 +956,8 @@
     scopeNote:m1?'Lv70料理・大成功・料理チャンス・確認済みイベント倍率を含む残期間の軽量参考計算。過去の採用作戦は実績未確認':
      '現在庫からACTIVE残部と未来のみ参考試算。経過済み編成と料理は旧採用予測であり、実績未確認'});
   }catch(error){
-   return fail(error?.message==='F5_SKILL_HISTORY_CONFLICT'?error.message:'F5_REFERENCE_INPUT_OR_MODEL_INVALID');
+   return fail(['F5_SKILL_HISTORY_CONFLICT','F5_SKILL_HISTORY_UNVERIFIED'].includes(error?.message)?
+    error.message:'F5_REFERENCE_INPUT_OR_MODEL_INVALID');
   }
  }
  function shape(p,clock,recipes,initialAdoption=false){
