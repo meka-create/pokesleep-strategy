@@ -385,6 +385,13 @@ def main():
         assert not details.locator('.m2-reserve').is_visible()
         adopted=page.locator('#slots').inner_text()
         assert 'サーナイト' in adopted or 'ニンフィア' in adopted,adopted[:500]
+        # M15-F: remove repeated per-slot forecast disclaimers only.
+        def no_slot_forecast_notes(view,selector):
+            text=view.locator(selector).inner_text()
+            for note in ('初回提案前のため未評価','以前に採用した予測（実績は未確認・再計算対象外）',
+                         '現在の時間枠：在庫確定後の残り時間だけ試算'):
+                assert note not in text,(selector,note)
+        no_slot_forecast_notes(page,'#slots')
         saved=page.evaluate('''() => {
           const k='pokesleep-strategy-f4c-v112:plan:2026-11-16:manual%3A2026-11-16';
           const v=JSON.parse(localStorage.getItem(k)||'null');
@@ -1108,6 +1115,11 @@ def main():
             ex_page.wait_for_function('k=>Boolean(localStorage.getItem(k))',arg=partial_key)
             after_ex=ex_page.evaluate('k=>JSON.parse(localStorage.getItem(k))',partial_key)
             assert after_ex['slots'][1]['energyForecast']==before_ex['slots'][1]['energyForecast']
+            ex_page.locator('#day-nav [aria-label="月曜日"]').click()
+            no_slot_forecast_notes(ex_page,'#slots')
+            assert ex_page.locator('#slots .mini-roster .avatar').count()>0
+            ex_page.locator('#day-nav [aria-label="水曜日"]').click()
+            no_slot_forecast_notes(ex_page,'#slots')
             ex_next.wait_for(state='hidden')
             assert json.loads(after_ex['planningBasis'])[-1]==['ACTUAL_PREP_SKILLS',7,35]
             if not source:
@@ -1240,6 +1252,11 @@ def main():
                 ex_page.locator('#review-dialog .forecast-heading').get_by_text('残期間予測総エナジー').wait_for(timeout=4000)
             except Exception as exc:
                 raise AssertionError((ex_page.locator('#e3-warning').text_content(), ex_page.locator('#review-dialog').get_attribute('open'), ex_page.locator('#review-dialog .forecast-heading').all_text_contents())) from exc
+            ex_page.locator('#review-day-nav [aria-label="月曜日"]').click()
+            no_slot_forecast_notes(ex_page,'#review-slots')
+            assert ex_page.locator('#review-slots [data-slot="morning"] .meal').inner_text()=='未評価'
+            ex_page.locator('#review-day-nav [aria-label="水曜日"]').click()
+            no_slot_forecast_notes(ex_page,'#review-slots')
             ex_page.locator('#review-adopt').click()
             ex_page.wait_for_function('k=>Boolean(localStorage.getItem(k))',arg=partial_key)
             first=ex_page.evaluate('k=>JSON.parse(localStorage.getItem(k))',partial_key)
@@ -1249,6 +1266,11 @@ def main():
                        for w in first['slots'][:first['anchorIndex']])
             ex_page.reload(wait_until='domcontentloaded')
             ex_page.locator('#week-content').wait_for(state='visible')
+            ex_page.locator('#day-nav [aria-label="月曜日"]').click()
+            no_slot_forecast_notes(ex_page,'#slots')
+            assert ex_page.locator('#slots [data-slot="morning"] .meal').inner_text()=='未評価'
+            ex_page.locator('#day-nav [aria-label="水曜日"]').click()
+            no_slot_forecast_notes(ex_page,'#slots')
             # Switching to the other EX clears volatile weekly selections.
             next_field='シアンの砂浜EX' if field=='ワカクサ本島EX' else 'ワカクサ本島EX'
             ex_page.evaluate("""field=>{

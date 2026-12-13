@@ -572,10 +572,6 @@ function drawSlots(parent,visible,day){
     section.append(details);
    }else section.append(textNode('div',name,'meal'));
   }
-  if(w.windowPhase==='PAST_FORECAST_ONLY')section.append(textNode('p',
-   w.teamIndices.length?'以前に採用した予測（実績は未確認・再計算対象外）':'初回提案前のため未評価','hint'));
-  if(w.windowPhase==='ACTIVE_REMAINDER')section.append(textNode('p',
-   '現在の時間枠：在庫確定後の残り時間だけ試算','hint'));
   parent.append(section);
  }
  root.PokeSprite?.enhance(parent);
