@@ -169,10 +169,16 @@
  }));
  // Stable IDs are the only persisted keys. Resolve to original row positions
  // once per verified snapshot, before any ranking or candidate truncation.
- function exclusions(box,ids){
+ function exclusionList(box){
   const list=Object.hasOwn(box,'excludedIds')?box.excludedIds:[];
-  const selected=new Set(Array.isArray(list)?list:[]);
-  if(!Array.isArray(list)||selected.size!==list.length||list.length>ids.length)
+  if(!Array.isArray(list))throw Error('INVALID_EXCLUDED_IDS');
+  return list;
+ }
+ // Only non-empty lists require stable-ID verification. Invalid types throw.
+ const hasExclusions=box=>exclusionList(box).length>0;
+ function exclusions(box,ids){
+  const list=exclusionList(box),selected=new Set(list);
+  if(selected.size!==list.length||list.length>ids.length)
    throw Error('INVALID_EXCLUDED_IDS');
   const excludedIndices=new Set();
   ids.forEach((id,i)=>{if(selected.has(id))excludedIndices.add(i);});
@@ -538,7 +544,7 @@
    const old=entry(storage,LEDGER);
    const previous=JSON.parse(expected)??{},rows=previous.items??[];
    const verified=rows.length?await verifyExistingIdentities(storage,rows,deps):null;
-   if(Object.hasOwn(previous,'excludedIds')&&
+   if(hasExclusions(previous)&&
     (verified?.status!=='IDENTITIES_READY'||verified.ledgerRevision!==old.raw))throw Error('BOX_CHANGED');
    const salt=old.value?.salt||hex(crypto.getRandomValues(new Uint8Array(16)));
    const before=rows.length?await hashes(rows,salt,crypto):[];
@@ -946,7 +952,7 @@
  }
  return Object.freeze({PREFIX,LEDGER,SLEEP_GLOBAL,PREPARATION_SKILLS,readSkills,readSkillOrigins,saveSkills,preparationSkillBasis,key,identities,verifyExistingIdentities,createRecord,
   readPlan,adopt,adoptionTeamIssue,readPot,savePot,readSleep,saveSleep,migrateSleep,readCarry,saveCarry,planShape,
-  planSourcesReason,displaySnapshot,displayAt,historicalIdentity,protectLegacyDisplays,replaceBox,setExcluded,commitLocal,boxLock,
+  planSourcesReason,displaySnapshot,displayAt,historicalIdentity,protectLegacyDisplays,replaceBox,setExcluded,hasExclusions,commitLocal,boxLock,
   SHARED_UNDO,boxBasis,ability,sharedUndoGuard,recoverBox,BOX_PENDING,
   UNDO_PENDING,undoPending,guardUndoScreen,commitUndo,recoverUndo});
 });

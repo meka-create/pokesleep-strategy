@@ -69,26 +69,39 @@ function showRecommendations(source,items){
 async function refreshProduction(ctx,base,token){
  const bridge=window.PokeF3ProductionScenario;
  if(!bridge){productionDetails.hidden=true;return;}
- let box;
+ let box,boxRevision,excludedIndices,verifiedLedger;
  try{
   const raw=localStorage.getItem('pokesleep-strategy-e7-box-v1');
+  boxRevision=raw;
   if(!raw){productionBody.textContent='ボックスにポケモンを登録してください。';return;}
   box=JSON.parse(raw);
   if(box?.version!==1||!Array.isArray(box.items))throw Error('BOX_SCHEMA');
+  if(window.PokeF4CRealStoreV112.hasExclusions(box)){
+   productionBody.textContent='ボックスを照合中…';
+   const refs=await window.PokeF4CRealStoreV112.verifyExistingIdentities(localStorage,box.items,{
+    identity:window.PokeF4CStableBoxIDs,crypto:window.crypto});
+   if(token!==renderToken)return;
+   if(refs.status!=='IDENTITIES_READY'||refs.boxRaw!==raw){
+    productionBody.textContent='ボックスの個体IDと提案対象外の設定を照合できません。';return;
+   }
+   excludedIndices=refs.excludedIndices;
+   verifiedLedger=refs.ledgerRevision;
+  }
   if(!box.items.length){productionBody.textContent='ボックスにポケモンを登録してください。';return;}
- }catch(_){productionDetails.hidden=false;productionBody.textContent='ボックス情報を確認してください。';return;}
+ }catch(_){
+  if(token!==renderToken)return;
+  productionDetails.hidden=false;productionBody.textContent='ボックス情報と提案対象外の設定を確認してください。';return;
+ }
  productionDetails.hidden=false;productionBody.textContent='候補を計算中…';
  try{
   const deps=await sourceModels();
   if(token!==renderToken)return;
-  let result,excludedIndices;
-  if(Object.hasOwn(box,'excludedIds')){
-   const refs=await window.PokeF4CRealStoreV112.verifyExistingIdentities(localStorage,box.items,{
-    identity:window.PokeF4CStableBoxIDs,crypto:window.crypto});
-   if(token!==renderToken)return;
-   if(refs.status!=='IDENTITIES_READY')throw Error('BOX_NOT_VERIFIED');
-   excludedIndices=refs.excludedIndices;
+  if(localStorage.getItem('pokesleep-strategy-e7-box-v1')!==boxRevision||
+   verifiedLedger!==undefined&&localStorage.getItem(window.PokeF4CRealStoreV112.LEDGER)!==verifiedLedger){
+   lastRequestedToken=0;
+   productionBody.textContent='ボックスが変更されました。候補を開き直してください。';return;
   }
+  let result;
   if(ctx.event.ex||ctx.event.official){
    const lite=window.PokeM1LiteEnergyV128,master=window.PokeMaster,event=ctx.event;
    const roster=window.PokeF4F1RosterAdapter.adapt({items:box.items,camp:ctx.camp,
@@ -225,6 +238,7 @@ function drawGoals(goals){
 // Never create/reconcile stable IDs from Prep, never rewrite a plan/inventory.
 // When the cooking schedule, Box, owner, source or revision disagrees, the
 // v120 capacity-safe conservative target remains visible.
+let watchedPlan=null;
 async function applyAdoptedOpening(ctx,base,token){
  const Store=window.PokeF4CRealStoreV112,Bridge=window.PokeF4BE7ReadOnly;
  const Clock=window.PokeF4BGameWeek,IDs=window.PokeF4CStableBoxIDs;
@@ -236,7 +250,9 @@ async function applyAdoptedOpening(ctx,base,token){
  if(base.preparationMode==='ALTERNATIVE_WEEKLY_FOOD'&&
   base.alternativeCategories>1)return;
  const k=Store.key('plan',ctx.week,ctx.id);
- if(!localStorage.getItem(k))return;
+ // Track this event even before its first adoption and after deletion.
+ watchedPlan={key:k,raw:localStorage.getItem(k)};
+ if(!watchedPlan.raw)return;
  const explanation=(message)=>{
   if(token!==renderToken)return;
   status.textContent=message;
@@ -289,6 +305,7 @@ async function applyAdoptedOpening(ctx,base,token){
    if(adjusted?.status!=='ROSTER_READY'){
     explanation('イベント食材補正または個体スキルLvを照合できないため、生産予測は未控除です。');return;
    }
+   if(localStorage.getItem(k)!==watchedPlan.raw)return;
    const adopted=Store.readPlan(localStorage,c,ids,roster.sourceCommit,
    window.PokeRecipes,c.clock);
   if(adopted.status!=='ADOPTED'||adopted.plan?.inputBasis?.exclusions!==ids.exclusionKey||
@@ -352,6 +369,7 @@ function syncFreeCapacity(goals,bag){
 }
 function render(){
  const token=++renderToken;
+ watchedPlan=null;
  if(window.PokeF4CRealStoreV112&&!window.PokeF4CRealStoreV112.guardUndoScreen(window))return;
  try{
   const ctx=readContext();
@@ -391,7 +409,14 @@ const rerender=()=>queueMicrotask(render);
  window.addEventListener('pokesleep-prep-v121-preview',rerender);
 q('#e6-prep-save')?.addEventListener('click',rerender);
 q('#save-inventory')?.addEventListener('click',rerender);
+// Other documents send storage events. Same-document saves and shell
+// activations can check the same revision without rerunning an unchanged plan.
+function refreshPlan(){
+ if(watchedPlan&&localStorage.getItem(watchedPlan.key)!==watchedPlan.raw)render();
+}
+window.addEventListener('e7-calculation-input-saved',refreshPlan);
 window.addEventListener('storage',e=>{
+ if(watchedPlan&&e.key===watchedPlan.key){refreshPlan();return;}
  if(e.key===null||e.key?.startsWith('pokesleep-strategy-u2-e6-prep-v1:')||
   e.key?.startsWith('pokesleep-strategy-f4c-v112:prep-skills:')||
   e.key?.startsWith('pokesleep-strategy-u2-e2-v1:')||
@@ -399,6 +424,6 @@ window.addEventListener('storage',e=>{
   e.key==='pokesleep-strategy-e7-player-v1'||
   e.key==='pokesleep-strategy-e7-box-v1')render();
 });
-window.addEventListener('pageshow',e=>{if(e.persisted)render();});
+window.addEventListener('pageshow',e=>{if(e.persisted)render();else refreshPlan();});
 render();
 })();

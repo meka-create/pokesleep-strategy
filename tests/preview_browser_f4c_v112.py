@@ -82,9 +82,151 @@ seed={
  'pokesleep-strategy-e7-box-v1':json.dumps(box),
  'pokesleep-strategy-e7-player-v1':json.dumps(player),
 }
+def stage7_prep(browser):
+    origin=BASE.split('/app/')[0]
+    u4=origin+'/app/U4_Box_Preview_20261109_v50_E7.html'
+    u2=origin+'/app/U2_Prep_Local_Ingredients_20261109_v50_E7.html?previewNow=2026-11-16T00:10'
+    suffix=week+':manual%3A'+week
+    box='pokesleep-strategy-e7-box-v1'
+    ledger='pokesleep-strategy-f4c-v112:box-ledger'
+    plan='pokesleep-strategy-f4c-v112:plan:'+suffix
+    stock='pokesleep-strategy-u2-e2-v1:'+suffix+':timeline'
+    player='pokesleep-strategy-e7-player-v1'
+    apples=[dict(individual('ライチュウ'),nickname='林'+str(i),level=60-i) for i in range(5)]
+    rows=[individual('サーナイト'),individual('ニンフィア'),*apples]
+    settings={k:json.loads(v) for k,v in seed.items()}
+    settings[player]['pot']=7
+    settings[stock]['currentInventory']['values']['とくせんリンゴ']=147
+    settings['pokesleep-strategy-u2-e6-prep-v1:'+suffix]=dict(version=1,weekStart=week,eventId=event,
+        prep=dict(count=1,categories=['curry']))
+    settings['pokesleep-strategy-f3-v120:prep:'+suffix]=dict(version=1,kind='F3_STOCKPILE_PREF_V120',
+        weekStart=week,eventId=event,categories=['curry'],selectedRecipes=dict(curry='apple_curry'),
+        targetMeals=dict(curry=21),allocatedMeals=dict(curry=21),savedAt='2026-11-12T01:30:00Z')
+    ctx=browser.new_context(viewport={'width':393,'height':852},timezone_id='Asia/Tokyo')
+    ctx.set_default_timeout(15000)
+    p=ctx.new_page()
+    p.goto(u4)
+    def setup(items,**extra):
+        p.evaluate("""data=>{localStorage.clear();for(const [k,v] of Object.entries(data))
+          localStorage.setItem(k,JSON.stringify(v))}""",{**settings,box:dict(version=1,items=items,**extra)})
+    def raw(k):
+        return p.evaluate('k=>localStorage.getItem(k)',k)
+    setup([],excludedIds=[])
+    p.goto(u4)
+    p.locator('#box-import-title').click()
+    p.locator('#upload').set_input_files(export_csv(rows+[individual('ゲンガー'),individual('エーフィ')]))
+    p.locator('#box-commit').click()
+    p.locator('#e7-feedback-ok').click()
+    expect(p.locator('#e7-feedback-toast')).to_contain_text('個体を追加しました')
+    assert len(json.loads(raw(box))['items'])==9
+    assert 'excludedIds' not in json.loads(raw(box))
+    top='林0 Lv.60 ／ 林1 Lv.59 ／ 林2 Lv.58'
+    next_three='林1 Lv.59 ／ 林2 Lv.58 ／ 林3 Lv.57'
+    for extra in ({},{'excludedIds':[]}):
+        setup(apples,**extra)
+        p.goto(u2)
+        p.locator('#f3-b-production>summary').click()
+        picks=p.locator('#f3-b-production-content')
+        expect(picks).to_have_text(top)
+        assert raw(ledger) is None
+    setup(rows)
+    protected=[stock,'pokesleep-strategy-f4c-v112:sleep-template-global-v126',
+               'pokesleep-strategy-f4c-v112:actual-skills:'+suffix,
+               'pokesleep-strategy-f4c-v112:prep-skills:'+suffix]
+    before=[raw(k) for k in protected]
+    p.goto(BASE)
+    def adopt(view):
+        view.locator('#e3-next[data-action^="F4C_"]').click()
+        view.locator('#review-adopt').click()
+        expect(view.locator('#review-dialog')).to_be_hidden()
+        expect(view.locator('#week-plan-body')).to_be_visible()
+    adopt(p)
+    p.goto(origin+'/?previewNow=2026-11-16T00:10&tab=prep')
+    p.locator('#tab-prep').click()
+    prep=p.frame_locator('#view-prep')
+    other=ctx.new_page()
+    other.goto(u2)
+    for w in (prep,other):
+        w.locator('#f3-b-production>summary').click()
+    def check(total,choices):
+        for w in (prep,other):
+            expect(w.locator('#goal-panel .row.total strong')).to_have_text(str(total)+'個')
+            expect(w.locator('#prep-v121-summary .prep-v121-capacity strong')).to_have_text(str(600-total)+' / 600個')
+            expect(w.locator('#f3-b-production-content')).to_have_text(choices)
+            if total==7:
+                expect(w.locator('#f3-prep-status')).to_contain_text('140個控除')
+            else:
+                expect(w.locator('#f3-prep-status')).not_to_contain_text('140個控除')
+        assert [raw(k) for k in protected]==before
+    check(7,top)
+    old=raw(plan)
+    p.locator('#tab-box').click()
+    b=p.frame_locator('#view-box')
+    b.locator('.box-entry[data-index="2"] .box-avatar').click()
+    b.locator('#box-exclude').click()
+    expect(b.locator('#box-exclude')).to_have_attribute('aria-checked','true')
+    b.locator('#box-detail-close').click()
+    p.locator('#tab-prep').click()
+    check(147,next_three)
+    assert raw(plan)==old
+    p.locator('#tab-plan').click()
+    adopt(p.frame_locator('#view-plan'))
+    assert raw(plan)!=old
+    p.locator('#tab-prep').click()
+    check(7,next_three)
+    saved=raw(plan)
+    # Only the matching event may fund a deduction. Delete, restore and
+    # invalidate the adopted snapshot from another document.
+    def write(key,value):
+        p.evaluate('([k,v])=>v===null?localStorage.removeItem(k):localStorage.setItem(k,v)',[key,value])
+    write(plan,None)
+    check(147,next_three)
+    write(plan+'-other',saved)
+    write(plan,json.dumps(dict(json.loads(saved),conditionRevision='stale')))
+    for w in (prep,other):
+        expect(w.locator('#f3-prep-status')).to_contain_text('一致しない')
+    check(147,next_three)
+    # Hold the old read-only ledger check until a later deletion has rendered.
+    other.evaluate("""()=>{
+      const digest=crypto.subtle.digest.bind(crypto.subtle);
+      crypto.subtle.digest=async(...args)=>{
+        crypto.subtle.digest=digest;
+        await new Promise(resolve=>window.resumeDigest=resolve);
+        return digest(...args);
+      };
+    }""")
+    write(plan,saved)
+    other.wait_for_function('()=>!!window.resumeDigest')
+    expect(prep.locator('#f3-prep-status')).to_contain_text('140個控除')
+    write(plan,None)
+    check(147,next_three)
+    other.evaluate('()=>window.resumeDigest()')
+    write(plan,saved)
+    check(7,next_three)
+    # OFF after adopting ON must withhold the deduction, then restore it.
+    current=raw(box)
+    off=json.loads(current)
+    del off['excludedIds']
+    write(box,json.dumps(off))
+    check(147,top)
+    write(box,current)
+    check(7,next_three)
+    # Same-document storage writes require the existing save notification.
+    other.evaluate("""k=>{localStorage.removeItem(k);
+      dispatchEvent(new Event('e7-calculation-input-saved'))}""",plan)
+    check(147,next_three)
+    write(plan,saved)
+    check(7,next_three)
+    other.reload()
+    expect(other.locator('#f3-prep-status')).to_contain_text('140個控除')
+    assert raw(plan)==saved and raw(box)==current
+    ctx.close()
+    print('Stage7 I01/I02/I03: adoption refresh, empty Box and ledger-free top three PASS')
+
 try:
     with sync_playwright() as pw:
         browser=pw.chromium.launch(headless=True,args=['--no-sandbox','--disable-dev-shm-usage'])
+        stage7_prep(browser)
         context=browser.new_context(viewport={'width':393,'height':852},timezone_id='Asia/Tokyo')
         page=context.new_page()
         errors=[]
