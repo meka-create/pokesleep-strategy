@@ -46,7 +46,7 @@
    const expected=[fields.field.endsWith('EX')?'きのみ・EXの週条件':'きのみ'];
    if(!fields.food)expected.push('料理カテゴリ');
    if(!Array.isArray(input.missingFields)||input.missingFields.length!==expected.length||
-    !expected.every(label=>input.missingFields.includes(label)))return blocked('M1_EVENT_PROVENANCE_MISMATCH');
+    !expected.every(label=>input.missingFields.includes(label)))return full;
   }
   const pending=lite.pendingPrepPot?.({weekStart,eventId,fields,savedBerrySetup:berrySetup},master);
   return pending?.status==='PREP_PENDING'?projectPot(potCapacity,pending):full;
