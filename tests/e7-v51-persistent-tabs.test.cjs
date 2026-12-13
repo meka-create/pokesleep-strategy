@@ -8,7 +8,8 @@ const names=['U2_Prep_Local_Ingredients_20261109_v50_E7.html',
  'U3_Strategy_UI_20261109_v50_E7.html',
  'U4_Box_Preview_20261109_v50_E7.html'];
 // UI-01: U3 only skips its legacy beforeunload rewrite while a proposal is running.
-const auditedSHA=['8bf8011eaa96bbe709836f3463953225ecc882ad', 'da1fd762f78e7eaa131f8eec1cb4779ef92f5ae4', '802d4ad858a0d1ecc65ea9194c3eed403dc31f37'];
+// UI-02-B: pin U2 screenshot input and stale-response guards. U3/U4 remain unchanged.
+const auditedSHA=['b613e5a6e622f8016ec3b1f868137d83d3f13bef', 'da1fd762f78e7eaa131f8eec1cb4779ef92f5ae4', '802d4ad858a0d1ecc65ea9194c3eed403dc31f37'];
 const gitBlobSHA=text=>{
  const bytes=Buffer.from(text,'utf8');
  return crypto.createHash('sha1').update(Buffer.from('blob '+bytes.length+'\0','utf8')).update(bytes).digest('hex');
