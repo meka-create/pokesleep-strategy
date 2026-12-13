@@ -1092,8 +1092,9 @@ def main():
             observed=ex_page.evaluate('k=>JSON.parse(localStorage.getItem(k)).origins.potExtra',origins_key)
             assert observed['value']==0 and observed['auto'] is True
             assert observed['at']=='2026-11-18T13:35:00+09:00'
-            ex_pop.get_by_role('button',name='鍋拡張の実績を消去').click()
-            assert ex_page.evaluate('k=>JSON.parse(localStorage.getItem(k)).origins.potExtra===undefined',origins_key)
+            # M15-E: no reset/discard control; clearing an editor retains its origin.
+            assert ex_pop.locator('button').count()==0
+            assert ex_page.evaluate('k=>JSON.parse(localStorage.getItem(k)).origins.potExtra',origins_key)==observed
             ex_tasty.fill('35')
             ex_tasty.press('Enter')
             ex_open.click()
@@ -1318,6 +1319,26 @@ def main():
         actual_key='pokesleep-strategy-f4c-v112:actual-skills:'+week+':'+quote(event,safe="~!*'()-._")
         actual_before=morning.evaluate('k=>localStorage.getItem(k)',actual_key)
         stock_before=morning.evaluate('k=>localStorage.getItem(k)',timeline_key)
+        # M15-E: a live meal-boundary refresh hides stale manual input but
+        # does not rewrite the source, adopted plan, inventory or change dot.
+        morning.locator('#m5-prep-skills-open').click()
+        assert morning.locator('#m5-current-pot-extra').input_value()=='0'
+        assert morning.locator('#m5-current-tasty-extra').input_value()=='15'
+        assert morning.locator('#m5-pot-popover button').count()==0
+        morning.evaluate("""()=>{
+          const u=new URL(location.href);u.searchParams.set('previewNow','2026-11-16T12:00');
+          history.replaceState(null,'',u);document.dispatchEvent(new Event('visibilitychange'));
+        }""")
+        expect(morning.locator('#m5-pot-popover')).to_be_hidden(timeout=15000)
+        morning.locator('#m5-prep-skills-open').click()
+        assert morning.locator('#m5-current-pot-extra').input_value()==''
+        assert morning.locator('#m5-current-tasty-extra').input_value()==''
+        assert morning.locator('#m5-pot-popover button').count()==0
+        expect(morning.locator('#e6-footer-plan')).to_have_attribute('data-reproposal','false')
+        assert morning.evaluate('k=>localStorage.getItem(k)',actual_key)==actual_before
+        assert morning.evaluate('k=>localStorage.getItem(k)',timeline_key)==stock_before
+        assert morning.evaluate('k=>JSON.parse(localStorage.getItem(k))',breakfast_key)==first_breakfast
+        morning.goto(BASE.replace('2026-11-16T00:10','2026-11-16T07:40'),wait_until='domcontentloaded')
         morning.evaluate("""k=>{
           const record=JSON.parse(localStorage.getItem(k));
           record.currentInventory.revision='revision-only-with-manual-actuals';
