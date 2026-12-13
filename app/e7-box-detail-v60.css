@@ -10,8 +10,8 @@
 
 .box-detail-actions .proposal-setting{margin-right:auto;align-self:center;min-width:0}
 #box-exclude{display:flex;align-items:center;gap:7px;font:inherit;font-size:13px;font-weight:700;color:inherit;background:transparent;border:0;min-height:32px;padding:0;cursor:pointer}
-#box-exclude::after{content:"";width:34px;height:20px;border-radius:12px;background:radial-gradient(circle at 10px center,#fff 7px,transparent 8px),#546579}
-#box-exclude[aria-checked=true]::after{background:radial-gradient(circle at 24px center,#102136 7px,transparent 8px),#80deca}
+#box-exclude::after{content:"";width:34px;height:20px;flex:0 0 34px;border-radius:12px;background:radial-gradient(circle at 10px center,#f0f4f8 7px,transparent 8px),#41556a;box-shadow:inset 0 0 0 1px #798d9d}
+#box-exclude[aria-checked=true]::after{background:radial-gradient(circle at 24px center,#fff3d0 7px,transparent 8px),#ba8e4b;box-shadow:inset 0 0 0 1px #e1be7b}
 #box-exclude:disabled{opacity:.6}
 #box-unsupported{font-size:11px;color:#ffc9ab}
 #box-list .box-entry.excluded{background:#101c2b;border-radius:10px}
