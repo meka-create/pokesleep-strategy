@@ -3,6 +3,7 @@ const CACHE='pokesleep-strategy-root-v190';
 const IMAGE_FILES=Array.from({length:20},(_,i)=>
  'assets/ingredients/ingredient-'+String(i+1).padStart(2,'0')+'.png');
 const APP_FILES=[
+ 'e7-stock-import.js','e7-stock-worker.js','e7-stock-features.json',
  'U2_Prep_Local_Ingredients_20261109_v50_E7.html',
  'U3_Strategy_UI_20261109_v50_E7.html',
  'U4_Box_Preview_20261109_v50_E7.html',

@@ -385,20 +385,44 @@ try:
         page.locator('#btn-inventory').click()
         stock=page.locator('#inventory-panel [data-key]')
         stock.nth(1).fill('75')
-        page.locator('#stock-paste summary').click()
-        paste=page.locator('#stock-text')
-        apply=page.locator('#apply-stock-text')
-        paste.fill('×４ x12 ふといながねぎ とくせんエッグ x9 ひとくちナッツ')
-        apply.click()
-        actual=stock.evaluate_all('(items)=>items.map(i=>Number(i.value))')
-        assert actual==[4,0,12]+[0]*16+[9],actual
-        assert page.locator('#sum').inner_text()=='25個'
-        page.locator('#stock-paste summary').click()
-        for invalid in ['x7 x3 ひとくちナッツ', 'x1 不明な食材', 'x2 あまいミツ x3 あまいミツ']:
-            paste.fill(invalid)
-            apply.click()
-            assert page.locator('#paste-error').inner_text()
-            assert actual==stock.evaluate_all('(items)=>items.map(i=>Number(i.value))')
+        panel=page.locator('#stock-images')
+        assert not panel.evaluate('(p)=>p.open')
+        assert panel.locator('summary').inner_text()=='スクリーンショットから一括入力'
+        panel.locator('summary').click()
+        assert panel.locator('input[type=file][multiple]').count()==1
+        before=stock.evaluate_all('items=>items.map(i=>i.value)')
+        page.locator('#stock-files').set_input_files(dict(name='bad.png',mimeType='image/png',buffer=b'invalid'))
+        page.locator('#stock-status').filter(has_text='手入力').wait_for(timeout=15000)
+        assert before==stock.evaluate_all('items=>items.map(i=>i.value)')
+        # Delay synthetic worker responses to check cancellation, retries and stale edits.
+        page.evaluate("""()=>{
+          window.jobs=[];
+          window.Worker=class {
+            postMessage(){jobs.push(this)}
+            terminate(){this.stopped=true}
+          };
+          window.reply=i=>jobs[i].onmessage({data:{frames:[
+            {cards:[{id:'egg',count:7}],bag:{total:7,capacity:50}}
+          ]}});
+        }""")
+        def select():
+            page.locator('#stock-files').set_input_files(dict(name='test.png',mimeType='image/png',buffer=b'test'))
+        select()
+        page.locator('#stock-cancel').click()
+        page.evaluate('reply(0)')
+        assert before==stock.evaluate_all('items=>items.map(i=>i.value)')
+        select()
+        stock.nth(1).fill('83')
+        page.evaluate('reply(1)')
+        assert stock.nth(1).input_value()=='83'
+        select()
+        select()
+        page.evaluate('reply(2)')
+        assert stock.nth(1).input_value()=='83'
+        page.evaluate('reply(3)')
+        assert stock.evaluate_all('items=>items.map(i=>+i.value)')==[0,0,7]+[0]*17
+        assert not panel.evaluate('p=>p.open')
+        assert page.evaluate('k=>localStorage.getItem(k)',stock_key)==saved_stock
         assert not failures,failures
         ctx.close()
         browser.close()
