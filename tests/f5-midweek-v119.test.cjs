@@ -193,7 +193,12 @@ test('F5: preview load, SW cache and event deletion include the exact-owner part
  const sw=read('e7-sw-v50.js');
  const del=read('app/e7-event-delete-v71.js');
  assert(html.includes('../f5/f5-midweek-v119.js'));
- assert(ui.includes('mid.reference(')&&ui.includes('mid.adopt(')&&ui.includes('mid.read('));
+ const worker=read('app/e7-proposal-worker.js');
+ assert(ui.includes("new Worker('e7-proposal-worker.js')")&&sw.includes("'e7-proposal-worker.js'"));
+ assert(worker.includes("'../f4/f4-c-auto-v112.js'")&&worker.includes("'../f5/f5-midweek-v119.js'"));
+ assert(worker.includes('PokeF5MidweekV119.reference(')&&worker.includes('auto.propose('));
+ assert(ui.includes('mid.adopt(')&&ui.includes('mid.read('));
+ assert.doesNotMatch(worker,/localStorage|\.adopt\(/);
  assert(ui.includes('PAST_FORECAST_ONLY'));
  assert(sw.includes('../f5/f5-midweek-v119.js'));
  assert(del.includes("F5+week+':'+encoded"));

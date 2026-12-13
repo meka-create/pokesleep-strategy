@@ -41,3 +41,20 @@ dialog #e7-feedback-toast{bottom:max(86px,calc(66px + env(safe-area-inset-bottom
  .e7-feedback-actions button{min-width:0;flex:1 1 100px}
 }
 @media(prefers-reduced-motion:reduce){#e7-feedback-dialog,#e7-feedback-toast{animation:none;transition:none}}
+#proposal-busy{
+ position:fixed;inset:0;margin:auto;box-sizing:border-box;
+ width:min(320px,calc(100vw - 32px));max-width:none;padding:24px 12px;
+ border:1px solid #58708c;border-radius:16px;background:#1c2d44;color:#f1f6fc;
+ text-align:center;font:400 13px/1.55 system-ui,-apple-system,"Noto Sans JP",sans-serif;
+ box-shadow:0 20px 70px #000b;overscroll-behavior:contain;
+}
+#proposal-busy::backdrop{background:#030914b8}
+#proposal-busy strong{display:block;font-size:17px;margin-bottom:5px}
+#proposal-busy span{color:#c4d5e7}
+#proposal-busy i{
+ display:block;margin:0 auto 15px;box-sizing:border-box;width:40px;height:40px;
+ border:4px solid #70e3bb40;border-top-color:#70e3bb;border-right-color:#70e3bb;
+ border-radius:50%;animation:proposal-spin .9s linear infinite;
+}
+@keyframes proposal-spin{to{transform:rotate(1turn)}}
+@media(prefers-reduced-motion:reduce){#proposal-busy i{animation:none}}

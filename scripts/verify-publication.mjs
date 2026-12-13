@@ -24,5 +24,12 @@ for (const file of precache) {
   assert(!file.split('/').includes('..'));
   assert(existsSync(new URL(file, root)), file);
 }
+const proposalWorker = 'app/e7-proposal-worker.js';
+assert(precache.includes(proposalWorker));
+const imports = /importScripts\(([^)]+)\)/.exec(read(proposalWorker))[1];
+for (const [,path] of imports.matchAll(/'([^']+)'/g)) {
+  const asset = new URL(path, new URL(proposalWorker, root)).href;
+  assert(precache.some(file => new URL(file, root).href === asset), path);
+}
 for (const icon of manifest.icons) assert(precache.includes(icon.src.split('?')[0]), icon.src);
 console.log(release + ' publication inputs verified, ' + precache.length + ' PWA assets');

@@ -4,7 +4,7 @@
  */
 (function(root){'use strict';
 const doc=root.document,q=id=>doc.getElementById(id);
-const auto=root.PokeF4CAutoV112,store=root.PokeF4CRealStoreV112,mid=root.PokeF5MidweekV119;
+const store=root.PokeF4CRealStoreV112,mid=root.PokeF5MidweekV119;
 if(!store.guardUndoScreen(root))return;
 const bridge=root.PokeF4BE7ReadOnly, DAYS=['月','火','水','木','金','土','日'];
 const deps={scope:root.PokeE7InventoryScope,e1:root.PokeE7E1,
@@ -21,6 +21,7 @@ let draftPlanRaw=null,draftFingerprint='',editFingerprint='';
 let targetDay=0,reviewDay=0,sleepDay=0,editPicks=[],pending=false;
 // Volatile view state only: game day and event ownership are not saved.
 let dayOwner='',dayClockKey=null;
+let activeProposal=null,proposalSequence=0,boxRecovering=false;
 let readToken=0,owner='',lastKey='',error='',sleepBusy=false,detailVersion=0;
 let eligibleIndices=new Set();
 let sleepSession=null,sleepReadToken=0;
@@ -1040,7 +1041,7 @@ function renderEffective(){
 }
 function dataFingerprint(c){
  return JSON.stringify([c?.status,c?.eventId,c?.weekStart,c?.prepPreferenceRevision,c?.conditionRevision,
-  c?.inventoryRevision,c?.clock?.phase,c?.openingPotExtra,c?.openingTastyExtra,c?.actualSkillOrigins,c?.breakfastStatus,
+  c?.inventoryRevision,c?.inventorySavedAt,c?.inventoryValues,c?.clock?.phase,c?.openingPotExtra,c?.openingTastyExtra,c?.actualSkillOrigins,c?.breakfastStatus,
   c?.preparationSkillBasis,c?.autoSleep,c?.fields,c?.player,c?.savedBerrySetup,c?.previousCarryRevision,
   c?.privateBoxRows,val(sleepBoxKey)?.excludedIds,localStorage.getItem(store.LEDGER),
   c?.autoSleep?null:localStorage.getItem(store.SLEEP_GLOBAL),
@@ -1058,7 +1059,7 @@ async function models(){
  return modelPromise;
 }
 async function synchronize(force=false){
- if(!store.guardUndoScreen(root))return;
+ if(!storageReady())return;
  const id=++readToken,sel=selected();
  const clock=sel&&deps.weekClock.build(sel.weekStart,instant());
  if(clock?.phase==='ENDED'){
@@ -1100,8 +1101,10 @@ async function synchronize(force=false){
  }
  let fallback=null,verifiedChanges=null;
  try{
+  // Storage notifications during a proposal must not reconcile another tab's ledger.
+  const identify=activeProposal?store.verifyExistingIdentities:store.identities;
   const refs=bound&&bound.boxRaw===raw(sleepBoxKey)&&bound.ledgerRevision===raw(store.LEDGER)&&!raw(store.BOX_PENDING)?
-   bound:await store.identities(localStorage,c.privateBoxRows,{identity:deps.identity,crypto:deps.crypto});
+   bound:await identify(localStorage,c.privateBoxRows,{identity:deps.identity,crypto:deps.crypto});
   if(id!==readToken)return;
   if(refs.status!=='IDENTITIES_READY'){
    const fallback=await frozenPlan(sel,clock);
@@ -1135,7 +1138,7 @@ async function synchronize(force=false){
    if(['ADOPTED','STALE_ADOPTED','BLOCKED'].includes(partial.status))adopted=partial;
    // One-time restore of verified legacy event-owned 7-night settings.
    // The saved manual template itself is independent of the event/week.
-   const nights=store.migrateSleep(localStorage,c,refs);
+   const nights=activeProposal?store.readSleep(localStorage,c,refs):store.migrateSleep(localStorage,c,refs);
   // Explicit manual night changes invalidate a formerly adopted plan.
   if(['ADOPTED','STALE_ADOPTED'].includes(adopted.status)&&!c.autoSleep){
    const saved=nights.status==='SLEEP_READY'?nights.teams:null;
@@ -1170,6 +1173,7 @@ async function synchronize(force=false){
     '手動の睡眠編成に計算対象外の個体がいます。作戦を提案するには、その個体を入れ替えるか睡眠編成を自動にしてください。':
    eligibility.status!=='READY'?'睡眠編成用の合法個体判定ができません：'+eligibility.reason:'';
   lastKey=dataFingerprint(c);renderEffective();
+  return id===readToken;
  }catch(_){
   if(id!==readToken)return;
   fallback??=await frozenPlan(sel,clock);
@@ -1181,13 +1185,14 @@ async function synchronize(force=false){
 }
 function refresh(){void synchronize();}
 async function preflight(allowDuring=false){
- if(!finishSkills(skillField))return null;
+ if(!storageReady()||!finishSkills(skillField))return null;
  const c=ctx();
  if(c.status!=='CONTEXT_READY'){error=c.message||c.reason;renderEffective();return null;}
  if(c.clock.phase!=='BEFORE'&&!(allowDuring&&c.clock.phase==='DURING')){
   error='現在の週ではこの操作を行えません。';renderEffective();return null;}
- await synchronize(true);
- if(!bound||data?.eventId!==c.eventId)return null;
+ // An interrupted synchronization must never authorize the previous binding.
+ const ready=await synchronize(true);
+ if(!storageReady()||!ready||!bound||data?.eventId!==c.eventId)return null;
  const now=ctx();
  if(bound.boxRaw!==raw(sleepBoxKey)||bound.ledgerRevision!==raw(store.LEDGER)||
   now.status!=='CONTEXT_READY'||dataFingerprint(now)!==dataFingerprint(c)){
@@ -1196,93 +1201,228 @@ async function preflight(allowDuring=false){
  }
  return c;
 }
+function showBusy(job){
+ // Only the official same-origin plan frame may cover the shell's tab bar.
+ const host=root.frameElement?.id==='view-plan'?root.parent.document:doc;
+ const dialog=job.dialog=host.createElement('dialog');
+ dialog.id='proposal-busy';
+ dialog.setAttribute('aria-labelledby','proposal-title');
+ dialog.setAttribute('aria-describedby','proposal-message');
+ dialog.setAttribute('closedby','none');
+ dialog.innerHTML='<i aria-hidden="true"></i><div role="status"><strong id="proposal-title">作戦を計算中…</strong>'+
+  '<span id="proposal-message">計算が完了するまでお待ちください</span></div>';
+ dialog.addEventListener('cancel',event=>event.preventDefault());
+ host.body.append(dialog);
+ dialog.showModal();
+}
+function releaseProposal(job){
+ if(activeProposal!==job)return;
+ activeProposal=null;
+ job.worker?.terminate();
+ job.dialog?.close();
+ job.dialog?.remove();
+ pending=false;
+}
+function invalidateProposal(){
+ ++readToken;
+ const job=activeProposal;
+ if(job){
+  job.abort?.();
+  releaseProposal(job);
+ }
+ draft=null;draftFingerprint='';draftPlanRaw=null;
+ q('review-adopt').disabled=true;
+ if(q('review-dialog').open)q('review-dialog').close();
+}
+root.addEventListener('pagehide',invalidateProposal);
+root.addEventListener('e7-plan-history-leave',()=>{
+ if(!activeProposal&&!draft)return;
+ invalidateProposal();
+ renderEffective();
+});
+function storageReady(){
+ // guardUndoScreen owns the recovery screen and remains false until reload,
+ // including the interval after recoverUndo has removed its journal.
+ if(!store.guardUndoScreen(root)){
+  invalidateProposal();
+  return false;
+ }
+ if(boxRecovering)return false;
+ if(raw(store.BOX_PENDING)===null)return true;
+ invalidateProposal();
+ boxRecovering=true;
+ bound=null;lastKey='';
+ renderEffective();
+ // A busy proposal uses read-only identities. Resume the normal locked BOX
+ // recovery even when no subsequent storage event will arrive.
+ void store.boxLock(async()=>store.recoverBox(localStorage,deps.identity)).then(()=>{
+  boxRecovering=false;
+  if(raw(store.BOX_PENDING)===null)return synchronize(true);
+  throw Error('BOX_RECOVERY_INCOMPLETE');
+ }).catch(()=>{
+  boxRecovering=false;
+  error='ボックスの同期を復旧できません。保存内容を確認してください。';
+  renderEffective();
+ });
+ return false;
+}
+async function runProposal(job,input){
+ const data=await new Promise((resolve,reject)=>{
+  const worker=job.worker=new Worker('e7-proposal-worker.js');
+  job.abort=worker.onerror=worker.onmessageerror=()=>reject(Error('Proposal worker failed'));
+  worker.onmessage=event=>{
+   if(activeProposal===job)resolve(event.data);
+  };
+  worker.postMessage({id:job.id,...input});
+ });
+ // Validate inside the async chain so even malformed replies reach cleanup.
+ const {id,result}=data||{},c=input.context;
+ const anchor=Date.parse(c.inventorySavedAt);
+ const anchorIndex=c.clock.windows.findIndex(w=>Date.parse(w.startsAt)<=anchor&&anchor<Date.parse(w.endsAt));
+ const first=input.previous?input.previous.plan.firstAnchorIndex:input.plans?anchorIndex:undefined;
+ const validMember=id=>typeof id==='string'&&/^p(?:0|[1-9]\d*)$/.test(id)&&
+  Boolean(c.privateBoxRows[Number(id.slice(1))]);
+ if(id!==job.id)throw Error('Unexpected proposal id');
+ if(result?.status==='BLOCKED'&&typeof result.reason==='string')return result;
+ if(result?.status!=='PROVISIONAL'||result.stage!==(input.plans?'F5_REMAINING_V119':'F4_C_INTEGRATED_V112')||
+    result.sourceCommit!==input.models.snapshot.upstream.commit||
+    result.weekStart!==c.weekStart||result.eventId!==c.eventId||
+    result.conditionRevision!==c.conditionRevision||result.inventoryRevision!==c.inventoryRevision||
+    !validMember(result.selectedPrimary)||result.selectedPrimary===result.selectedSecondary||
+    (result.selectedSecondary!==null&&!validMember(result.selectedSecondary))||
+    !Array.isArray(result.slots)||result.slots.length!==29||
+    !c.clock.windows.every((w,i)=>{
+     const slot=result.slots[i];
+     if(slot?.startsAt!==w.startsAt||slot.endsAt!==w.endsAt||!Array.isArray(slot.team))return false;
+     // Only the unplanned prefix and the unknown prior-Sunday carry can be empty.
+     if(Number.isInteger(first)&&i<first)return slot.team.length===0;
+     if(!slot.team.length)return i===0&&w.source==='PREVIOUS_WEEK_SLEEP'&&
+      (input.plans?!input.previous?.slots[0].teamIndices.length:result.previousWeekCarryUnknown===true);
+     return slot.team.length===5&&new Set(slot.team).size===5&&slot.team.every(validMember);
+    }))throw Error('Invalid proposal');
+ if(input.plans&&(result.rootPlanRaw!==input.plans.get(store.key('plan',c.weekStart,c.eventId))||
+    result.expectedPartialRaw!==input.plans.get(mid.key(c))||result.inventorySavedAt!==c.inventorySavedAt||
+    anchorIndex<0||result.anchorIndex!==anchorIndex||Date.parse(result.anchorAt)!==anchor||
+    result.firstAnchorIndex!==first))throw Error('Invalid partial proposal');
+ return result;
+}
+function proposalInputs(c){
+ const keys=[sleepSelectedKey,sleepBoxKey,store.LEDGER,store.BOX_PENDING,store.UNDO_PENDING,store.SLEEP_GLOBAL,store.SHARED_UNDO,
+  playerKey,...Object.values(eventInputKeys(c)),store.key('plan',c.weekStart,c.eventId),
+  store.key('sleep',c.weekStart,c.eventId),mid.key(c)];
+ return new Map(keys.map(k=>[k,raw(k)]));
+}
 async function propose(){
- if(ctx()?.clock?.phase==='DURING')return proposeDuring();
- if(pending)return;
- pending=true;error='';renderEffective();
+ if(!storageReady()||pending)return;
+ const job=activeProposal={id:++proposalSequence};
+ pending=true;error='';draft=null;
  try{
-  const c=await preflight();
+  if(!finishSkills(skillField))return;
+  showBusy(job);
+  renderEffective();
+  const start=ctx(),during=start.clock?.phase==='DURING';
+  if(start.status!=='CONTEXT_READY'){error=start.message||start.reason;return;}
+  const inputs=job.inputs=proposalInputs(start),fingerprint=dataFingerprint(start);
+  const changed=()=>job.invalid||fingerprint!==dataFingerprint(ctx())||
+   Array.from(inputs).some(([key,value])=>raw(key)!==value);
+  const stale='イベント・在庫・ボックスなどの条件が変わりました。再提案してください。';
+  // Give the top layer a paint opportunity before preflight and dispatch.
+  await new Promise(resolve=>root.requestAnimationFrame(()=>root.requestAnimationFrame(resolve)));
+  if(activeProposal!==job||!storageReady())return;
+  if(changed()){error=stale;return;}
+  const c=await preflight(during);
+  if(activeProposal!==job||!storageReady())return;
+  if(changed()){error=stale;return;}
   if(!c)return;
-  const original=dataFingerprint(c),mods=await models();
-  if(original!==dataFingerprint(ctx())){error='保存内容が変更されました。';return;}
+  const mods=await models();
+  if(activeProposal!==job||!storageReady())return;
+  if(changed()){error=stale;return;}
   const pref=prepPreference(c);
   if(pref.status==='BLOCKED'){error=pref.reason;return;}
-  if(!c.autoSleep&&sleep?.some(team=>team?.some(i=>!eligibleIndices.has(i)))){
-   error='手動の睡眠編成に計算対象外の個体がいます。該当する個体を入れ替えるか、睡眠編成を自動にしてください。';return;
+  const options={manualNights:sleep,weeklyOptimization:true,prepPreference:pref.status==='READY'?pref:null};
+  let result;
+  if(!during){
+   if(!c.autoSleep&&sleep?.some(team=>team?.some(i=>!eligibleIndices.has(i)))){
+    error='手動の睡眠編成に計算対象外の個体がいます。該当する個体を入れ替えるか、睡眠編成を自動にしてください。';return;
+   }
+   result=await runProposal(job,{context:{...c,excludedIndices:bound.excludedIndices},
+    options:{...options,previousWeekSleepIndices:null},models:mods});
+  }else{
+   if(plan?.frozen){error='以前の作戦の個体を照合できません。ボックスを復元してから再提案してください。';return;}
+   if(plan&&differences.includes('box')&&(!plan.plan.inputBasis||
+    plan.plan.inputBasis.box!==(await inputBasis(c,bound)).box)){
+    const previous=val(store.SHARED_UNDO);
+    const oldRows=previous?.boxCaptured&&previous.revision===plan.plan.revision?JSON.parse(previous.box)?.items:null;
+    const ids=oldRows?JSON.parse(previous.ledger)?.ledger?.entries:null;
+    const byId=new Map(ids?.map(({id},i)=>[id,oldRows[i]]));
+    const anchor=Date.parse(c.inventorySavedAt);
+    const active=plan.slots.find(w=>Date.parse(w.startsAt)<=anchor&&anchor<Date.parse(w.endsAt));
+    if(!ids||active?.teamIds.some(id=>!byId.has(id)||
+    store.ability(byId.get(id),deps.rates)!==store.ability(c.privateBoxRows[bound.byId.get(id)],deps.rates))){
+     error='活動中の編成の能力を採用時と照合できません。ボックスを元に戻すか、現在の枠が終了してから在庫を確認し、再提案してください。';return;
+    }
+   }
+   const live=plan&&plan.plan.conditionRevision!==c.conditionRevision?await inputBasis(c,bound):null;
+   if(activeProposal!==job||!storageReady())return;
+   if(changed()){error=stale;return;}
+   const {status,ids,byId,excludedIndices}=bound;
+   const plans=new Map([store.key('plan',c.weekStart,c.eventId),mid.key(c)].map(k=>[k,inputs.get(k)]));
+   result=await runProposal(job,{context:live?{...c,inputBasis:live}:c,options,models:mods,
+    previous:plan,identity:{status,ids,byId,excludedIndices},plans});
   }
-  const o={manualNights:sleep,previousWeekSleepIndices:null,
-   weeklyOptimization:true,prepPreference:pref.status==='READY'?pref:null};
-  const result=auto.propose({...c,excludedIndices:bound.excludedIndices},o,{...deps,...mods});
-  if(result.status!=='PROVISIONAL'){
-   const reason={
-    EX_EVENT_CONDITIONS_UNVERIFIED:'EXの好物きのみ3種と週替わり効果を確認してください。',
-    EVENT_FAVORITE_BERRIES_UNKNOWN:'好みのきのみが未確定です。イベント条件を確認してください。',
-    SPECIAL_TEAM_LIMIT:'睡眠編成の特別なポケモンを1匹までにしてください。',
-    SLEEP_PARTIES_NOT_CONFIGURED:'睡眠編成の自動をONにするか、既存の睡眠編成で7晩を設定してください。',
-    TWO_VERIFIED_HEALERS_MISSING:'ボックスに対象の全体回復ヒーラーが2匹必要です。',
-    TWO_QUALIFIED_HEALERS_REQUIRED:'スキルLvや回復期待値が足りる全体回復ヒーラーを2匹以上用意してください。弱い個体は自動採用しません。',
-    HEALER_PAIR_RECOVERY_INSUFFICIENT:'主・副ヒーラーの回復期待値が不足しています。スキルLvや個体構成を確認してください。',
-    FOUR_NON_HEALERS_MISSING:'ボックスにヒーラー以外の個体が4匹必要です。',
-    PLAYER_VALUES_UNCONFIRMED:'プレイヤー情報の鍋・バッグ・フィールドボーナスを確認してください。'
-   }[result.reason]||deps.m1Lite.eventIssue(result)||'今回の条件では自動提案できません。イベント条件・在庫・ボックスを確認してください。';
-   error=reason+(bound.excludedIndices.size?' 「提案対象外」の設定も確認してください。':'');return;
+  if(activeProposal!==job||!storageReady())return;
+  if(changed()){error=stale;return;}
+  if(during){
+   const issue=mid.anchorIssue(ctx().clock,Date.parse(c.inventorySavedAt));
+   if(issue){error=refusalMessage(issue,'propose');return;}
+   if(result.status!=='PROVISIONAL'){
+    error=refusalMessage(result,'propose')+(bound.excludedIndices.size?' 「提案対象外」の設定も確認してください。':'');
+    return;
+   }
+  }else{
+   if(result.status!=='PROVISIONAL'){
+    const reason={
+     EX_EVENT_CONDITIONS_UNVERIFIED:'EXの好物きのみ3種と週替わり効果を確認してください。',
+     EVENT_FAVORITE_BERRIES_UNKNOWN:'好みのきのみが未確定です。イベント条件を確認してください。',
+     SPECIAL_TEAM_LIMIT:'睡眠編成の特別なポケモンを1匹までにしてください。',
+     SLEEP_PARTIES_NOT_CONFIGURED:'睡眠編成の自動をONにするか、既存の睡眠編成で7晩を設定してください。',
+     TWO_VERIFIED_HEALERS_MISSING:'ボックスに対象の全体回復ヒーラーが2匹必要です。',
+     TWO_QUALIFIED_HEALERS_REQUIRED:'スキルLvや回復期待値が足りる全体回復ヒーラーを2匹以上用意してください。弱い個体は自動採用しません。',
+     HEALER_PAIR_RECOVERY_INSUFFICIENT:'主・副ヒーラーの回復期待値が不足しています。スキルLvや個体構成を確認してください。',
+     FOUR_NON_HEALERS_MISSING:'ボックスにヒーラー以外の個体が4匹必要です。',
+     PLAYER_VALUES_UNCONFIRMED:'プレイヤー情報の鍋・バッグ・フィールドボーナスを確認してください。'
+    }[result.reason]||deps.m1Lite.eventIssue(result)||'今回の条件では自動提案できません。イベント条件・在庫・ボックスを確認してください。';
+    error=reason+(bound.excludedIndices.size?' 「提案対象外」の設定も確認してください。':'');return;
+   }
   }
-  // Capture the saved plan when the review actually begins.
   draftPlanRaw=localStorage.getItem(store.key('plan',c.weekStart,c.eventId));
-  draftFingerprint=original;draft=result;reviewDay=0;drawReview();q('review-dialog').showModal();
- }catch(_){error='実個体の計算に失敗しました。ボックス・在庫・設定を確認してください。';}
- finally{pending=false;renderEffective();}
-}
-async function proposeDuring(){
- if(pending)return;
- pending=true;error='';renderEffective();
- try{
-  const c=await preflight(true);
-  if(!c||c.clock.phase!=='DURING')return;
-  const fingerprint=dataFingerprint(c),mods=await models();
-   if(fingerprint!==dataFingerprint(ctx())){
-    error='イベント・在庫・ボックスが変更されました。再提案してください。';return;
-   }
-   const pref=prepPreference(c);
-   if(pref.status==='BLOCKED'){error=pref.reason;return;}
-  if(plan?.frozen){error='以前の作戦の個体を照合できません。ボックスを復元してから再提案してください。';return;}
-  if(plan&&differences.includes('box')&&(!plan.plan.inputBasis||
-   plan.plan.inputBasis.box!==(await inputBasis(c,bound)).box)){
-   const previous=val(store.SHARED_UNDO);
-   const oldRows=previous?.boxCaptured&&previous.revision===plan.plan.revision?JSON.parse(previous.box)?.items:null;
-   const ids=oldRows?JSON.parse(previous.ledger)?.ledger?.entries:null;
-   const byId=new Map(ids?.map(({id},i)=>[id,oldRows[i]]));
-   const anchor=Date.parse(c.inventorySavedAt);
-   const active=plan.slots.find(w=>Date.parse(w.startsAt)<=anchor&&anchor<Date.parse(w.endsAt));
-   if(!ids||active?.teamIds.some(id=>!byId.has(id)||
-   store.ability(byId.get(id),deps.rates)!==store.ability(c.privateBoxRows[bound.byId.get(id)],deps.rates))){
-    error='活動中の編成の能力を採用時と照合できません。ボックスを元に戻すか、現在の枠が終了してから在庫を確認し、再提案してください。';return;
-   }
+  draftFingerprint=fingerprint;draft=result;
+  reviewDay=during?Math.max(0,result.slots[result.anchorIndex].day):0;
+  drawReview();
+  if(!storageReady())return;
+  job.dialog.close();
+  q('review-dialog').showModal();
+ }catch(_){
+  if(activeProposal!==job||!storageReady())return;
+  draft=null;
+  error='作戦を計算できませんでした。通信状態と保存内容を確認して、もう一度提案してください。';
+ }finally{
+  if(activeProposal===job){
+   releaseProposal(job);
+   renderEffective();
+   if(!draft)q('e3-next').focus({preventScroll:true});
   }
-  const live=plan&&plan.plan.conditionRevision!==c.conditionRevision?await inputBasis(c,bound):null;
-  if(live&&fingerprint!==dataFingerprint(ctx())){
-   error='イベント・在庫・ボックスが変更されました。再提案してください。';return;
-  }
-  const result=mid.reference(live?{...c,inputBasis:live}:c,plan,bound,{...deps,...mods,
-   auto,base:deps.baseCore,policy:deps.healerPolicy,store,storage:localStorage,
-   initial:!plan,weeklyOptimization:true,manualNights:sleep,prepPreference:pref.status==='READY'?pref:null});
-  if(result.status!=='PROVISIONAL'){
-   error=refusalMessage(result,'propose')+(bound.excludedIndices.size?' 「提案対象外」の設定も確認してください。':'');
-   return;
-  }
-  draftFingerprint=fingerprint;draft=result;draftPlanRaw=null;
-  reviewDay=Math.max(0,result.slots[result.anchorIndex].day);
-  drawReview();q('review-dialog').showModal();
- }catch(_){error='残期間の再計算に失敗しました。現在庫・実個体・保存状態を確認してください。';}
- finally{pending=false;renderEffective();}
+ }
 }
 async function adopt(){
- if(!draft||pending||!bound)return;
+ if(!storageReady()||!draft||pending||!bound)return;
+ const requested=draft;
+ const current=()=>storageReady()&&draft===requested;
  pending=true;error='';reviewError();q('review-adopt').disabled=true;
  try{
   const partial=draft.stage==='F5_REMAINING_V119';
   let c=await preflight(partial);
-  if(!c)return;
+  if(!current()||!c)return;
    if(mealAlignment(draft,c).status!=='ALIGNMENT_READY'){
     error='料理と準備目標の条件が変更されました。作戦を再提案してください。';return;
    }
@@ -1293,18 +1433,18 @@ async function adopt(){
   const mods=await models();
   const refs=bound;
   const latest=ctx();
-  if(!draft||latest.status!=='CONTEXT_READY'||latest.clock.phase!==(partial?'DURING':'BEFORE')||
+  if(!current()||latest.status!=='CONTEXT_READY'||latest.clock.phase!==(partial?'DURING':'BEFORE')||
    draftFingerprint!==dataFingerprint(latest)){
    error=latest.status!=='CONTEXT_READY'?(latest.message||'保存条件を確認してください。'):'提案後に保存内容が変わりました。作戦を再提案してください。';return;
   }
   const adoptedBasis=await inputBasis(latest,refs);
-  if(!draft||draftFingerprint!==dataFingerprint(ctx())){
+  if(!current()||draftFingerprint!==dataFingerprint(ctx())){
    error='採用前に保存内容が変わりました。再提案してください。';return;
   }
   c={...latest,inputBasis:{...adoptedBasis,phase:latest.clock.phase},undoWrites:undoWriter(latest)};
   const adopted=await store.boxLock(()=>{
    const final=ctx();
-   if(!draft||final.status!=='CONTEXT_READY'||dataFingerprint(final)!==draftFingerprint)
+   if(!current()||final.status!=='CONTEXT_READY'||dataFingerprint(final)!==draftFingerprint)
     return {status:'BLOCKED',reason:'F5_PROPOSAL_CONTEXT_CHANGED'};
    c={...c,clock:final.clock,undoWrites:undoWriter(final),teamModel:{...deps,...mods}};
    return partial?mid.adopt(localStorage,c,draft,refs,
@@ -1312,6 +1452,7 @@ async function adopt(){
     store.adopt(localStorage,c,draft,refs,
      mods.snapshot.upstream.commit,deps.recipes,c.clock,draftPlanRaw);
   });
+  if(draft!==requested)return;
   if(adopted.status!=='ADOPTED'){error=refusalMessage(adopted,'adopt');return;}
   data=c;bound=refs;plan=adopted;draft=null;draftPlanRaw=null;forecastExpanded=false;
   differences=[];
@@ -1321,7 +1462,7 @@ async function adopt(){
    adopted.plan.firstAnchorIndex===adopted.plan.anchorIndex?'残期間の作戦を採用しました':partial?
    '現在庫を基準に残期間の作戦を更新しました':'作戦を採用しました');
  }catch(_){error='実個体作戦を安全に保存できませんでした。';}
- finally{pending=false;q('review-adopt').disabled=false;renderEffective();
+ finally{pending=false;q('review-adopt').disabled=!draft;renderEffective();
   if(error){flash(error,true);reviewError(error);}}
 }
 // The sleep editor has its own fresh Box session, independent of planner readiness.
@@ -1597,7 +1738,11 @@ doc.addEventListener('click',e=>{
   });
 },false);
 root.addEventListener('storage',e=>{
- if(!store.guardUndoScreen(root))return;
+ // Use the notification as well as live values: another tab may already
+ // have cleared the journal by the time this event is delivered.
+ if(!e.key||e.key===store.UNDO_PENDING||e.key===store.BOX_PENDING)invalidateProposal();
+ if(activeProposal?.inputs&&activeProposal.inputs.has(e.key))activeProposal.invalid=true;
+ if(!storageReady())return;
  if(draft&&e.key===sleepBoxKey&&e.oldValue!==e.newValue)draftFingerprint='';
  if(!q('sleep-manual').hidden&&(!e.key||[sleepBoxKey,sleepSelectedKey,store.LEDGER,store.SLEEP_GLOBAL].includes(e.key))&&
   (!sleepBusy||e.key!==store.LEDGER)&&!sleepSnapshotCurrent()){
@@ -1628,6 +1773,7 @@ root.setInterval(()=>{
  if(doc.visibilityState!=='hidden')refreshBoundary();
 },60000);
 root.PokeF4CIntegratedUI=Object.freeze({refresh,
+ isProposing:()=>!!activeProposal,
  status:()=>({context:data?.status||'NONE',identityReady:!!bound,
   eligibleCount:eligibleIndices.size,problem:error||''}),
  isAdopted:(e)=>

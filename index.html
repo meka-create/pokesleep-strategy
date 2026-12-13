@@ -144,7 +144,7 @@ function reload(tab){
  views[tab].contentWindow.location.replace(urlFor(tab));
 }
 function activate(tab,{push=false,fromHistory=false}={}){
- if(!validTab(tab))return;
+ if(!validTab(tab)||document.querySelector('#proposal-busy[open]'))return;
  if(push&&tab===current)return;
  // The inactive iframe is preserved. Dismiss its menu before the next tab
  // is shown so a stale popup cannot reappear on return.
@@ -288,7 +288,14 @@ window.addEventListener('e7-player-saved',()=>{
 });
 window.addEventListener('popstate',()=>{
  const tab=new URLSearchParams(location.search).get('tab');
- activate(validTab(tab)?tab:initialTab(),{fromHistory:true});
+ const target=validTab(tab)?tab:initialTab();
+ // History already moved. End the outgoing proposal synchronously, without
+ // adding entries or navigating back over the user's chosen destination.
+ if(current==='plan'&&target!=='plan'){
+  views.plan.contentWindow.dispatchEvent(new Event('e7-plan-history-leave'));
+ }
+ activate(target,{fromHistory:true});
+ buttons[target].focus({preventScroll:true});
 });
 window.addEventListener('pageshow',event=>{
  if(event.persisted&&current)activate(current,{fromHistory:true});
