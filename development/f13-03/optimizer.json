@@ -1,0 +1,40 @@
+{
+  "version": "8.1",
+  "dateJST": "2026-12-13",
+  "fixedBreakdown": null,
+  "cases": {
+    "N": {
+      "fixed": 1377661,
+      "proposal": 1377818,
+      "proposalParts": {
+        "berry": 741158,
+        "charge": 315045,
+        "recipe": 142126,
+        "extra": 179489
+      },
+      "fixedGap": 447911.632
+    },
+    "S": {
+      "fixed": 1165981,
+      "proposal": 1165981,
+      "proposalParts": {
+        "berry": 496446,
+        "charge": 485272,
+        "recipe": 101161,
+        "extra": 83103
+      },
+      "fixedGap": 223583.888
+    },
+    "E": {
+      "fixed": 2453027,
+      "proposal": 2453027,
+      "proposalParts": {
+        "berry": 1144034,
+        "charge": 843551,
+        "recipe": 294931,
+        "extra": 170510
+      },
+      "fixedGap": 1253628.07
+    }
+  }
+}
