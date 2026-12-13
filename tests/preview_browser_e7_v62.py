@@ -74,14 +74,15 @@ try:
         box.locator('#e7-import-panel > summary').click()
         assert box.locator('#box-clear').is_visible()
         css=box.locator('.import-actions').evaluate("""el=>{
-          const a=el.querySelector('#box-commit').getBoundingClientRect();
-          const b=el.querySelector('#box-clear').getBoundingClientRect();
-          return {aTop:a.top,bTop:b.top,aHeight:a.height,bHeight:b.height,aRight:a.right,bLeft:b.left};
+          const a=el.querySelector('#box-sync').getBoundingClientRect();
+          const b=el.querySelector('#box-commit').getBoundingClientRect();
+          return {aTop:a.top,bTop:b.top,aHeight:a.height,bHeight:b.height,aRight:a.right,bLeft:b.left,aWidth:a.width,bWidth:b.width};
         }""")
         assert abs(css['aTop']-css['bTop'])<1 and abs(css['aHeight']-css['bHeight'])<1,css
-        assert css['aRight']<css['bLeft'],css
+        assert css['aRight']<css['bLeft'] and abs(css['aWidth']-css['bWidth'])<1,css
         box.locator('#e7-import-panel > summary').click()
-        assert box.locator('#box-clear').is_hidden()
+        assert box.locator('#box-clear').is_visible()
+        assert box.locator('#box-clear').evaluate('el=>el.closest("section").getAttribute("aria-labelledby")==="box-title"')
         # Exercise roster geometry on the inline card in this no-event fixture.
         # Keep the tested order and levels, using legal builds for new sleep selections.
         from sleep_fixture_v154 import seed_real_box

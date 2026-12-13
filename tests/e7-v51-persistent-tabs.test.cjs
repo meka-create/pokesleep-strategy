@@ -10,7 +10,7 @@ const names=['U2_Prep_Local_Ingredients_20261109_v50_E7.html',
 // UI-01: U3 only skips its legacy beforeunload rewrite while a proposal is running.
 // UI02-I01: U2 checks live selection and invalidates stale imports. U3/U4 remain unchanged.
 // 保守15-A: reviewed U3 sleep segment CSS only; U2/U4 pins unchanged.
-const auditedSHA=['d4ef272b68cec17fbf8b088ac7b1d19fd8a3c959', 'ba9a38fe35ac4fcd93400dd6f1fce63fedd09cb1', '802d4ad858a0d1ecc65ea9194c3eed403dc31f37'];
+const auditedSHA=['d4ef272b68cec17fbf8b088ac7b1d19fd8a3c959', 'ba9a38fe35ac4fcd93400dd6f1fce63fedd09cb1', 'd1eb0a8461eb931c6b5dd9c661e711a86ff90c4a'];
 const gitBlobSHA=text=>{
  const bytes=Buffer.from(text,'utf8');
  return crypto.createHash('sha1').update(Buffer.from('blob '+bytes.length+'\0','utf8')).update(bytes).digest('hex');
