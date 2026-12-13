@@ -1,5 +1,15 @@
 # ポケスリ作戦室 — 中級者向け軽量版・正式ロードマップ／マイルストーン（2026-11-20）
 
+**2026-12-14 JST 最新管理確定：第10工程 Android集約実機受入PASS・v190安定版確定。全10工程完了（10/10）。** [正式root](https://meka-create.github.io/pokesleep-strategy/) v190、97 PWA資産。監査A〜L全12分野PASS、7指摘解消、必須未解決0。第9工程正式公開と第10工程の代表実用受入を完了。従前の「第10工程未実施」「安定版未確定」等は履歴。本決定を優先する。
+
+[ユーザー実機受入・管理判定](https://github.com/meka-create/pokesleep-strategy/pull/356#issuecomment-7676238652)：Pixel 7a Android17 正式root PWA。10分類すべてPASS（更新・保存保持、イベント/フィールド、準備/在庫/実績、UI-02画像入力、UI-01処理中表示、週間/再提案/睡眠、BOX/ミュウ/除外、画面/通知/復旧、オフライン、日付/週境界/通常運用）。ユーザー備考「大体PASS。詳細は実用しながら確認していく。睡眠編成カードの自動と手動の切り替えボタンデザインがダサいのだけ気になった。」代表実用操作の受入として合格、詳細全条件を実機網羅したとは扱わない。未確認詳細は通常運用で確認、既存PC独立証跡を継承。自動/手動切替ボタンの外観は非阻害UI改善候補（未着手、別途仕様・実装承認）。機能不良とは区別し、安定版確定を妨げない。追加製品変更・全面監査は実施しない。
+
+正式公開製品 971aaa68e0e8ba6e67a3219efd22481ed856bc68 / tree 3fa947d800d96625f6243921bbe80663a41798f9。最終PR/main各820/820、公開入力97、Pages成功、実配信97/97一致。公開完了文書コミット aea60f6213787c46fcb2ee47ffca7466565a541f の[CI実ログ](https://github.com/meka-create/pokesleep-strategy/actions/runs/49135108329/job/151146947259) もfull820/820、失敗/取消/skip/TODO各0、v190/97資産、[Pages](https://github.com/meka-create/pokesleep-strategy/actions/runs/49135106308) SUCCESS。文書直接pushは一意のmerge PR証跡がないためCIが安全側fullに分類した（手動再実行ではない）。安定版完了記録も文書のみで製品・試験・公開資産を変更しない。公開製品SHAと管理記録後main HEADを区別。既知制約は維持する。
+
+---
+
+**以下は第10工程完了前の履歴。**
+
 **2026-12-14 JST 最新管理確定：第9工程 v190正式公開完了（9/10）。** [正式root](https://meka-create.github.io/pokesleep-strategy/) はv190、97 PWA資産。第1〜8工程完了・監査A〜L全12分野PASS・7指摘解消・必須未解決0を維持。ユーザー承認済み第9工程9-A〜F全ゲートPASS、9-G管理完了処理。第10工程Pixel 7a Android17集約実機受入・安定版確定は未実施。v189正式版・第9工程承認待ち等の従前記載は履歴。本決定を優先する。
 
 [最終PR #356](https://github.com/meka-create/pokesleep-strategy/pull/356)：base 6348e80f3f0654236a106dffa1098d937ee0d482、固定head 14b3444475788539383a8bcb85eb02855fb98de1、予定merge f30cd326c387f3517b2c2eb7a6ecb5edb2b0483d、実公開main 971aaa68e0e8ba6e67a3219efd22481ed856bc68、最終候補/予定/実統合tree 3fa947d800d96625f6243921bbe80663a41798f9 完全一致、親順base→head。最終PR [CI](https://github.com/meka-create/pokesleep-strategy/actions/runs/49133461827/job/151141733251) と [main CI](https://github.com/meka-create/pokesleep-strategy/actions/runs/49134076679/job/151143690602) は各820/820 PASS・失敗/取消/skip/TODO各0、実checkout一致。 [Verify publication inputs](https://github.com/meka-create/pokesleep-strategy/actions/runs/49134076750/job/151143690921) 同一main・v190/97資産・5/5 PASS。[native Pages](https://github.com/meka-create/pokesleep-strategy/actions/runs/49134075225/job/151143759823) 同一SHA deployment SUCCESS（01:27 JST）。[配信照合・管理判定](https://github.com/meka-create/pokesleep-strategy/pull/356#issuecomment-7676064102) PASS：01:34:26/01:34:49 JST キャッシュ回避/通常双方root HTTP200・index同一・v190、97/97 HTTP200・SHA256一致、SW本体別枠一致、manifest/参照/追加4資産整合、未取得・不一致0。以後の完了記録は文書のみ、公開済み製品・試験・資産を変更しない。製品公開SHAと管理記録追加後のmain HEADを区別する。
