@@ -80,7 +80,11 @@
       teammateHelpingBonusCount:0,goodCamp:input.camp
      });
     }catch(_){excluded++;continue;}
-    if(rate?.status!=='BASE_RATES_AVAILABLE'||!
+    // The normal-field ingredient list uses F1 directly. Keep the legacy
+    // hypothetical five-member estimate on its original audited scope.
+    const selectedMew=rankIngredients&&rate?.status==='SPECIAL_REVIEW_REQUIRED'&&
+     rate.sourceStatus==='REVIEW_REQUIRED'&&rate.selectedMewSkill;
+    if((rate?.status!=='BASE_RATES_AVAILABLE'&&!selectedMew)||!
       Number.isFinite(rate.referenceHelpSeconds)||rate.referenceHelpSeconds<=0||
       !plain(rate.ingredientCountsPerHelp)){excluded++;continue;}
     const perHelp=rate.ingredientCountsPerHelp;

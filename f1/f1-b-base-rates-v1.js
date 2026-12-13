@@ -139,7 +139,15 @@ function evaluate(row,snapshot,traits,options={}){
  const ingRate=trunc4(t.sourceProfile.ingredientRate/100*
   natureFactor(n,row.mint,'ingredient')*
   (1+.18*(total('Ingredient Finder M')+total('Ingredient Finder S'))));
- const skillRate=trunc4(t.sourceProfile.skillRate/100*
+ const mew=t.name==='ミュウ';
+ const selected=mew&&legal.mewSelection(row.mainSkill,snapshot.dictionaries);
+ // Preserve the special review. Only explicitly supported choices with
+ // both initial foods can pass to planners. Active slots are checked below.
+ const approved=selected&&Object.hasOwn(legal.MEW_RATES,selected)&&
+  prior.checks.ingredients.slice(0,2).every(code=>code==='SOURCE_MATCH')&&
+  ['ing3',...KEYS].every(k=>row[k]==null||typeof row[k]==='string');
+ const base=mew?(approved?legal.MEW_RATES[selected]:null):t.sourceProfile.skillRate/100;
+ const skillRate=base===null?null:trunc4(base*
   natureFactor(n,row.mint,'skill')*
   (1+.18*(total('Skill Trigger M')+total('Skill Trigger S'))));
  if(!Number.isFinite(seconds)||seconds<=0||ingRate<0||ingRate>1||
@@ -167,7 +175,8 @@ function evaluate(row,snapshot,traits,options={}){
   perHelp[slot.code]=(perHelp[slot.code]||0)+each*slot.count;
   rolls[slot.code]=(rolls[slot.code]||0)+each;
  }
- const specialtyRateStatus=t.name==='ミュウ'?'UNVERIFIED_MEW_SELECTED_SKILL_RATE':'PINNED_SOURCE_BASE_RATE';
+ const specialtyRateStatus=!mew?'PINNED_SOURCE_BASE_RATE':skillRate===null?
+  'UNVERIFIED_MEW_SELECTED_SKILL_RATE':'ESTIMATED_MEW_SELECTED_SKILL_RATE';
  return Object.freeze({
   speciesForm:t.name,calculation:'BLOCKED',model:'BASE_RATES_ONLY',
   status:(prior.status==='SOURCE_COMPATIBLE'||t.name==='ダークライ'&&
@@ -178,14 +187,15 @@ function evaluate(row,snapshot,traits,options={}){
   referenceHelpSeconds:seconds,
   ingredientProbabilityPerHelp:ingRate,
   berryProbabilityPerHelp:1-ingRate,
-  mainSkillProbabilityPerEligibleHelp:t.name==='ミュウ'?null:skillRate,
+  mainSkillProbabilityPerEligibleHelp:skillRate,
   skillRateStatus:specialtyRateStatus,
   berryCountPerBerryHelp:berry,
   ingredientCountsPerHelp:Object.freeze({...perHelp}),
   ingredientRollsPerHelp:Object.freeze(rolls),
   carryLimit:carry,
   ribbonTier:ribbon,
-  selectedMainSkillLevel:row.skillLevel,
+  ...(approved?{selectedMewSkill:selected}:{}),
+  selectedMainSkillLevel:approved?Math.min(row.skillLevel,skillMax(selected)):row.skillLevel,
   // No user row, nickname, unmasked nature, level, or food slot values returned.
   energyStrength:null,
   userRowsRetained:false

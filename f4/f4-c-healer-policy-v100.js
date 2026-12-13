@@ -47,9 +47,16 @@
   if(fillers.length<4)return blocked('FOUR_NON_HEALERS_REQUIRED');
   const legalSpecialTeam=options.legalSpecialTeam;
   const specialOverlap=typeof legalSpecialTeam==='function'&&roster.filter(p=>p.specialTeamMember).length>1;
-  const accept=ids=>(!solo||options.soloBonusCounts.includes(
-   ids.filter(id=>byId.get(id)?.helpingBonus).length))&&
-   (!specialOverlap||legalSpecialTeam(ids.map(id=>byId.get(id))));
+  const accept=ids=>{
+   if(solo&&!options.soloBonusCounts.includes(
+    ids.filter(id=>byId.get(id)?.helpingBonus).length))return false;
+   if(!specialOverlap)return true;
+   const team=ids.map(id=>byId.get(id));
+   team.push(primary);
+   // Three fillers occur only on mornings with a secondary healer.
+   if(ids.length===3&&secondary)team.push(secondary);
+   return legalSpecialTeam(team);
+  };
 
   return Object.freeze({status:'POLICY_READY',primaryHealerId:primary.id,
    secondaryHealerId:secondary?.id??null,sleepScore:100,

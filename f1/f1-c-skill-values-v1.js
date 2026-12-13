@@ -136,11 +136,12 @@
  const HEAL_PULSE_HELPS=Object.freeze([1,2,2,3,4,4]);
  const TEAM_HELPS=new Set(['Helper Boost','Extra Helpful S','Energizing Cheer S (Heal Pulse)']);
  const usesTeamHelps=p=>TEAM_HELPS.has(p?.skillCode);
- // Apply the special-Pokemon restriction to parties using the newly
- // modeled legendary skills. Preserve legacy non-support sleep lineups.
+ // Preserve legacy non-support sleep lineups (including shard Mew).
+ // The newly eligible Mew choices all have an estimated numeric rate.
  function legalSpecialTeam(team){
   const special=team.filter(p=>p?.specialTeamMember===true);
-  return special.length<=1||!special.some(usesTeamHelps);
+  return special.length<=1||!special.some(p=>usesTeamHelps(p)||
+   (p.speciesId===151&&Number.isFinite(p.skillProbabilityPerEligibleHelp)));
  }
  function teamHelpQuantity(actor,team){
   if(!usesTeamHelps(actor))return 0;
