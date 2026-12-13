@@ -328,6 +328,7 @@ body{padding-bottom:calc(86px + env(safe-area-inset-bottom,0px))!important}
 .f3-category-result,.f3-caveat{margin:3px 0}
 .f3-caveat{color:#a9bbc9}
 </style>
+<script src="e7-stock-import.js"></script>
 <script src="e7-recipes-v122.js"></script>
 <script src="../f3/f3-prep-optimizer-v1.js"></script>
 <script src="../f3/f3-stockpile-v120.js"></script>
@@ -345,10 +346,12 @@ body{padding-bottom:calc(86px + env(safe-area-inset-bottom,0px))!important}
 <script src="../f3/f3-m3-event-v131.js"></script>
 <script src="../f3/f3-adopted-opening-v124.js"></script>
 <link rel="stylesheet" href="e7-select.css"><script src="e7-select.js"></script><style>
-#stock-paste {margin:6px 0;font-size:13px}
-#stock-paste summary {cursor:pointer;color:var(--ink);padding:6px 0}
-#stock-paste textarea {box-sizing:border-box;width:100%;padding:8px;background:#17283c;color:var(--ink);border:1px solid #61768c;border-radius:9px;font:inherit}
-#stock-paste p {margin:4px 0}
+#stock-images {margin:6px 0;font-size:13px}
+#stock-images summary {cursor:pointer;color:var(--ink);padding:8px 0}
+#stock-images p {margin:5px 0}
+#stock-files {width:100%;font:inherit;color:var(--ink)}
+#stock-files::file-selector-button,#stock-cancel {background:#20394e;border:1px solid #61768c;color:var(--ink);padding:9px;border-radius:9px;font:inherit}
+#stock-status:empty {display:none}
 </style></head><body><div class="shell"><header class="mast"><div><div class="subbrand">POKÉMON SLEEP</div><div class="brand">✦ ポケスリ作戦室</div></div><span class="pill" id="u2-week-label" title="現在のイベント週">11/9週</span></header><main>
 <div class="tabs" role="tablist" aria-label="準備の画面切替"><button id="btn-goal" role="tab" class="tab" aria-selected="true" aria-controls="goal-panel">準備目標</button><button id="btn-inventory" role="tab" class="tab" aria-selected="false" aria-controls="inventory-panel">食材在庫</button></div>
 <section id="goal-panel" role="tabpanel" aria-labelledby="btn-goal"><div class="card"><div class="card-heading"><h2>集めておく食材</h2></div><div class="grid goal-grid">
@@ -410,11 +413,11 @@ body{padding-bottom:calc(86px + env(safe-area-inset-bottom,0px))!important}
 <label class="food not-needed" data-item="pumpkin"><span class="food-media"><img class="pic" src="assets/ingredients/ingredient-18.png" alt="" draggable="false" loading="lazy" decoding="async"></span><span class="name">ずっしりカボチャ</span><span class="input-wrap"><input name="stock_pumpkin" data-key="pumpkin" type="text" inputmode="numeric" min="0" max="10000" step="1" placeholder="—" aria-label="ずっしりカボチャの数"></span></label>
 <label class="food not-needed" data-item="avocado"><span class="food-media"><img class="pic" src="assets/ingredients/ingredient-19.png" alt="" draggable="false" loading="lazy" decoding="async"></span><span class="name">つやつやアボカド</span><span class="input-wrap"><input name="stock_avocado" data-key="avocado" type="text" inputmode="numeric" min="0" max="10000" step="1" placeholder="—" aria-label="つやつやアボカドの数"></span></label>
 <label class="food not-needed" data-item="nuts"><span class="food-media"><img class="pic" src="assets/ingredients/ingredient-20.png" alt="" draggable="false" loading="lazy" decoding="async"></span><span class="name">ひとくちナッツ</span><span class="input-wrap"><input name="stock_nuts" data-key="nuts" type="text" inputmode="numeric" min="0" max="10000" step="1" placeholder="—" aria-label="ひとくちナッツの数"></span></label>
-</div><div class="row total"><span>現在庫の合計</span><strong id="sum">0個</strong></div><details id="stock-paste"><summary>OCRテキストから一括入力</summary>
-<p id="paste-hint">バッグ全体の食材名と個数を貼り付けてください。含まれない食材は0個になります。</p>
-<textarea id="stock-text" rows="4" aria-label="Google レンズの読み取り結果" aria-describedby="paste-hint"></textarea>
-<button type="button" id="apply-stock-text" class="btn">在庫欄に反映</button>
-<p id="paste-error" role="alert"></p></details><p id="error" class="msg" role="alert" hidden></p><div class="inventory-actions"><button type="button" class="btn" id="save-inventory">食材在庫を保存</button></div><p id="preview-result" class="preview-result" role="status" hidden></p></div></section>
+</div><div class="row total"><span>現在庫の合計</span><strong id="sum">0個</strong></div><details id="stock-images"><summary>スクリーンショットから一括入力</summary>
+<p id="stock-hint">食材バッグ全体を1枚または複数枚で撮影してください。</p>
+<input type="file" id="stock-files" multiple accept="image/png,image/webp,image/jpeg" aria-label="食材バッグの画像を選択" aria-describedby="stock-hint">
+<p id="stock-status" role="status"></p>
+<button type="button" id="stock-cancel" hidden>読み取りを中止</button></details><p id="error" class="msg" role="alert" hidden></p><div class="inventory-actions"><button type="button" class="btn" id="save-inventory">食材在庫を保存</button></div><p id="preview-result" class="preview-result" role="status" hidden></p></div></section>
 
 </main></div><nav id="e6-footer" aria-label="メインナビゲーション">
 <a id="e6-footer-plan" href="U3_Strategy_UI_20261109_v50_E7.html"><svg class="e6-ico" viewBox="60 60 392 392" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="23" stroke-linejoin="round" stroke-linecap="round"><rect x="103" y="125" width="306" height="272" rx="34"/><path d="M170 92v62m172-62v62M107 200h301"/></g><g fill="currentColor" stroke="none"><circle cx="178" cy="270" r="19"/><circle cx="257" cy="270" r="19"/><circle cx="335" cy="270" r="19"/><circle cx="178" cy="337" r="19"/><circle cx="257" cy="337" r="19"/></g></svg><span>作戦</span></a>
@@ -452,6 +455,22 @@ const inputs=[...panels.inventory.querySelectorAll('[data-key]')],query=new URLS
 const selectedEventId=query.get('eventId');
 const validEventId=PokeE7InventoryScope.validEventId(selectedEventId);
 const week=E1.validWeekStart(requestedWeek)?requestedWeek:null,requestedValid=requestedWeek===null||!!week;
+const selectionKey='pokesleep-strategy-u3-e3-v1:selected';
+// A direct URL may explicitly edit a different event than the shell. Only
+// preserve that initial standalone contract while its selection stays put.
+let standaloneSelection;
+if(window===window.top){
+ try{standaloneSelection=localStorage.getItem(selectionKey);}catch{}
+}
+function currentOwner(raw){
+ const url=new URLSearchParams(location.search);
+ if(url.get('eventStart')!==week||url.get('eventId')!==selectedEventId)return false;
+ if(raw===null)return standaloneSelection===null;
+ const owner=JSON.parse(raw);
+ if(!E1.validWeekStart(owner?.weekStart)||!PokeE7InventoryScope.validEventId(owner?.id))return false;
+ return (owner.weekStart===week&&owner.id===selectedEventId)||
+  (validEventId&&raw===standaloneSelection);
+}
 const mock=query.get('previewNow'),returnToPlan=query.get('return')==='plan';
 const key=w=>'pokesleep-strategy-u2-e2-v1:'+w+':timeline',oldKey=w=>'pokesleep-strategy-u2-v3:'+w+':inventory';
 let timeline=null,packet=null,blocked=false,toastTimeout=null;
@@ -536,6 +555,8 @@ function showLink(){
 }
 function message(s){const p=q('#preview-result');p.textContent=s;p.hidden=!s;}
 function restore(){
+ stopImport();
+ q('#stock-files').disabled=true;
  if(!PokeF4CRealStoreV112.guardUndoScreen(window))return;
  blocked=false;timeline=null;packet=null;clearLink();q('#error').hidden=true;
  if(!requestedValid||!week||(selectedEventId!==null&&!validEventId)){
@@ -549,6 +570,7 @@ function restore(){
   for(const i of inputs){i.value=String(values[foodName(i)]);i.removeAttribute('aria-invalid');}
   read();const ended=phase()==='ENDED';
   q('#save-inventory').disabled=ended;message(ended?'イベントは終了しました。':'');
+  q('#stock-files').disabled=ended||!window.PokeStockImport;
   showLink();
  }catch(e){
   blocked=true;q('#save-inventory').disabled=true;
@@ -558,6 +580,7 @@ function restore(){
  }
 }
 function save(){
+ stopImport();
  if(!PokeF4CRealStoreV112.guardUndoScreen(window))return;
  if(blocked||!week){toast('イベント週または保存データを確認してください。',true);return;}
  const x=read();
@@ -569,6 +592,7 @@ function save(){
  try{
   // Timestamp is the actual successful save; deterministic preview uses mock JST.
   const prev=load(),instant=now();
+  if(!currentOwner(localStorage.getItem(selectionKey))){toast('選択中のイベントが変わりました。準備画面を開き直してください。',true);return;}
   // Inventory safety belongs to the real save path, not the removed developer UI.
   const start=Date.parse(week+'T04:00:00+09:00');
   if(Date.parse(instant)<start&&Date.parse(prev.currentInventory?.savedAt||'')>=start){
@@ -595,6 +619,7 @@ function save(){
  }catch(e){toast('保存できませんでした。元のデータは保持されています。',true);}
 }
 function show(which,focus=false){
+ if(which!=='inventory')stopImport();
  for(const k of ['goal','inventory']){
   panels[k].hidden=which!==k;tabs[k].setAttribute('aria-selected',String(which===k));
   tabs[k].tabIndex=which===k?0:-1;
@@ -614,52 +639,45 @@ for(const i of inputs){
  const select=()=>{if(i.value==='0')i.select();};
  i.addEventListener('focus',select);i.addEventListener('click',select);
  i.addEventListener('blur',()=>{if(i.value.trim()==='')i.value='0';read();});
- i.addEventListener('input',()=>{q('#error').hidden=true;i.removeAttribute('aria-invalid');read();clearLink();});
+ i.addEventListener('input',()=>{stopImport();q('#error').hidden=true;i.removeAttribute('aria-invalid');read();clearLink();});
 }
-// Lens may return several counts before the corresponding names.
-function parseStockText(text){
- const names=inputs.map(foodName);
- const values=new Map();
- let pending=[];
- let total=0;
- let readingNames=false;
- const patterns=names.map(name=>[name,new RegExp('^'+Array.from(name).join('\\s*'),'u')]);
- let rest=text.normalize('NFKC').trim();
- while(rest.length){
-  const count=/^[x×✕]\s*(\d+)(?![\d.,])/iu.exec(rest);
-  if(count){
-   if(readingNames&&pending.length)throw Error('個数と食材名の数が一致しません。');
-   readingNames=false;
-   const value=Number(count[1]);total+=value;
-   if(value>10000||total>10000)throw Error('食材の合計数が10000個を超えています。');
-   pending.push(value);
-   rest=rest.slice(count[0].length).trimStart();
-   continue;
-  }
-  const match=patterns.find(([,pattern])=>pattern.test(rest));
-  if(!match)throw Error('読み取れない文字があります。「'+rest.slice(0,16)+'」を確認してください。');
-  const [name,pattern]=match;
-  if(!pending.length||values.has(name))throw Error(name+'の個数または重複を確認してください。');
-  values.set(name,pending.shift());readingNames=true;
-  rest=rest.replace(pattern,'').trimStart();
- }
- if(!values.size||pending.length)throw Error('食材名と個数をすべて貼り付けてください。');
- return values;
-}
-q('#apply-stock-text').addEventListener('click',()=>{
- const error=q('#paste-error');error.textContent='';
- try{
-  const values=parseStockText(q('#stock-text').value);
-  for(const i of inputs)i.value=String(values.get(foodName(i))??0);
+// A scan only drafts input. Storage ownership, timestamps and revisions remain in save().
+const stopImport=window.PokeStockImport?.bind({
+ inputs,
+ snapshot(){
+  const selection=localStorage.getItem(selectionKey);
+  if(blocked||!week||!currentOwner(selection)||panels.inventory.hidden||window.frameElement?.hidden||q('#save-inventory').disabled||
+     window.__pokesleepE7ResetRevoked||!PokeF4CRealStoreV112.guardUndoScreen(window))throw Error('inactive');
+  const stage=phase();
+  if(stage==='ENDED')throw Error('ended');
+  const destination=PokeE7InventoryScope.writeKey(week,validEventId?selectedEventId:null);
+  load(); // Revalidate the stored timeline's week and event, even before a storage notification.
+  return JSON.stringify([location.href,week,selectedEventId,selection,stage,inputs.map(i=>i.value),
+   localStorage.getItem(destination),localStorage.getItem(key(week)),localStorage.getItem(oldKey(week)),
+   ...['current','sunday'].map(source=>localStorage.getItem('pokesleep-strategy-u2-v2:'+week+':'+source))]);
+ },
+ apply(values){
+  inputs.forEach((input,i)=>{input.value=String(values[i]);});
   inputs[0].dispatchEvent(new Event('input',{bubbles:true}));
-  q('#stock-text').value='';q('#stock-paste').open=false;
-  q('#stock-paste summary').focus();
-  toast(values.size+'種類を入力しました。在庫を確認して保存してください。');
- }catch(e){error.textContent=e.message;}
-});
+  toast('在庫欄に反映しました。確認して保存してください。');
+ }
+})??(()=>{});
+// The shell retains the document across tab changes. Invalidate on hide
+// even when the frame is visible again before the worker responds.
+if(window.frameElement){
+ new MutationObserver(changes=>{
+  if(changes.some(change=>change.oldValue===null))stopImport();
+ }).observe(window.frameElement,{attributes:true,attributeFilter:['hidden'],attributeOldValue:true});
+}
 q('#save-inventory').addEventListener('click',save);
 window.addEventListener('pageshow',e=>{if(e.persisted)restore();});
-window.addEventListener('storage',e=>{if(week&&(
+// A -> B -> A must invalidate the job even if the current value already matches again.
+window.addEventListener('storage',e=>{
+ if(e.key===null||e.key===selectionKey){
+  standaloneSelection=undefined;
+  stopImport();
+ }
+ if(week&&(
   e.key===key(week)||e.key===oldKey(week)||
  e.key===PokeF4CRealStoreV112.UNDO_PENDING||
   (validEventId&&e.key===PokeE7InventoryScope.scopedKey(week,selectedEventId))

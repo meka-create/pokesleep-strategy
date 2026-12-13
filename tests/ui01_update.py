@@ -45,7 +45,7 @@ def verify(page,new):
         return [new URL(k.url).pathname,Array.from(new Uint8Array(hash),v=>v.toString(16).padStart(2,'0')).join('')];
       }));
     }""",190 if new else 189)
-    assert len(values)==(94 if new else 93),len(values)
+    assert len(values)==(97 if new else 93),len(values)
     for url,digest in values:
         assert url.startswith(SCOPE)
         assert hashlib.sha256(asset(url[len(SCOPE):],new)).hexdigest()==digest,url
