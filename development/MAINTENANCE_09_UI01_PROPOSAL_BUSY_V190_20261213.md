@@ -69,3 +69,7 @@ invalid.pyのF5起点10→28、p00000の単独編成、空配列、先頭ゼロ�
 ### 回帰と範囲
 
 関連Node 112/112（persistent-tabs、f5-midweek、v175-healer-priority、v112-integrated-auto-storage）。既存のpreview_browser_f4c_v112、preview_browser_ui01、ui01_races、ui01_updateと、新規preview_browser_ui01_recoveryを実施。新規回帰は工程CIにも追加。通常4経路で同期APIと全JSON一致、実回転と採用を確認。PWAの旧版待機時93・有効化後94資産を照合し、オフラインF4/F5採用成功。インジケーター、Worker、計算・探索、U3固定blob、SW、manifest、v190版数は無変更。前回合格の大規模BOX・数値・独立監査証跡を再利用。独立再検証・内部統合・8-D・公開・実機受入は本記録の対象外。
+
+### 新規試験の外部通信を分離
+
+初回修正20a28e4の[工程CI](https://github.com/meka-create/pokesleep-strategy/actions/runs/49112488135/job/151075266735)は816/817件。新規試験の単体U3書込み前復旧後の全原文・レビュー検査で失敗した。実ログに差分キーはなく、原因の断定はできない。外部イベント取得を合成応答で成功させると、同じrevisionでも再読込時のcheckedAtが変化し、pokesleep-strategy-f2-upstream-catalog-v1のみの差で同じ失敗を再現した。監査試験と同様、新規試験のすべてのコンテキストで外部HTTPSを遮断。ローカル製品経路・実Worker・全キー原文一致・レビュー非表示検査を維持し、不一致時にキー名を表示する。変更後の新規試験はローカル合格。製品差分なし。

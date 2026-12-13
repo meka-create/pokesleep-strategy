@@ -22,6 +22,18 @@ HOLD = """()=>{
  };
 }"""
 
+def isolated(browser,**options):
+    # Live F2 refresh writes a timestamped catalog on load. Keep all storage
+    # assertions exact by isolating external traffic, including on recovery reload.
+    ctx=browser.new_context(timezone_id='Asia/Tokyo',**options)
+    ctx.route('https://**/*',lambda route:route.abort())
+    return ctx
+
+def unchanged(page,expected):
+    actual=read(page)
+    assert actual==expected, sorted(k for k in actual.keys()|expected.keys()
+                                    if actual.get(k)!=expected.get(k))
+
 def hold(v):
     v.evaluate(HOLD)
     v.locator(NEXT).click()
@@ -81,7 +93,7 @@ def journal(v,mid_write):
     }""",[STOCK,mid_write])
 
 def interrupted(browser,data,now,standalone,stage):
-    ctx=browser.new_context(timezone_id='Asia/Tokyo')
+    ctx=isolated(browser)
     page=ctx.new_page()
     other=ctx.new_page()
     other.goto(ORIGIN+'/e7-manifest-v50.webmanifest')
@@ -112,18 +124,20 @@ def interrupted(browser,data,now,standalone,stage):
     v.evaluate("""()=>{deliver();document.querySelector('#review-adopt')
         .dispatchEvent(new MouseEvent('click',{bubbles:true}))}""")
     assert not v.locator(REVIEW).count() and v.locator('#review-adopt').is_disabled()
-    assert read(other)=={**before,UNDO:raw}
+    unchanged(other,{**before,UNDO:raw})
     with v.expect_navigation(wait_until='domcontentloaded'):
         other.evaluate('release()')
     if mid_write:
         before[cond]=conditions
         v.locator('#week-plan-body').wait_for()
-        assert read(other)==before and not v.locator(REVIEW).count()
+        unchanged(other,before)
+        assert not v.locator(REVIEW).count()
         print('written prefix recovered, previous adoption preserved')
         ctx.close()
         return
     v.locator(NEXT).wait_for()
-    assert read(other)==before and not v.locator(REVIEW).count()
+    unchanged(other,before)
+    assert not v.locator(REVIEW).count()
     v.locator(NEXT).click()
     adopt(v)
     key=next(k for k in before if ('f4c-v112:plan:' if now==BEFORE else 'f5-v119:partial:') in k)
@@ -132,7 +146,7 @@ def interrupted(browser,data,now,standalone,stage):
     ctx.close()
 
 def markers(browser):
-    ctx=browser.new_context(timezone_id='Asia/Tokyo')
+    ctx=isolated(browser)
     page=ctx.new_page()
     other=ctx.new_page()
     other.goto(ORIGIN+'/e7-manifest-v50.webmanifest')
@@ -170,7 +184,7 @@ def markers(browser):
     ctx.close()
 
 def history_case(browser,data,now):
-    ctx=browser.new_context(timezone_id='Asia/Tokyo',viewport={'width':320,'height':740})
+    ctx=isolated(browser,viewport={'width':320,'height':740})
     page=ctx.new_page()
     v=open_plan(page,data,now)
     page.locator('#tab-box').click()
@@ -195,7 +209,7 @@ def history_case(browser,data,now):
     ctx.close()
 
 def invalid(browser):
-    ctx=browser.new_context(timezone_id='Asia/Tokyo')
+    ctx=isolated(browser)
     p=ctx.new_page()
     v=open_plan(p,fixture(9,DURING),DURING,True)
     before=read(p)
@@ -232,10 +246,11 @@ if __name__=='__main__':
     try:
         with sync_playwright() as pw:
             b=pw.chromium.launch()
-            page=b.new_page(timezone_id='Asia/Tokyo')
+            setup=isolated(b)
+            page=setup.new_page()
             weekly=adopted(page,BEFORE)
             partial=adopted(page,DURING)
-            page.close()
+            setup.close()
             interrupted(b,weekly,BEFORE,True,'response')
             interrupted(b,weekly,BEFORE,False,'review')
             interrupted(b,partial,DURING,True,'lock')
