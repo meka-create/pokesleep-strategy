@@ -1,0 +1,123 @@
+# 保守09 第8工程 8-A　正式公開候補 v190（2026-12-13 JST）
+
+## 基準と固定条件
+
+- 正式版は [main の v189](https://meka-create.github.io/pokesleep-strategy/)（6348e80f3f0654236a106dffa1098d937ee0d482）。v190 は内部候補。
+- 第1〜7工程は内部完了、必須未解決指摘0件。第7工程統合 80138de9883b0e12c8307b56a926d22a3e215624、検証済み tree fed2feb3d5cab52c91b1d79716af0f406502bda4。[工程CI](https://github.com/meka-create/pokesleep-strategy/actions/runs/49095069944/job/151020082399) は813/813、失敗・取消・skip・TODO各0、限定独立再検証合格。
+- integration/maintenance-12-14-13 の base b4c6c89cbaa0df315ae3baeaa261d018576a62bc、tree e6a46e822ed4ef8f550b18de6884d22c420cd300。main 比40先行・遅延0。第7工程統合後の差は管理文書4件のみ。
+- この記録を含む候補SHA・予定マージSHA・両tree・CI実checkoutと集計は同じDraft PRの本文に記録する。base維持、両tree一致、予定マージでの自動全体回帰合格が候補固定条件。管理承認・内部統合後のintegrationで同一内容を確認し、別セッションの8-B監査基準とする。
+
+## 公開構成と互換性
+
+製品差分は index.html の application-version（v189 → v190）と e7-sw-v50.js の CACHE（pokesleep-strategy-root-v189 → pokesleep-strategy-root-v190）の2行。F1/F3/F4/F5、飽和二項分布、ミュウ、フワライドA案、提案対象外と手動睡眠、再採用時の備蓄目標、空配列と未設定の等価性、保守14・ホリデー2026を含む機能実装は第7工程から不変。localStorageキー、在庫・実績・履歴・安定個体IDの保存処理も不変。
+
+Pagesはmain直下のindex.html。公開検証は読取専用、CI条件・配信方式は変更なし。e7-manifest-v50.webmanifest は原文維持。ID ./U5_Integrated_20261109_v50_E7.html、start_url・scope と SW 登録scope は ./、表示名「作戦室」とアイコンも維持。旧入口 e7-preview/ と dist/index.html はなし。SWの待機・有効化・旧キャッシュ整理は維持。
+
+## 自己検証（Local、合成データ）
+
+- npm run build 合格。SWのFILESは93件、重複・不正パス・欠落なし。mainからbaseまでの製品変更32件すべてを収録。HTML直接参照、画像・アイコン、src/master.js・recipes.js と間接取得のF1固定JSON 2件を確認。開発用fixture・テスト・調査資料・個人データの追加なし。
+- 公開ガードとオフラインfetchのNode試験は8/8合格。node --check はSWと収録JS 49件で合格。
+- tests/preview_browser_f6_release.py はv189をmainの実物に固定し、既存のv172からの更新経路にv189→v190を追加。Chromiumで待機中のv189維持、旧画面終了後の世代交代、オフライン再起動、manifest同一性、保存文字列一致を確認。Windowsの試験サーバーで接続中断ログあり、全アサーション合格。
+- 別途ローカルの /pokesleep-strategy/ でオフライン時の作戦・準備・ボックス各iframeの本文表示と93件全件のfetch成功を確認。
+
+## 引継ぎと制約
+
+第7工程で原典待ち中にOFF→ONとした際、5秒以内に推薦要素が出ない事象を1回観測。単独9回・同順一括1回の再試行は全成功。誤候補・保存破損なし、原因未特定。必須未解決指摘には含めず、8-Bで非同期処理が最新状態を反映するか確認し、第10工程の実機確認へ引き継ぐ。
+
+8-Aでは実データ・実機を使用していない。計算の全面独立検証を含む8-B、候補の内部統合、第9工程main統合・正式公開と配信後照合、第10工程Android受入・安定版確定は未実施。
+
+## 公開入力一覧（SWのFILES順、登録スクリプト自体は別）
+
+1. `index.html`
+2. `e7-manifest-v50.webmanifest`
+3. `app/U2_Prep_Local_Ingredients_20261109_v50_E7.html`
+4. `app/U3_Strategy_UI_20261109_v50_E7.html`
+5. `app/U4_Box_Preview_20261109_v50_E7.html`
+6. `app/e7-select.css`
+7. `app/e7-select.js`
+8. `app/e7-feedback-v66.js`
+9. `app/e7-feedback-v66.css`
+10. `app/e7-event-delete-v71.js`
+11. `app/e7-inventory-scope-v78.js`
+12. `app/e7-e1-core-v84.js`
+13. `app/e7-footer-nav-v84.js`
+14. `app/e7-f2-event-catalog-v1.js`
+15. `src/master.js`
+16. `src/recipes.js`
+17. `app/e7-master-v122.js`
+18. `app/e7-recipes-v122.js`
+19. `f3/f3-prep-optimizer-v1.js`
+20. `f3/f3-stockpile-v120.js`
+21. `f3/f3-adopted-opening-v124.js`
+22. `f3/f3-m3-event-v131.js`
+23. `app/e7-prep-settings-v120.js`
+24. `app/e7-f3-prep-goals-v88.js`
+25. `f1/f1-b-legal-build-v2.js`
+26. `f1/f1-b-base-rates-v1.js`
+27. `f1/f1-b-target-source-v1.json`
+28. `f1/f1-b-help-traits-v1.json`
+29. `f3/f3-b-production-scenario-v1.js`
+30. `f4/f4-chronological-core-v1.js`
+31. `f4/f4-f1b-roster-adapter-v1.js`
+32. `f4/f4-b-game-week-v1.js`
+33. `f4/f4-b-e7-readonly-v1.js`
+34. `f4/f4-c-healer-policy-v100.js`
+35. `f4/f4-c-diverse-candidates-v125.js`
+36. `f4/f4-c-healer-search-v100.js`
+37. `f1/f1-c-skill-values-v1.js`
+38. `f4/f4-c-cooking-skills-v102.js`
+39. `f4/f4-m1-lite-energy-v128.js`
+40. `f4/f4-c-item-aware-rank-v101.js`
+41. `f4/f4-c-stable-box-ids-v1.js`
+42. `f4/f4-c-auto-v112.js`
+43. `f4/f4-c-real-storage-v112.js`
+44. `f5/f5-midweek-v119.js`
+45. `f4/f4-m2-meal-reserves-v129.js`
+46. `f4/f4-m2-pot-scenarios-v130.js`
+47. `f4/f4-m3-plan-alignment-v132.js`
+48. `f3/f3-m4-food-preference-v133.js`
+49. `app/e7-f4c-integrated-v112.js`
+50. `app/e7-box-csv-v50.js`
+51. `app/e7-ingredient-quantities-v79.js`
+52. `app/e7-species-v59.js`
+53. `app/e7-sprites-v59.js`
+54. `app/e7-pokemon-detail-shared-v81.js`
+55. `app/e7-pokemon-detail-shared-v81.css`
+56. `app/e7-ingredient-size-v123.css`
+57. `app/e7-m2-meal-reserves-v129.css`
+58. `app/e7-box-individual-stats-v105.js`
+59. `app/e7-box-detail-v60.js`
+60. `app/e7-box-detail-v60.css`
+61. `app/e7-unified-bridge-v51.js`
+62. `app/icons/apple-touch-icon.png`
+63. `app/icons/favicon-16.png`
+64. `app/icons/favicon-32.png`
+65. `app/icons/favicon.ico`
+66. `app/icons/icon-192.png`
+67. `app/icons/icon-512.png`
+68. `app/icons/icon-header-96.png`
+69. `app/icons/icon-maskable-192.png`
+70. `app/icons/icon-maskable-512.png`
+71. `app/e7-settings-v56.js`
+72. `app/e7-settings-v56.css`
+73. `app/e7-icon-v50.svg`
+74. `app/assets/ingredients/ingredient-01.png`
+75. `app/assets/ingredients/ingredient-02.png`
+76. `app/assets/ingredients/ingredient-03.png`
+77. `app/assets/ingredients/ingredient-04.png`
+78. `app/assets/ingredients/ingredient-05.png`
+79. `app/assets/ingredients/ingredient-06.png`
+80. `app/assets/ingredients/ingredient-07.png`
+81. `app/assets/ingredients/ingredient-08.png`
+82. `app/assets/ingredients/ingredient-09.png`
+83. `app/assets/ingredients/ingredient-10.png`
+84. `app/assets/ingredients/ingredient-11.png`
+85. `app/assets/ingredients/ingredient-12.png`
+86. `app/assets/ingredients/ingredient-13.png`
+87. `app/assets/ingredients/ingredient-14.png`
+88. `app/assets/ingredients/ingredient-15.png`
+89. `app/assets/ingredients/ingredient-16.png`
+90. `app/assets/ingredients/ingredient-17.png`
+91. `app/assets/ingredients/ingredient-18.png`
+92. `app/assets/ingredients/ingredient-19.png`
+93. `app/assets/ingredients/ingredient-20.png`
