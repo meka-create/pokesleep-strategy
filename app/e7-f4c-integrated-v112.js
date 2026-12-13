@@ -287,6 +287,8 @@ function refusalMessage(result,action){
  };
  if(result.inventoryIssue&&Object.hasOwn(inventory,result.inventoryIssue))return inventory[result.inventoryIssue];
  const reasons={
+  ADOPTION_SPECIAL_TEAM_LIMIT:'新しい編成に特別なポケモンが複数います。編成を確認して再提案してください。',
+  ADOPTION_TEAM_UNVERIFIED:'採用する編成を現在のボックスと照合できません。再提案してください。',
   FRESH_MIDWEEK_INVENTORY_REQUIRED:'現在庫の保存時刻・対象週を確認できません。'+recovery,
   F5_INVENTORY_WINDOW_CHANGED:inventory.WINDOW_CHANGED,
   F5_INVENTORY_PREDATES_ADOPTION:'前回の採用より古い在庫です。'+recovery,
@@ -1296,7 +1298,7 @@ async function adopt(){
    const final=ctx();
    if(!draft||final.status!=='CONTEXT_READY'||dataFingerprint(final)!==draftFingerprint)
     return {status:'BLOCKED',reason:'F5_PROPOSAL_CONTEXT_CHANGED'};
-   c={...c,clock:final.clock,undoWrites:undoWriter(final)};
+   c={...c,clock:final.clock,undoWrites:undoWriter(final),teamModel:{...deps,...mods}};
    return partial?mid.adopt(localStorage,c,draft,refs,
     mods.snapshot.upstream.commit,deps.recipes,c.clock,store,deps.master.ingredients):
     store.adopt(localStorage,c,draft,refs,

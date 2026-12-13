@@ -49,7 +49,7 @@ function make(){
  const storage={getItem:k=>raw.has(k)?raw.get(k):null,
   setItem:(k,v)=>raw.set(k,v),removeItem:k=>raw.delete(k),raw};
  const wk=clock.build(W,now);
- const ctx={status:'CONTEXT_READY',weekStart:W,eventId:ID,
+ const ctx={status:'CONTEXT_READY',weekStart:W,eventId:ID,teamModel:deps,
   clock:wk,inventorySavedAt:anchor,
   inventoryRevision:'inv-new',conditionRevision:'cond-1',autoSleep:true,
   previousCarryRevision:null,

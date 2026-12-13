@@ -45,7 +45,7 @@ function context(items,at=PRE,f=field,extra={}){
   clock:deps.weekClock.build(W,at),fields:{field:f,source:null,camp:false,food:'curry'},
   player:{bag:800,pot:57,bonuses:{[f]:50}},inventorySavedAt:at,
   inventoryValues:Object.fromEntries(Object.values(deps.master.ingredients).map(k=>[k,0])),
-  privateBoxRows:items,autoSleep:at===PRE,conditionRevision:'c',inventoryRevision:'i',...extra};
+  privateBoxRows:items,teamModel:deps,autoSleep:at===PRE,conditionRevision:'c',inventoryRevision:'i',...extra};
 }
 function profiles(items,camp=false,favs=favorite){
  const r=deps.roster.adapt({items,camp,fieldBonus:50,favoriteTypes:favs},deps);
@@ -1239,4 +1239,339 @@ test('X01-R3 invalid saved sleep forecast blocks until collection and survives a
   assert(Math.abs(Object.values(summary.remaining).reduce((a,b)=>a+b)-p.expectedRemainingEnergy)<.001);
   assertProposal(propose(live('07:31')));
  }
+});
+
+// F13-02: reuse real planner fixtures and the stage 4 independent oracle.
+const mewChoices=[
+ ['Charge Strength S (Random)',.064,7],['Charge Energy S',.064,6],
+ ['Energizing Cheer S',.0439,6],['Energy for Everyone S',.0337,6],
+ ['Berry Burst',.0284,6],['Dream Shard Magnet S (Random)',null,8]
+];
+const mewRow=(i,overrides={})=>({...row('ミュウ',50,8,'Hardy',[]),
+ mainSkill:d.mainSkills[mewChoices[i][0]],
+ ing2:d.ingredients.oil,ing3:null,...overrides});
+const adaptMew=items=>deps.roster.adapt({items,camp:false,fieldBonus:50,
+ favoriteTypes:favorite,forIngredientRecommendations:true},deps);
+test('F13-02 explicit selections, validity, unlock boundaries and F3 recommendations',()=>{
+ const prep={module:{exports:{}}};
+ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../f3/f3-b-production-scenario-v1.js'),'utf8'),prep);
+ const choices=mewChoices.map((_,i)=>mewRow(i));
+ const rejected=['Charge Strength M','Ingredient Magnet S','Tasty Chance S','Cooking Power-Up S',
+  'Extra Helpful S','Metronome','Versatile','Charge Strength S'].map(k=>d.mainSkills[k])
+  .concat([null,{},1,'','不明']).map(mainSkill=>mewRow(0,{mainSkill}));
+ const bad=[{ing1:null},{level:29,ing2:null},{level:59,ing3:'不正'},{level:60},
+  {lv25:d.subskills['Helping Bonus']},{lv10:'不正'},{lv10:'きのみの数S',lv25:'きのみの数S'},
+  {nature:'不正'},{mint:true},{mint:1},{ribbon:-1},{level:0},{skillLevel:9}]
+  .map(o=>mewRow(4,o));
+ const valid=[mewRow(0,{mainSkill:' エナジーチャージＳ（ランダム） ',level:29}),
+  mewRow(5,{mainSkill:'ゆめのかけらゲットS（ランダム）',level:59}),
+  mewRow(4,{level:60,ing3:d.ingredients.tail})];
+ const items=[...choices,...valid,...rejected,...bad],before=JSON.stringify(items);
+ const result=adaptMew(items);
+ assert.deepEqual(Array.from(result.profiles,p=>p.id),Array.from({length:9},(_,i)=>'p'+i));
+ assert.equal(result.profiles[6].ratesByTeammateBonus[0].ingredientCountsPerHelp.oil,undefined);
+ assert(result.profiles[8].ratesByTeammateBonus[0].ingredientCountsPerHelp.tail>0);
+ for(const [i,item] of choices.entries()){
+  const f3=prep.module.exports.recommend({items:[...rejected,...bad,item],camp:false,targetIngredients:{egg:10}},deps);
+  assert.deepEqual([...f3.byIngredient.egg],[rejected.length+bad.length]);
+  assert.equal(result.profiles[i].healerRole,i===3?'TEAM_WIDE_HEALER':null);
+ }
+ assert.equal(JSON.stringify(items),before);
+});
+test('F13-02 per-choice caps, stock, event and EX, nature, bonus and camp',()=>{
+ const sv=deps.skillValues;
+ for(const [i,[code,p,max]] of mewChoices.entries()){
+  for(const level of [1,max,8]){
+   const item=mewRow(i,{skillLevel:level}),actor=adaptMew([item]).profiles[0];
+   assert.equal(actor.skillCode,code);
+   assert.equal(actor.skillSpecialty,'All');
+   assert(actor.specialTeamMember);
+   assert.equal(actor.selectedMainSkillLevel,Math.min(level,max));
+   assert.equal(sv.maxLevel(code),max);
+   assert.equal(actor.skillProbabilityPerEligibleHelp,p);
+   assert.equal(actor.carryLimit,26);
+   for(const [official,ex,mult,inc] of [[false,null,1,0],[true,null,1.5,1],
+    [false,'ワカクサ本島EX',1.25,1],[true,'ワカクサ本島EX',1.5,2],[false,'シアンの砂浜EX',1,0]]){
+    const source=official?{...v177Event({skillTrigger:1.5,skillLevel:1}),verifiedTarget:{specialty:'Skills'}}:null;
+    const types=ex==='シアンの砂浜EX'?['fairy','water','flying']:['psychic','grass','fighting'];
+    const ctx=v177Context([item],PRE,{source,f:ex||field,types:ex?types:null});
+    const model=deps.m1Lite,event=model.event(ctx,deps.master);
+    const adjusted=model.withEvent([actor],event,sv);
+    assert.equal(adjusted.status,'ROSTER_READY',adjusted.reason);
+    const a=adjusted.profiles[0],r=a.ratesByTeammateBonus[0];
+    assert.equal(a.selectedMainSkillLevel,Math.min(level+inc,max));
+    assert.equal(r.skillProbabilityPerEligibleHelp,p===null?null:p*mult);
+    for(const n of [8,8.5,30]){
+     const stock=sv.windowStock(a,r,n);
+     if(p===null)assert.equal(stock,null);
+     else assert(Math.abs(stock.mean-oracle(Math.min(n,26/2.2),p*mult).mean)<1e-12);
+    }
+   }
+  }
+ }
+ const boosted=mewRow(3,{nature:d.natures.Careful,lv10:d.subskills['Skill Trigger M'],
+  lv25:d.subskills['Skill Trigger S'],lv50:d.subskills['Helping Bonus']});
+ const calc=(o={})=>deps.rates.evaluate({...boosted,...o},deps.snapshot,deps.traits,
+  {teammateHelpingBonusCount:2,goodCamp:true});
+ assert.equal(calc().mainSkillProbabilityPerEligibleHelp,.0622);
+ assert.equal(calc({mint:true}).mainSkillProbabilityPerEligibleHelp,.0518);
+ assert.equal(calc({level:24}).mainSkillProbabilityPerEligibleHelp,.0549);
+ close(calc().referenceHelpSeconds,2900*.7667/1.2);
+ const healer=adaptMew([mewRow(3),mewRow(3,{skillLevel:4})]).profiles;
+ close(deps.auto.assessHealer(healer[0],sv).expectedDaily,86400/(2900*.902*.45)*.0337*18);
+ assert(deps.auto.assessHealer(healer[0],sv).qualified);
+ assert(!deps.auto.assessHealer(healer[1],sv).qualified);
+});
+const mewAllies=['ウツボット','キュウコン','ラッタ','リーフィア'].map(n=>row(n));
+test('F13-02 Mew healer and filler respect the special limit in search and auto sleep',()=>{
+ const items=[mewRow(3),A[0],mewRow(0),mewRow(5),...mewAllies];
+ const p=profiles(items),sv=deps.skillValues;
+ assert(!sv.legalSpecialTeam([p.get('p0'),p.get('p3')]));
+ assert(!sv.legalSpecialTeam([p.get('p2'),p.get('p3')]));
+ for(const primary of ['p0','p1']){
+  const secondary=primary==='p0'?'p1':'p0';
+  const policy=deps.healerPolicy.validate({profiles:[...p.values()],primaryHealerId:primary,
+   secondaryHealerId:secondary,sleepScore:100,legalSpecialTeam:sv.legalSpecialTeam});
+  assert(!policy.acceptsFillers(['p2','p4','p5']));
+  assert.equal(policy.acceptsFillers(['p2','p4','p5','p6']),primary==='p1');
+ }
+ const plan=full(context(items),true).result;
+ assertProposal(plan);
+ assert([plan.selectedPrimary,plan.selectedSecondary].includes('p0'));
+ for(const w of plan.slots){
+  assert(w.team.filter(id=>p.get(id).specialTeamMember).length<=1);
+  if(w.slot!=='sleep')assert.equal(w.team[4],plan.selectedPrimary);
+  if(w.slot==='morning')assert.equal(w.team[3],plan.selectedSecondary);
+ }
+ assert.equal(remaining(context(items,MID)).reason,'F5_SPECIAL_TEAM_LIMIT');
+ const mid=remaining(context(items,MID),null,undefined,true,{manualNights:Array(7).fill([2,4,5,6,7])});
+ assertProposal(mid);
+ for(const team of dayTeams(mid))assert(team.filter(id=>p.get(id)?.specialTeamMember).length<=1);
+});
+test('F13-02 real F4 replay and F5: one receipt, no shard/heal energy, no Sunday carry',()=>{
+ for(const i of [0,4,1,2,5]){
+  const items=[...A.slice(0,2),mewRow(i),...mewAllies];
+  const p=profiles(items),start=performance.now();
+  const {result,tried}=full(context(items));
+  assertProposal(result);
+  const mid=remaining(context(items,MID));
+  assertProposal(mid);
+  const random=Array.from({length:151},(_,k)=>Math.ceil((1606+4818*k/150)*1.5))
+   .reduce((a,b)=>a+b,0)/151;
+  const value=team=>i===0?random:i===4?30*p.get('p2').berryEnergyPerItem+
+   5*team.reduce((s,id)=>s+(id==='p2'?0:p.get(id).berryEnergyPerItem),0):0;
+  const expected=(hours,team)=>team.includes('p2')&&value(team)?
+   oracle(Math.min(26/2.2,hours*3600/(2900*.902)),mewChoices[i][1]).mean*value(team):0;
+  let total=0;
+  for(let day=0;day<7;day++){
+   const [am,noon,pm,sleep]=result.slots.slice(1+4*day,5+4*day);
+   close(noon.energyForecast.instant.skill,expected(4.5/.45,am.team));
+   close(pm.energyForecast.instant.skill,expected(6/.45,noon.team));
+   total+=expected(4.5/.45,am.team)+expected(6/.45,noon.team);
+   if(day<6){
+    const night=expected(7.5+(pm.team.includes('p2')?6/.45:0),sleep.team);
+    close(result.slots[5+4*day].energyForecast.instant.skill,night);
+    total+=night;
+   }
+  }
+  const replay=tried.get(result.selectedPrimary+'|'+result.selectedSecondary);
+  assert.equal(replay.directSkillEnergyExpected,Math.round(total*1000)/1000);
+  if(i===0||i===4)assert(total>0);
+  const sleep=mid.slots[24],pm=mid.slots[23];
+  close(sleep.energyForecast.spread.skill+pm.energyForecast.spread.skill,
+   expected(7.5+(pm.team.includes('p2')?6/.45:0),sleep.team));
+  for(const w of mid.slots.slice(-2))close(w.energyForecast.spread.skill,0);
+  if(process.env.F13_MEW)console.log(i,random,p.get('p2').berryEnergyPerItem,total,
+   replay.directSkillEnergyExpected,sleep.energyForecast.spread.skill,performance.now()-start);
+ }
+});
+test('F13-02 F4 to F5 event stock survives partial sleep and adoption',()=>{
+ const items=[...A.slice(0,2),mewRow(0,{skillLevel:6}),...mewAllies];
+ const source={...v177Event({skillTrigger:1.5,skillLevel:1}),verifiedTarget:{specialty:'Skills'}};
+ const at=t=>({...v177Context(items,t,{source}),autoSleep:false,inventoryRevision:t});
+ const {identity,storage,commit}=f13Storage(items);
+ const ctx=at(PRE),proposal=full(ctx,true,{},{manualNights:nights}).result;
+ assertProposal(proposal);
+ let prior=deps.store.adopt(storage,ctx,proposal,identity,commit,deps.recipes,ctx.clock,null);
+ assert.equal(prior.status,'ADOPTED',prior.reason);
+ const expected=oracle(26/2.2,.096).mean*(909471/151);
+ for(const t of [saturday,'2026-12-13T03:45:00+09:00','2026-12-13T07:29:00+09:00']){
+  const c=at(t),plan=remaining(c,prior,storage,true);
+  assertProposal(plan);
+  const w=plan.slots[24].energyForecast;
+  assert(plan.slots[23].team.includes('p2'));
+  close(w.before.skill+w.spread.skill,expected);
+  if(t.includes('03:45'))close(w.before.skill,expected/2);
+  for(let i=0;i<=plan.anchorIndex;i++){
+   assert.deepEqual([...plan.slots[i].team],Array.from(prior.slots[i].teamIndices,n=>'p'+n));
+   if(i<plan.anchorIndex)assert.equal(JSON.stringify(plan.slots[i].energyForecast),JSON.stringify(prior.slots[i].energyForecast));
+  }
+  assert.equal(deps.mid.adopt(storage,c,plan,identity,commit,deps.recipes,c.clock,deps.store).status,'ADOPTED');
+  prior=deps.mid.read(storage,c,identity,commit,deps.recipes,c.clock,deps.store);
+  assert.equal(prior.status,'ADOPTED');
+ }
+});
+test('F13-02 both EX fields: Burst from the adjusted actor and four night allies',()=>{
+ for(const [f,types,speed,triggerMultiplier] of [
+  ['ワカクサ本島EX',['psychic','grass','fighting'],.9,1.25],
+  ['シアンの砂浜EX',['fairy','water','flying'],1.35,1]]){
+  const items=[...A.slice(0,2),mewRow(4,{skillLevel:5}),...mewAllies];
+  const settings={f,types},p=profiles(items,false,types);
+  const plan=full(v177Context(items,PRE,settings)).result;
+  assertProposal(plan);
+  assert(deps.mid.energySummary(plan.slots).weekly.skill>0);
+  const mid=remaining(v177Context(items,MID,settings));
+  assertProposal(mid);
+  const pm=mid.slots[23],night=mid.slots[24];
+  const hours=7.5+(pm.team.includes('p2')?6/.45:0);
+  const casts=oracle(Math.min(26/2.2,hours*3600/(2900*.902*speed)),.0284*triggerMultiplier).mean;
+  const allies=mewAllies.reduce((n,_,i)=>n+p.get('p'+(3+i)).berryEnergyPerItem,0);
+  const burst=triggerMultiplier>1?30*262+5*allies:27*131+4*allies;
+  close(night.energyForecast.spread.skill+pm.energyForecast.spread.skill,casts*burst);
+ }
+});
+
+// Stage 5 cross-checks. Same order and box as the independent X01 report.
+const x01Box=(n=5)=>[...Array.from({length:n},(_,i)=>({
+ ...row('ミュウ',54+i,8,'Careful',['Skill Trigger M','Skill Trigger S','Inventory Up L','Inventory Up M','Inventory Up S']),
+ mainSkill:d.mainSkills['Energy for Everyone S'],ing2:d.ingredients.soy,ing3:d.ingredients.tail})),
+ row('サーナイト',35,5),row('ニンフィア',35,5),
+ ...['ラッタ','リーフィア','キュウコン','ウツボット'].map(name=>row(name,43,3))];
+test('Stage5 X01 original 11: F4, F5 auto and fixed nights',()=>{
+ const items=x01Box(),p=profiles(items),weekly=full(context(items),true);
+ let shortlist;
+ const auto=remaining(context(items,MID,field,{autoSleep:true}),null,undefined,true,
+  {auto:{...deps.auto,shortlistHealerPairs:(pairs,cap)=>{
+   assert.equal(pairs.length,22);
+   shortlist=deps.auto.shortlistHealerPairs(pairs,cap);
+   return shortlist;
+  }}});
+ const manual=remaining(context(items,MID),null,undefined,true,{manualNights:Array(7).fill([5,7,8,9,10])});
+ const plans=[weekly.result,auto,manual];
+ close(q(['p5','p6'],p).expected,46.091944536);
+ assert(shortlist.some(x=>x.key==='p5|p6'));
+ for(const plan of plans){
+  assertProposal(plan);
+  assert.equal(plan.candidatePairsChecked,18);
+  for(const w of plan.slots){
+   assert(deps.skillValues.legalSpecialTeam(w.team.map(id=>p.get(id))));
+   if(w.slot!=='sleep'&&w.team.length)assert.equal(w.team[4],plan.selectedPrimary);
+   if(w.slot==='morning'&&w.team.length)assert.equal(w.team[3],plan.selectedSecondary);
+  }
+ }
+ assert(weekly.tried.has('p5|p6'));
+ assert.equal(weekly.tried.size,18);
+});
+test('Stage5 X01 box size and order, scarce legal fillers and impossible pairs',()=>{
+ for(const items of [x01Box(4),x01Box(6).reverse()]){
+  const weekly=full(context(items)).result;
+  const mid=remaining(context(items,MID,field,{autoSleep:true}));
+  for(const x of [weekly,mid]){
+   assertProposal(x);
+   assert.equal(x.candidatePairsChecked,18);
+  }
+ }
+ const box=x01Box(1),sv=deps.skillValues;
+ const crowded=[box[0],box[1],...Array.from({length:13},(_,i)=>mewRow(0,{level:40+i})),...box.slice(3)];
+ const roster=[...profiles(crowded).values()];
+ const policy=deps.healerPolicy.validate({profiles:roster,primaryHealerId:'p0',secondaryHealerId:'p1',
+  sleepScore:100,legalSpecialTeam:sv.legalSpecialTeam});
+ const result=deps.healerPolicy.candidateTeams(policy,'noon',policy.fillerIds);
+ assert.equal(result.status,'CANDIDATES_READY');
+ assert.deepEqual([...result.teams[0]],['p15','p16','p17','p18','p0']);
+ const plan=full(context(crowded),true).result;
+ assertProposal(plan);
+ const short=crowded.slice(0,-1);
+ const screen=deps.healerPolicy.daytimeScreen(roster.slice(0,-1),sv.legalSpecialTeam);
+ assert(!screen(roster[0],roster[1]));
+ assert(screen(roster[1],roster[0]));
+ const only=full(context(short)).result;
+ assertProposal(only);
+ assert.equal(only.selectedPrimary,'p1');
+ assert.equal(only.candidatePairsChecked,1);
+ const impossible=crowded.slice(0,-2);
+ assert.equal(full(context(impossible)).result.status,'BLOCKED');
+ assert.equal(remaining(context(impossible,MID,field,{autoSleep:true})).status,'BLOCKED');
+});
+test('Stage5 X01 event solo shortlist excludes unfillable bonus counts before its cap',()=>{
+ const items=[...x01Box().slice(0,5),row('サーナイト',50,6,'Careful',trigger),
+  mewRow(0,{lv10:d.subskills['Helping Bonus']}),...mewAllies.slice(0,3)];
+ const source=v177Event({skillTrigger:3});
+ const c=v177Context(items,PRE,{source}),sv=deps.skillValues;
+ const roster=deps.m1Lite.withEvent([...profiles(items).values()],deps.m1Lite.event(c,deps.master),sv).profiles;
+ const screen=deps.healerPolicy.daytimeScreen(roster,sv.legalSpecialTeam);
+ const options=deps.auto.soloHealerCandidates(roster,sv,screen);
+ assert.deepEqual(Array.from(options,x=>x.key),['p5']);
+ assert.deepEqual([...options[0].eligibleBonusCounts],[1]);
+ const plan=full(c,true).result;
+ assertProposal(plan);
+ assert(plan.healerComparison.one&&plan.healerComparison.two);
+ assert.equal(plan.selectedPrimary,'p5');
+});
+const x02Items=()=>[...A.slice(0,2),mewRow(0),...mewAllies,mewRow(5)];
+const replaceTeam=(plan,index,team=['p2','p3','p4','p5','p7'])=>({...plan,
+ slots:plan.slots.map((w,i)=>i===index?{...w,team}:w)});
+function boundBox(items){
+ const {identity,commit}=f13Storage(items);
+ identity.rows=items;
+ identity.boxRaw=JSON.stringify({version:1,items});
+ const map=new Map([['pokesleep-strategy-e7-box-v1',identity.boxRaw],[deps.store.LEDGER,identity.ledgerRevision],
+  ['inventory','retained'],['notification','retained'],[deps.store.SHARED_UNDO,'retained']]);
+ const storage={getItem:k=>map.get(k)??null,setItem:(k,v)=>map.set(k,v)};
+ const raw=()=>JSON.stringify([...map]);
+ const save4=(c,p,old=null)=>deps.store.adopt(storage,c,p,identity,commit,deps.recipes,c.clock,old);
+ const save5=(c,p)=>deps.mid.adopt(storage,c,p,identity,commit,deps.recipes,c.clock,deps.store,deps.master.ingredients);
+ return {identity,storage,commit,raw,save4,save5};
+}
+test('Stage5 X02 F4 sleep 4 and F5 future 24, initial ACTIVE, no writes',()=>{
+ const items=x02Items(),pre=context(items),c=context(items,MID);
+ const b=boundBox(items),weekly=full(pre).result,mid=remaining(c);
+ assertProposal(weekly);assertProposal(mid);
+ const before=b.raw(),limit='ADOPTION_SPECIAL_TEAM_LIMIT';
+ assert.equal(b.save4(pre,replaceTeam(weekly,4)).reason,limit);
+ assert.equal(b.save4(pre,replaceTeam(weekly,2,['p2','p3','p4','p7',weekly.selectedPrimary])).reason,limit);
+ assert.equal(b.save5(c,replaceTeam(mid,24)).reason,limit);
+ const current=replaceTeam(mid,mid.anchorIndex,['p2','p3','p4','p7',mid.selectedPrimary]);
+ assert.equal(b.save5(c,{...current,initial:false}).reason,limit);
+ assert.equal(b.save5({...c,teamModel:null},mid).reason,'ADOPTION_TEAM_UNVERIFIED');
+ assert.equal(b.raw(),before);
+ const saved=b.save5(c,mid);
+ assert.equal(saved.status,'ADOPTED',saved.reason);
+ const next=remaining(c,saved,b.storage);
+ assertProposal(next);
+ const prior=b.raw();
+ assert.equal(b.save5(c,replaceTeam(next,24)).reason,limit);
+ assert.equal(b.raw(),prior);
+ assert.equal(b.save5(c,next).status,'ADOPTED');
+});
+test('Stage5 X02 carry, old past and inherited ACTIVE remain readable and adoptable',()=>{
+ const items=x02Items(),pre=context(items),c=context(items,'2026-12-11T01:00:00+09:00');
+ const b=boundBox(items),priorNight=[2,3,4,5,7];
+ const weekly=full(pre,false,{},{previousWeekSleepIndices:priorNight}).result;
+ assertProposal(weekly);
+ const root=b.save4(pre,weekly);
+ assert.equal(root.status,'ADOPTED',root.reason);
+ const key=deps.store.key('plan',W,c.eventId),old=JSON.parse(b.storage.getItem(key));
+ const ids=priorNight.map(i=>b.identity.ids[i]);
+ assert.deepEqual(old.slots[0].teamIds,ids);
+ for(const i of [4,16])old.slots[i].teamIds=ids;
+ const raw=JSON.stringify(old);
+ b.storage.setItem(key,raw);
+ const prior=deps.store.readPlan(b.storage,c,b.identity,b.commit,deps.recipes,c.clock);
+ assert(['ADOPTED','STALE_ADOPTED'].includes(prior.status));
+ const next=remaining(c,prior,b.storage);
+ assertProposal(next);assert.equal(next.anchorIndex,16);
+ const before=b.raw();
+ assert.equal(b.save5(c,replaceTeam(next,24)).reason,'ADOPTION_SPECIAL_TEAM_LIMIT');
+ assert.equal(b.raw(),before);
+ const saved=b.save5(c,next);
+ assert.equal(saved.status,'ADOPTED',saved.reason);
+ for(const i of [0,4,16])assert.deepEqual([...saved.slots[i].teamIds],ids);
+ assert.equal(b.storage.getItem(key),raw);
+});
+test('Stage5 X02 existing non-support shard exception and stable references',()=>{
+ const items=x02Items();items[2]=mewRow(5,{level:49});
+ const c=context(items),b=boundBox(items);
+ const plan=full(c).result;assertProposal(plan);
+ assert.equal(b.save4(c,replaceTeam(plan,4)).status,'ADOPTED');
 });

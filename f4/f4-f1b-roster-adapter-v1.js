@@ -53,7 +53,8 @@
     const row=input.items[idx];
     const target=names.get(row?.pokemon)||legal.additionalForm?.(row?.pokemon);
     if(!target){unsupported++;continue;}
-    if(!valid(row)||!Number.isSafeInteger(row.level)){
+    if(!valid(row)||!Number.isSafeInteger(row.level)||
+     target.upstreamName==='Mew'&&(row.level<1||row.level>100)){
      invalid++;continue;
     }
     // Same documented treatment as F1-D for optional fields. Mark the
@@ -61,31 +62,20 @@
     const assumedMint=row.mint==null,assumedRibbon=row.ribbon==null;
     const normalized={...row,mint:assumedMint?false:row.mint,
      ribbon:assumedRibbon?0:row.ribbon};
-    // This chosen Mew skill earns shards only. Its unknown trigger rate
-    // is unnecessary for berry, ingredient and carry calculations.
-    const shardSkill='Dream Shard Magnet S (Random)';
-    const shardMew=target.upstreamName==='Mew'&&
-     typeof row.mainSkill==='string'&&row.mainSkill.normalize('NFKC').replace(/\s/g,'')===
-      snapshot.dictionaries.mainSkills[shardSkill]?.normalize('NFKC').replace(/\s/g,'');
-    if(shardMew){
-     normalized.mainSkill=snapshot.dictionaries.mainSkills[shardSkill];
-     const audit=legal.auditBuild(normalized,snapshot);
-     if(audit.checks?.ingredients.slice(0,2).some(check=>check!=='SOURCE_MATCH')){
-      invalid++;continue;
-     }
-    }
     const berryEnergyPerItem=berryUnit(target.type,row.level,
      input.favoriteTypes,input.fieldBonus,master);
     const ratesByTeammateBonus=[];
-    let accepted=true;
+    let accepted=true,skill=target.sourceProfile?.mainSkill;
     for(let bonus=0;bonus<=4;bonus++){
      try{
       const rate=rates.evaluate(normalized,snapshot,traits,{
        teammateHelpingBonusCount:bonus,goodCamp:input.camp});
-      const shardProduction=shardMew&&rate?.status==='SPECIAL_REVIEW_REQUIRED'&&
-       rate.sourceStatus==='REVIEW_REQUIRED'&&rate.mainSkillProbabilityPerEligibleHelp===null;
-      if((rate?.status!=='BASE_RATES_AVAILABLE'&&!shardProduction)||
-       !Number.isFinite(rate.referenceHelpSeconds)||rate.referenceHelpSeconds<=0||
+      if(target.upstreamName==='Mew'){
+       if(rate?.status!=='SPECIAL_REVIEW_REQUIRED'||rate.sourceStatus!=='REVIEW_REQUIRED'||
+        !rate.selectedMewSkill)throw Error('MEW_SELECTION_UNVERIFIED');
+       skill=rate.selectedMewSkill;
+      }else if(rate?.status!=='BASE_RATES_AVAILABLE')throw Error('INCOMPLETE_RATE');
+      if(!Number.isFinite(rate.referenceHelpSeconds)||rate.referenceHelpSeconds<=0||
        !Number.isFinite(rate.ingredientProbabilityPerHelp)||
        !Number.isFinite(rate.berryProbabilityPerHelp)||
        !Number.isFinite(rate.berryCountPerBerryHelp)||
@@ -119,7 +109,6 @@
     // Only pinned source main skills that heal the whole party qualify.
     // A self-heal, random cheer or targeted heal is not substituted for
     // the user's team-wide main/secondary healer by speculation.
-    const skill=shardMew?shardSkill:target.sourceProfile?.mainSkill;
     const drawPool=skill==='Ingredient Draw S'?
      ['ing1','ing2','ing3'].map(key=>target.sourceProfile[key]?.name):null;
     const healerRole=skill==='Energy for Everyone S'||

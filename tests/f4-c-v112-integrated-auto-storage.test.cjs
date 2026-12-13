@@ -168,6 +168,7 @@ test('G-I01 recovery can itself restart; conflicts and both kinds of write error
  assert.deepEqual(restarted.values,storage.values);
 });
 const getCtx=()=>({
+ teamModel:{roster:fake().deps.roster,skillValues:load('f1/f1-c-skill-values-v1.js')},
  status:'CONTEXT_READY',weekStart:'2026-11-16',
  eventId:'manual:2026-11-16',conditionRevision:'cond-a',
  inventoryRevision:'stock-a',autoSleep:true,

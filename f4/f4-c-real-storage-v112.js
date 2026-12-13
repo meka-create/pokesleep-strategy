@@ -661,6 +661,28 @@
     ...(staleReason?{reason:staleReason}:{}),plan:p,slots,revision:r.raw};
   }catch(_){return fail('SAVED_PLAN_READ_FAILED');}
  }
+ // Called only on writes, after the Box and ledger revisions were checked.
+ // Rebuild from the bound Box, never from proposal/display attributes.
+ function adoptionTeamIssue(ctx,identity,slots,first){
+  const invalid='ADOPTION_TEAM_UNVERIFIED',model=ctx.teamModel;
+  const fresh=slots.slice(first);
+  if(!fresh.length)return null;
+  if(!model?.roster?.adapt||!model.skillValues?.legalSpecialTeam)return invalid;
+  const items=identity.rows?JSON.parse(identity.boxRaw).items:ctx.privateBoxRows;
+  if(!Array.isArray(items)||items.length!==identity.ids.length)return invalid;
+  const roster=model.roster.adapt({items,camp:false,fieldBonus:0,favoriteTypes:[]},model);
+  if(roster.status!=='READY')return invalid;
+  const profiles=new Map(roster.profiles.map(p=>[p.id,p]));
+  for(const slot of fresh){
+   const team=slot.teamIds.map(id=>{
+    const index=identity.byId.get(id);
+    return identity.ids[index]===id&&profiles.get('p'+index);
+   });
+   if(team.some(p=>!p))return invalid;
+   if(!model.skillValues.legalSpecialTeam(team))return 'ADOPTION_SPECIAL_TEAM_LIMIT';
+  }
+  return null;
+ }
  function adopt(storage,ctx,proposal,identity,sourceCommit,recipes,clock,expectedOldPlanRaw){
   try{
    const made=createRecord(ctx,proposal,identity);
@@ -677,6 +699,8 @@
     return fail('SAVED_PLAN_CHANGED_AFTER_REVIEW');
    if(check.value&&(!planShape(check.value)||
     check.value.eventId!==ctx.eventId))return fail('FOREIGN_OR_CORRUPT_OLD_PLAN');
+   const teamIssue=adoptionTeamIssue(ctx,identity,made.plan.slots,1);
+   if(teamIssue)return fail(teamIssue);
    const adopted={...made.plan,revision:depsRevision(),...(ctx.inputBasis?{inputBasis:ctx.inputBasis}:{})};
    const now=JSON.stringify(adopted);
    if(storage.getItem(key('plan',ctx.weekStart,ctx.eventId))!==check.raw)
@@ -865,7 +889,7 @@
   }catch(_){return fail('PREVIOUS_SUNDAY_SAVE_FAILED');}
  }
  return Object.freeze({PREFIX,LEDGER,SLEEP_GLOBAL,PREPARATION_SKILLS,readSkills,readSkillOrigins,saveSkills,preparationSkillBasis,key,identities,verifyExistingIdentities,createRecord,
-  readPlan,adopt,readPot,savePot,readSleep,saveSleep,migrateSleep,readCarry,saveCarry,planShape,
+  readPlan,adopt,adoptionTeamIssue,readPot,savePot,readSleep,saveSleep,migrateSleep,readCarry,saveCarry,planShape,
   planSourcesReason,displaySnapshot,displayAt,historicalIdentity,protectLegacyDisplays,replaceBox,commitLocal,boxLock,
   SHARED_UNDO,boxBasis,ability,sharedUndoGuard,recoverBox,BOX_PENDING,
   UNDO_PENDING,undoPending,guardUndoScreen,commitUndo,recoverUndo});
