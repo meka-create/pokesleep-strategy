@@ -77,7 +77,7 @@ function validateRecords(records,strictKnown=true){
  let size=0;
  for(const r of records){
   if(!r||!safeKey(r.key)||typeof r.value!=='string'||seen.has(r.key)||
-   r.key===window.PokeF4CRealStoreV112?.UNDO_PENDING)
+   r.key===PREFIX+'f4c-v112:undo-pending'||r.key===PREFIX+'f4c-v112:box-sync-pending')
    throw Error('バックアップのキーまたは形式が不正です。');
   seen.add(r.key);
   size+=r.key.length+r.value.length;
@@ -91,6 +91,34 @@ function validateRecords(records,strictKnown=true){
   }
  }
  return records;
+}
+async function verifyBackupBox(records){
+ const store=window.PokeF4CRealStoreV112;
+ const raw=new Map(records.map(r=>[r.key,r.value]));
+ if(!raw.has(BOX))return;
+ const box=JSON.parse(raw.get(BOX));
+ if(!Object.hasOwn(box,'excludedIds'))return;
+ if(Array.isArray(box.excludedIds)&&!box.excludedIds.length)return;
+ const snapshot={getItem:key=>raw.get(key)??null};
+ const result=await store.verifyExistingIdentities(snapshot,box.items,{
+  crypto:window.crypto,identity:window.PokeF4CStableBoxIDs});
+ if(result.status!=='IDENTITIES_READY')
+  throw Error('ボックスの提案対象外設定と個体情報が一致しません。');
+}
+function sameStore(records){
+ const actual=readStore(),expected=new Map(records.map(r=>[r.key,r.value]));
+ return actual.length===expected.size&&actual.every(r=>expected.get(r.key)===r.value);
+}
+function replaceStore(before,records,store){
+ const old=new Map(before.map(r=>[r.key,r.value])),next=new Map(records.map(r=>[r.key,r.value]));
+ const writes=Array.from(new Set([...old.keys(),...next.keys()]),key=>
+  [key,old.get(key)??null,next.get(key)??null]);
+ // Release space before growth. Reverse rollback only owns confirmed target values.
+ const growth=([key,a,b])=>(b===null?0:key.length+b.length)-(a===null?0:key.length+a.length);
+ writes.sort((a,b)=>growth(a)-growth(b));
+ store.commitLocal(localStorage,writes,null,[[store.BOX_PENDING,null]],()=>{
+  if(!sameStore(records))throw Error('書き込み内容が一致しません。');
+ });
 }
 function parseBackup(text){
  let value;
@@ -154,7 +182,12 @@ function build(){
   $('e7-settings-bonuses').append(label);
  }
  const bonusInputs=Array.from($('e7-settings-bonuses').querySelectorAll('input'));
- let pending=null;
+ let pending=null,generation=0,restoring=false;
+ const restore=$('e7-settings-restore'),upload=$('e7-settings-import-file');
+ const current=(token,file)=>dialog.open&&token===generation&&file===upload.files?.[0];
+ dialog.addEventListener('close',()=>{
+  if(!dialog.open){generation++;pending=null;restore.disabled=true;}
+ });
  function refresh(){
   const save=$('e7-settings-player-save');
   try{
@@ -168,7 +201,7 @@ function build(){
    save.disabled=true;
    setStatus('e7-player-status','保存済みプレイヤー情報を検証できません。上書きはできません。バックアップを確認してください。',true);
   }
-  pending=null;$('e7-settings-import-file').value='';
+  generation++;pending=null;upload.value='';
   $('e7-settings-import-summary').textContent='';
   $('e7-settings-restore').disabled=true;
   setStatus('e7-backup-status','');
@@ -232,7 +265,8 @@ function build(){
   }
  });
  $('e7-settings-import-file').addEventListener('change',async event=>{
-  pending=null;$('e7-settings-restore').disabled=true;
+  const token=++generation;
+  pending=null;restore.disabled=true;
   $('e7-settings-import-summary').textContent='';
   setStatus('e7-backup-status','');
   const file=event.target.files?.[0];
@@ -240,53 +274,53 @@ function build(){
   try{
    if(file.size>MAX_BYTES+MAX_RECORDS*70)throw Error('ファイルが大きすぎます。');
    const text=await file.text();
-   if(file!==event.target.files?.[0])return;
+   if(!current(token,file))return;
    const parsed=parseBackup(text);
-   pending=parsed;
+   await verifyBackupBox(parsed.records);
+   if(!current(token,file))return;
+   pending={...parsed,file,token};
    $('e7-settings-import-summary').textContent=
     parsed.records.length+'件の保存データ ／ 書き出し日時：'+
     new Date(parsed.exportedAt).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'});
-   $('e7-settings-restore').disabled=false;
+   restore.disabled=restoring;
   }catch(e){
-   if(file!==event.target.files?.[0])return;
+   if(!current(token,file))return;
    setStatus('e7-backup-status','読み込みできません：'+(e.message||'形式を確認してください。'),true);
   }
  });
- $('e7-settings-restore').addEventListener('click',async()=>{
-  if(!pending)return;
-  let before;
+ restore.addEventListener('click',async()=>{
+  if(restoring||!pending)return;
+  const selected=pending,{file,token,records}=selected;
+  const active=()=>pending===selected&&current(token,file);
+  if(!active())return;
+  restoring=true;restore.disabled=true;
+  let committed=false;
   try{
-   // Revalidate immediately before mutation; do not trust stale file input.
-   validateRecords(pending.records);
-   before=readStore();
-   validateRecords(before,false); // Allow recovery over a damaged current record.
+   const before=validateRecords(readStore(),false); // Damaged current JSON is recoverable.
+   const msg='現在の作戦室データ '+before.length+'件を、選択したバックアップ '+
+    records.length+'件に置き換えます。\n未保存の入力も失われます。復元しますか？';
+   if(!(await PokeUI.confirm(msg,{title:'バックアップを復元',okText:'復元する',danger:true}))||!active())return;
+   await verifyBackupBox(validateRecords(records));
+   if(!active())return;
+   await store.boxLock(()=>{
+    if(!active())return;
+    if(!sameStore(before))throw Error('現在のデータが変更されました。もう一度確認してください。');
+    try{
+     replaceStore(before,records,store);
+     committed=true;
+    }catch{
+     let recovered=false;
+     try{recovered=sameStore(before);}catch{}
+     throw Error(recovered?'復元に失敗しました。元のデータは保持されています。':
+      '復元前の状態を確認できません。一部変更の可能性があります。他のタブを閉じ、保存領域とバックアップを確認してください。');
+    }
+   });
   }catch(e){
-   setStatus('e7-backup-status','復元できません：'+(e.message||'保存領域を確認してください。'),true);return;
+   if(active())setStatus('e7-backup-status','復元を中止しました：'+e.message,true);
+  }finally{
+   if(!committed){restoring=false;restore.disabled=!pending;}
   }
-  const msg='現在の作戦室データ '+before.length+'件を、選択したバックアップ '+
-    pending.records.length+'件に置き換えます。\n未保存の入力も失われます。復元しますか？';
-  const selectedBackup=pending;
-  if(!(await PokeUI.confirm(msg,{title:'バックアップを復元',okText:'復元する',danger:true})))return;
-  if(pending!==selectedBackup){setStatus('e7-backup-status','復元対象が変更されました。もう一度確認してください。',true);return;}
-  const same=(actual,expected)=>actual.length===expected.length&&
-   actual.every((r,i)=>r.key===expected[i].key&&r.value===expected[i].value);
-  const put=(records)=>{
-   for(const rec of readStore())localStorage.removeItem(rec.key);
-   for(const rec of records)localStorage.setItem(rec.key,rec.value);
-   if(!same(readStore(),records))throw Error('書き込み内容が一致しません。');
-  };
-  try{
-   if(!same(readStore(),before))throw Error('現在のデータが変更されました。');
-  }catch(e){
-   setStatus('e7-backup-status','復元を中止しました：'+(e.message||'保存領域を確認してください。'),true);return;
-  }
-  try{
-   put(selectedBackup.records);
-  }catch(e){
-   try{put(before);setStatus('e7-backup-status','復元に失敗したため、元のデータに戻しました。',true);}
-   catch{setStatus('e7-backup-status','復元と元データの回復に失敗しました。保存領域を確認してください。',true);}
-   return;
-  }
+  if(!committed)return;
   // Beforeunload of old Strategy frames must never re-save pre-restore data.
   for(const id of ['view-plan','view-prep']){
    try{const win=$(id)?.contentWindow;if(win&&win.location.origin===location.origin)

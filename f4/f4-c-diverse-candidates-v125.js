@@ -85,7 +85,8 @@
      ['ENERGY_PER_ACTIVATION','ENERGY_PER_ACTIVATION_EXPECTED'].includes(effect.unit);
     return [p.id,verified?effect.value:0];
    }));
-   const strongestAllyBerries=rawProfiles.filter(p=>fill.includes(p.id)||healers.includes(p.id))
+   const allies=new Set([...fill,...healers]);
+   const strongestAllyBerries=rawProfiles.filter(p=>allies.has(p.id))
     .sort((a,b)=>(b.berryEnergyPerItem||0)-(a.berryEnergyPerItem||0)).slice(0,5);
    function drawFor(own,rate,hourly){
     if(!collectible||!drawModel||!own?.ingredientDrawPool)return null;
@@ -122,11 +123,21 @@
      magnet:castsHourly*(magnetValues.get(id)||0),support,pot:skill==='Cooking Power-Up S'?support:0,tasty:skill==='Tasty Chance S'?support:0};
    };
    const helpers=collectible?fill.filter(id=>skillValues?.usesTeamHelps?.(raw.get(id))):[];
+   // First occurrence per type/species, in the same order as the full scan.
+   const peers=new Map();
+   if(helpers.length)for(const id of fill){
+    const p=raw.get(id);
+    if(!peers.has(p.pokemonType))peers.set(p.pokemonType,new Map());
+    const group=peers.get(p.pokemonType);
+    if(!group.has(p.speciesId))group.set(p.speciesId,p);
+   }
    const helpRank=new Map(helpers.map(id=>{
     const actor=raw.get(id),r=actor.ratesByTeammateBonus[0];
-    const plausible=[actor,...fill.filter(other=>other!==id&&raw.get(other).pokemonType===actor.pokemonType)
-     .map(other=>raw.get(other))];
-    const distinct=plausible.filter((p,i)=>plausible.findIndex(q=>q.speciesId===p.speciesId)===i).slice(0,5);
+    const distinct=[actor];
+    for(const p of peers.get(actor.pokemonType).values()){
+     if(p.speciesId!==actor.speciesId)distinct.push(p);
+     if(distinct.length===5)break;
+    }
     return [id,skillValues.teamHelpCastCount(actor,r,dayHours*3600/(r.helpSeconds*.45))*
      skillValues.teamHelpQuantity(actor,distinct)];
    }));

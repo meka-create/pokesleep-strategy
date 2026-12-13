@@ -244,9 +244,21 @@
  }
  // Shared bounded screen: preserve recovery-leading and production-leading
  // candidates independently. No recovery-to-Snorlax-energy coefficient.
+ const rough=(a,b)=>b.rough-a.rough||a.key.localeCompare(b.key);
+ const priority=(a,b)=>b.priority-a.priority||rough(a,b);
+ // A pair below both top-cap lists cannot enter either final list. Keep
+ // the best open-slot pair separately even when it ranks below both.
+ function collectPair(rows,pair,cap){
+  rows.push(pair);
+  if(rows.length<cap*16)return;
+  const recovery=[...rows].sort(priority);
+  const leaders=new Set([...recovery.slice(0,cap),...rows.sort(rough).slice(0,cap)]);
+  const open=recovery.find(p=>p.openSpecialSlot);
+  if(open)leaders.add(open);
+  rows.length=0;
+  rows.push(...leaders);
+ }
  function shortlistHealerPairs(choices,cap){
-  const rough=(a,b)=>b.rough-a.rough||a.key.localeCompare(b.key);
-  const priority=(a,b)=>b.priority-a.priority||rough(a,b);
   const byRecovery=[...choices].sort(priority),byEnergy=[...choices].sort(rough);
   if(choices.length<=cap)return byRecovery;
   const chosen=new Map();
@@ -287,17 +299,18 @@
   }).sort((a,b)=>b.hourly-a.hourly).slice(0,4);
   const mainGain=sum(partners,p=>p.gain);
   const morningGain=sum(partners.slice(0,3),p=>p.gain);
-  if(input.profiles.length>100)return {error:'INVALID_INTEGRATED_PROPOSAL_INPUT'};
-  const choices=[];
+  const choices=[],cap=healers.length<=5?20:18;
+  const main=new Map(healers.map(p=>[p.id,quickScore(p,true,mainGain)]));
+  const second=new Map(healers.map(p=>[p.id,quickScore(p,false,morningGain)]));
   for(const a of healers)for(const b of healers){
    if(a.id===b.id)continue;
    const q=healerPairQuality([a.id,b.id],map,deps.skillValues);
    if(!q.qualified||screen&&!screen(a,b))continue;
-   choices.push({key:a.id+'|'+b.id,ids:[a.id,b.id],priority:q.recoveryPriority,
+   collectPair(choices,{key:a.id+'|'+b.id,ids:[a.id,b.id],priority:q.recoveryPriority,
     openSpecialSlot:!!screen&&!a.specialTeamMember&&!b.specialTeamMember,
-    rough:quickScore(a,true,mainGain)+quickScore(b,false,morningGain)});
+    rough:main.get(a.id)+second.get(b.id)},cap);
   }
-  const shortlist=shortlistHealerPairs(choices,healers.length<=5?20:18).map(p=>p.ids);
+  const shortlist=shortlistHealerPairs(choices,cap).map(p=>p.ids);
   return shortlist.length||solo.length?{shortlist,solo,
    fallbackReason:healers.length<2?'TWO_QUALIFIED_HEALERS_REQUIRED':'HEALER_PAIR_RECOVERY_INSUFFICIENT'}:
    {error:'HEALER_PAIR_RECOVERY_INSUFFICIENT'};
@@ -410,8 +423,13 @@
      input.preferredRecipes=options.prepPreference.selectedRecipes;
      input.preferredMealCounts=options.prepPreference.targetCounts;
     }
-   // Keep the complete model for explicit nights and previous-week carry.
-   if(ctx.excludedIndices?.size)input.automaticProfiles=deps.roster.automatic(input.profiles,ctx.excludedIndices);
+   // Retain original p IDs for manual nights and carry, outside daytime selection.
+   if(ctx.excludedIndices?.size){
+    input.automaticProfiles=deps.roster.automatic(input.profiles,ctx.excludedIndices);
+    const fixed=new Set([...input.previousWeekSleepTeam,...input.nightTeams.flat()]);
+    const candidates=new Set(input.automaticProfiles);
+    input.profiles=input.profiles.filter(p=>candidates.has(p)||fixed.has(p.id));
+   }
    const found=extract(input.automaticProfiles?{...input,profiles:input.automaticProfiles}:input,ctx,deps);
    if(found.error)return fail(found.error);
    const profileMap=new Map(input.profiles.map(p=>[p.id,p]));
@@ -562,5 +580,5 @@
   }catch(_){return fail('INVALID_INTEGRATED_PROPOSAL_INPUT');}
  }
  return Object.freeze({favorites,propose,rankingScore,selectNight,
-  assessHealer,healerPairQuality,shortlistHealerPairs,soloHealerCandidates,plannedDaytimeRecovery});
+  assessHealer,healerPairQuality,collectPair,shortlistHealerPairs,soloHealerCandidates,plannedDaytimeRecovery});
 });

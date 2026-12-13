@@ -1657,3 +1657,51 @@ test('Stage7 X01 shortlist, automatic sleep, insufficient pool and recovery',()=
   }
  }
 });
+
+test('A09-I01 large Box retains manual nights, carry and inherited ACTIVE',()=>{
+ const items=[...B,...Array.from({length:94},(_,i)=>({...A[2+i%5],nickname:'limit'+i}))];
+ const b=boundBox(items),c=context(items,MID,field,{autoSleep:true});
+ assert.equal(deps.baseCore.normalizeProfiles([...profiles(items).values()]).length,101);
+ const reordered=[...items.slice(2),...items.slice(0,2)];
+ const late=boundBox(reordered);
+ for(const plan of [full(context(reordered)).result,mid7(context(reordered,MID),late)]){
+  assertProposal(plan);
+  assert.deepEqual(new Set([plan.selectedPrimary,plan.selectedSecondary]),new Set(['p99','p100']));
+ }
+ exclude(b,[2]);
+ const pre=context(items,PRE,field,{autoSleep:false,excludedIndices:new Set([2])});
+ const weekly=full(pre,false,{},{manualNights:nights,previousWeekSleepIndices:nights[0]}).result;
+ const initial=mid7(context(items,MID),b);
+ for(const proposal of [weekly,initial]){
+  assertProposal(proposal);
+  for(const slot of proposal.slots.filter(s=>s.team.length))
+   assert.equal(slot.team.includes('p2'),slot.slot==='sleep');
+ }
+ b.storage.setItem(deps.store.SLEEP_GLOBAL,JSON.stringify({version:1,kind:'GLOBAL_MANUAL_SLEEP_V126',
+  revision:'signed',teams:nights.map(t=>t.map(i=>b.identity.ids[i]))}));
+ const root=b.save4(pre,weekly);
+ assert.equal(root.status,'ADOPTED',root.reason);
+ const active=weekly.slots[initial.anchorIndex].team.find(id=>Number(id.slice(1))>1);
+ exclude(b,[Number(active.slice(1))]);
+ const next=mid7(c,b,root);
+ assertProposal(next);
+ for(const [i,w] of next.slots.entries()){
+  if(i<=next.anchorIndex)assert.deepEqual([...w.team],[...weekly.slots[i].team]);
+  else assert(!w.team.includes(active));
+ }
+ assert.equal(b.save5(c,next).status,'ADOPTED');
+});
+
+test('A09-I01 incremental pair selection equals full recovery and production ranking',()=>{
+ for(const cap of [18,20]){
+  const all=[],bounded=[];
+  for(let i=0;i<5000;i++){
+   const pair={key:'p'+i+'|p'+(i+1),rough:i%29,priority:i%37,openSpecialSlot:i===17};
+   all.push(pair);
+   deps.auto.collectPair(bounded,pair,cap);
+  }
+  assert(bounded.length<cap*16);
+  assert.deepEqual(deps.auto.shortlistHealerPairs(bounded,cap),
+   deps.auto.shortlistHealerPairs(all,cap));
+ }
+});

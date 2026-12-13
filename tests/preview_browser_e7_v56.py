@@ -151,6 +151,104 @@ try:
         assert page.evaluate("""()=>JSON.parse(localStorage.getItem(
           'pokesleep-strategy-e7-player-v1')).pot""")==57
 
+        # A09-I02/I03. Candidate-only identities, two same-name individuals.
+        prefix='pokesleep-strategy-f4c-v112:'
+        box_key='pokesleep-strategy-e7-box-v1'
+        ledger_key=prefix+'box-ledger'
+        row=dict(nickname='同名',pokemon='ライチュウ',level=50,skillLevel=3,nature='まじめ',
+                 **dict.fromkeys('ing1 ing2 ing3 mainSkill mint lv10 lv25 lv50 lv70 lv80 ribbon shiny favorite'.split()))
+        rows=[row,dict(row,level=51)]
+        ledger=page.evaluate("""async ([key,items])=>{
+          const map=new Map([[key,JSON.stringify({version:1,items})]]);
+          const mem={getItem:k=>map.get(k)??null,setItem:(k,v)=>map.set(k,v)};
+          const store=PokeF4CRealStoreV112;
+          await store.identities(mem,items,{identity:PokeF4CStableBoxIDs,crypto});
+          return JSON.parse(map.get(store.LEDGER));
+        }""",[box_key,rows])
+        selected=ledger['ledger']['entries'][1]['id']
+        snapshot=lambda:page.evaluate('()=>({...localStorage})')
+        baseline=snapshot()
+        def check_file(extra,valid=False):
+            data={**records,**extra}
+            candidate=dict(original,records=[dict(key=k,value=v) for k,v in data.items()])
+            page.locator('#e7-settings-import-file').set_input_files({
+                'name':'check.json','mimeType':'application/json','buffer':json.dumps(candidate).encode()})
+            page.wait_for_function("""()=>!document.querySelector('#e7-settings-restore').disabled||
+                document.querySelector('#e7-backup-status').textContent""")
+            assert page.locator('#e7-settings-restore').is_enabled()==valid
+            assert snapshot()==baseline
+        for keys in [('box-sync-pending',),('undo-pending',),('box-sync-pending','undo-pending')]:
+            for value in ('null','','{','{}','{"version":1,"writes":[]}'):
+                check_file({prefix+k:value for k in keys})
+        def box_data(ids):
+            return {box_key:json.dumps(dict(version=1,items=rows,excludedIds=ids))}
+        for ids in (None,False,1,'bad',{},[selected,selected],['f4c_00000000-0000-4000-8000-000000000000']):
+            check_file({**box_data(ids),ledger_key:json.dumps(ledger)})
+        check_file(box_data([selected]))
+        check_file({**box_data([selected]),ledger_key:'{'})
+        check_file(box_data([]),True)
+        check_file({box_key:'{"version":1,"items":[]}'},True)
+        valid={**box_data([selected]),ledger_key:json.dumps(ledger)}
+        check_file(valid,True)
+        ledger['ledger']['entries'][1]['digest']='e'*64
+        check_file({**box_data([selected]),ledger_key:json.dumps(ledger)})
+
+        # An old digest completion must not enable a replacement file.
+        page.evaluate("""()=>{
+          const digest=crypto.subtle.digest.bind(crypto.subtle);
+          crypto.subtle.digest=async(...args)=>{
+            crypto.subtle.digest=digest;
+            await new Promise(resolve=>window.releaseDigest=resolve);
+            return digest(...args);
+          };
+        }""")
+        delayed=dict(original,records=[dict(key=k,value=v) for k,v in valid.items()])
+        page.locator('#e7-settings-import-file').set_input_files({
+            'name':'delayed.json','mimeType':'application/json','buffer':json.dumps(delayed).encode()})
+        page.wait_for_function('()=>!!window.releaseDigest')
+        assert page.locator('#e7-settings-restore').is_disabled()
+        check_file(box_data(False))
+        page.evaluate('()=>window.releaseDigest()')
+        page.wait_for_timeout(100)
+        assert page.locator('#e7-settings-restore').is_disabled()
+        assert snapshot()==baseline
+
+        # Remove two obsolete keys before growth. Inject one failed operation
+        # after the first change, then verify every raw string and retry.
+        page.evaluate("""()=>{
+          localStorage.setItem('pokesleep-strategy-remove-a','a');
+          localStorage.setItem('pokesleep-strategy-remove-b','b');
+        }""")
+        baseline=snapshot()
+        for fault in ('delete','quota','drop'):
+            check_file({'pokesleep-strategy-new':'new'},True)
+            page.locator('#e7-settings-restore').click()
+            page.evaluate("""mode=>{
+              const proto=Storage.prototype,put=proto.setItem,del=proto.removeItem;
+              window.releaseFault=()=>{proto.setItem=put;proto.removeItem=del};
+              let count=0;
+              proto.removeItem=function(k){
+                if(mode==='delete'&&++count===2){releaseFault();throw Error('delete')}
+                return del.call(this,k);
+              };
+              proto.setItem=function(k,v){
+                if(k==='pokesleep-strategy-new'){
+                  releaseFault();
+                  if(mode==='drop')return;
+                  throw new DOMException('quota','QuotaExceededError');
+                }
+                return put.call(this,k,v);
+              };
+            }""",fault)
+            page.locator('#e7-feedback-ok').click()
+            page.wait_for_function("document.querySelector('#e7-backup-status').textContent.includes('保持')")
+            page.evaluate('()=>releaseFault()')
+            assert snapshot()==baseline
+        page.evaluate("""()=>{
+          localStorage.removeItem('pokesleep-strategy-remove-a');
+          localStorage.removeItem('pokesleep-strategy-remove-b');
+        }""")
+
         # Player and backup are separate modals; switch through ⋮ explicitly.
         page.locator('#e7-settings-close').click()
         open_settings(box,'player')

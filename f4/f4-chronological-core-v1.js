@@ -40,7 +40,8 @@
   }));
  };
  function normalizeProfiles(items){
-  if(!Array.isArray(items)||items.length<5||items.length>100)throw Error('ROSTER_SIZE');
+  // The only upper bound here is the existing Box schema limit.
+  if(!Array.isArray(items)||items.length<5||items.length>10000)throw Error('ROSTER_SIZE');
   const seen=new Set();
   return items.map(item=>{
    if(!plain(item)||typeof item.id!=='string'||!/^[a-zA-Z0-9_.:-]{1,80}$/.test(item.id)||
