@@ -223,7 +223,7 @@ def stage7_prep(browser):
     ctx.close()
     print('Stage7 I01/I02/I03: adoption refresh, empty Box and ledger-free top three PASS')
 
-try:
+def main():
     with sync_playwright() as pw:
         browser=pw.chromium.launch(headless=True,args=['--no-sandbox','--disable-dev-shm-usage'])
         stage7_prep(browser)
@@ -1636,5 +1636,8 @@ try:
         ref_context.close()
         print('Maintenance 14 Chromium: reference adoption, reload, protected history, catalog update and undo PASS')
         browser.close()
-finally:
-    server.shutdown()
+if __name__=='__main__':
+    try:
+        main()
+    finally:
+        server.shutdown()

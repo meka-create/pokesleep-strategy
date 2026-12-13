@@ -18,7 +18,7 @@ const APP_FILES=[
  '../f1/f1-c-skill-values-v1.js','../f4/f4-c-cooking-skills-v102.js','../f4/f4-m1-lite-energy-v128.js',
   '../f4/f4-c-item-aware-rank-v101.js',
  '../f4/f4-c-stable-box-ids-v1.js','../f4/f4-c-auto-v112.js',
- '../f4/f4-c-real-storage-v112.js','../f5/f5-midweek-v119.js','../f4/f4-m2-meal-reserves-v129.js','../f4/f4-m2-pot-scenarios-v130.js','../f4/f4-m3-plan-alignment-v132.js','../f3/f3-m4-food-preference-v133.js','e7-f4c-integrated-v112.js',
+ '../f4/f4-c-real-storage-v112.js','../f5/f5-midweek-v119.js','../f4/f4-m2-meal-reserves-v129.js','../f4/f4-m2-pot-scenarios-v130.js','../f4/f4-m3-plan-alignment-v132.js','../f3/f3-m4-food-preference-v133.js','e7-f4c-integrated-v112.js','e7-proposal-worker.js',
  'e7-box-csv-v50.js','e7-ingredient-quantities-v79.js','e7-species-v59.js','e7-sprites-v59.js','e7-pokemon-detail-shared-v81.js','e7-pokemon-detail-shared-v81.css','e7-ingredient-size-v123.css','e7-m2-meal-reserves-v129.css','e7-box-individual-stats-v105.js','e7-box-detail-v60.js','e7-box-detail-v60.css','e7-unified-bridge-v51.js','icons/apple-touch-icon.png','icons/favicon-16.png','icons/favicon-32.png','icons/favicon.ico','icons/icon-192.png','icons/icon-512.png','icons/icon-header-96.png','icons/icon-maskable-192.png','icons/icon-maskable-512.png','e7-settings-v56.js','e7-settings-v56.css',
  'e7-icon-v50.svg',
  ...IMAGE_FILES

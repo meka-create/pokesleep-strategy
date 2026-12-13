@@ -144,7 +144,7 @@ function reload(tab){
  views[tab].contentWindow.location.replace(urlFor(tab));
 }
 function activate(tab,{push=false,fromHistory=false}={}){
- if(!validTab(tab))return;
+ if(!validTab(tab)||document.querySelector('#proposal-busy[open]'))return;
  if(push&&tab===current)return;
  // The inactive iframe is preserved. Dismiss its menu before the next tab
  // is shown so a stale popup cannot reappear on return.

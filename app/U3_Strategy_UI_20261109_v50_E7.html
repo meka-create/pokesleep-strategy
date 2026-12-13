@@ -743,6 +743,7 @@ function serializeStrategyState(){
   appliedInventoryAt,selectedDay,reviewDay});
 }
 function storeState(event){
+ if(event?.type==='beforeunload'&&window.PokeF4CIntegratedUI?.isProposing())return false;
  // Event deletion, switching and backup restore must not be undone by stale beforeunload saves.
  if(window.__pokesleepE7ResetRevoked)return false;
  if(!PokeF4CRealStoreV112.guardUndoScreen(window))return false;
