@@ -1,5 +1,11 @@
 # 保守19：回収間隔・編成変更前回収モデル適正化 開発計画（2026-12-15 JST）
 
+## 優先順変更（2026-12-15 JST）
+
+ユーザー承認により [保守20全面整合性監査 #370](https://github.com/meka-create/pokesleep-strategy/issues/370) の20-A〜Dを先行する。[具体監査計画](MAINTENANCE_20_SPEC_ALIGNMENT_AUDIT_20261215.md) を参照。保守19の固定8回回収仕様・軽量化・保存保護は不変。20-Dで関連する重大指摘と修正範囲を整理後、保守19の計画を必要範囲で更新して着手する。保守17の承認済み採否を継承し、未承認の製品変更は行わない。以下の「次は19-A」は以前の順序であり、本項を優先。
+
+---
+
 [管理Issue #368](https://github.com/meka-create/pokesleep-strategy/issues/368) ／ [保守17採否確定](https://github.com/meka-create/pokesleep-strategy/issues/362#issuecomment-7708903798) ／ [基本設計方針 #366](https://github.com/meka-create/pokesleep-strategy/pull/366)
 
 ## 1. 目的・固定基準
