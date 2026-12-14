@@ -177,6 +177,8 @@ try:
       review.wait_for(state='visible')
       assert review.locator('#box-sync-title').inner_text()=='同一個体か確認'
       assert 'イーブイ' in review.locator('#box-sync-new').inner_text()
+      assert review.locator('#box-sync-candidates').is_hidden()
+      assert 'イーブイ' in review.get_by_role('combobox',name='更新する登録済み個体').inner_text()
       assert review.locator('#box-sync-diff').inner_text()=='スキルLv 2 → 3'
       review.locator('button[value="cancel"]' if cancel else '#box-sync-update').click()
     review_update(True)
@@ -228,6 +230,77 @@ try:
     wait_count(2)
     toast('1匹を追加登録しました。')
     assert [r['nickname'] for r in json.loads(raw())['items']]==['ピカ','ピカ']
+    # Multiple candidates for two incoming individuals: resolve one at a
+    # time, remove the claimed candidate, and commit only at final confirm.
+    box.locator('#box-clear').click()
+    confirm('ボックスの全削除','全削除する',True)
+    wait_count(0)
+    toast('ボックス内の2匹を全削除しました。')
+    box.locator('#e7-import-panel > summary').click()
+    b2=b.copy()
+    b2[2]='31'
+    b2[3]='4'
+    load([b,b2])
+    box.locator('#box-commit').click()
+    confirm('追加登録','追加する',False)
+    wait_count(2)
+    toast('2匹を追加登録しました。')
+    incoming1=b2.copy()
+    incoming1[3]='5'
+    incoming2=b.copy()
+    incoming2[3]='3'
+    load([incoming1,incoming2])
+    before=raw()
+    for width in (320,393,430):
+      page.set_viewport_size({'width':width,'height':852})
+      box.locator('#box-sync').click()
+      review.wait_for(state='visible')
+      trigger=review.get_by_role('combobox',name='更新する登録済み個体')
+      menu=review.locator('#box-sync-candidates-listbox')
+      update=review.locator('#box-sync-update')
+      assert trigger.inner_text()=='選択'
+      assert update.is_disabled()
+      assert review.locator('#box-sync-candidates').is_hidden()
+      trigger.click()
+      assert menu.is_visible()
+      assert menu.get_by_role('option').count()==2
+      assert menu.locator('[aria-selected="true"]').count()==0
+      assert menu.evaluate("""el=>{
+        const r=el.getBoundingClientRect(),v=window.visualViewport;
+        return r.left>=0&&r.right<=innerWidth+1&&r.top>=0&&r.bottom<=(v?.height||innerHeight)+1;
+      }""")
+      menu.get_by_role('option',name='イーブイ Lv.31 / スキルLv.4').click()
+      assert not menu.is_visible()
+      assert trigger.inner_text()=='イーブイ Lv.31 / スキルLv.4'
+      assert review.locator('#box-sync-diff').inner_text()=='スキルLv 4 → 5'
+      assert update.is_enabled()
+      update.click()
+      from playwright.sync_api import expect
+      expect(review.locator('#box-sync-new')).to_have_text('新しい個体：イーブイ Lv.30 / スキルLv.3')
+      assert trigger.inner_text()=='イーブイ Lv.30 / スキルLv.2'
+      trigger.click()
+      assert menu.get_by_role('option').count()==1
+      assert menu.get_by_role('option').inner_text()=='イーブイ Lv.30 / スキルLv.2'
+      trigger.press('Escape')
+      assert not menu.is_visible() and review.is_visible()
+      assert raw()==before
+      update.click()
+      box.locator('#e7-feedback-dialog').wait_for(state='visible')
+      assert box.locator('#e7-feedback-details-list li').count()==2
+      assert raw()==before
+      confirm('ボックスを同期','同期する',False,True)
+      assert raw()==before
+    page.set_viewport_size({'width':393,'height':852})
+    box.locator('#box-sync').click()
+    review.wait_for(state='visible')
+    trigger.click()
+    menu.get_by_role('option',name='イーブイ Lv.31 / スキルLv.4').click()
+    update.click()
+    expect(review.locator('#box-sync-new')).to_have_text('新しい個体：イーブイ Lv.30 / スキルLv.3')
+    update.click()
+    confirm('ボックスを同期','同期する',False)
+    toast('ボックスを同期しました。')
+    assert [(r['level'],r['skillLevel']) for r in json.loads(raw())['items']]==[(31,5),(30,3)]
     box.locator('#e7-import-panel > summary').click()
     box.locator('#box-query').fill('見つからない')
     assert box.locator('#box-clear').is_visible() and not box.locator('#box-clear').is_disabled()

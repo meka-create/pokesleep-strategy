@@ -61,3 +61,14 @@ test('M15-C: final sync includes all resolved updates; optional shared details r
  assert.match(feedback,/title\.textContent=String\(row\.title/);
  assert.match(feedback,/value\.textContent=String\(line\)/);
 });
+
+test('M15-C: identity review reuses shared select and requires explicit candidate when ambiguous',()=>{
+ const box=read('U4_Box_Preview_20261109_v50_E7.html'),select=read('e7-select.js');
+ assert.match(box,/PokeSelect\.buildSelect\('box-sync-candidates','更新する登録済み個体'\)/);
+ assert.match(box,/if\(candidates.length>1\)list.selectedIndex=-1/);
+ assert.match(box,/PokeSelect\.refreshSelect\(list.id\)/);
+ assert.match(box,/candidates\.includes\(pick\)/);
+ assert.match(box,/d.candidates.filter\(j=>!used.has\(j\)\)/);
+ assert.match(select,/const index=native.selectedIndex/);
+ assert.match(select,/i===index/);
+});

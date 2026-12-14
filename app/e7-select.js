@@ -68,8 +68,10 @@ function refreshSelect(id){const item=customMenus.get(id);if(!item)return;
  if(!native.isConnected){closeSelect(item);customMenus.delete(id);return;}
  button.disabled=native.disabled;
  if(native.disabled&&openSelect===item)closeSelect(item);
- menu.textContent='';const index=Math.max(0,native.selectedIndex);
- button.textContent=native.options[index]?.textContent||'選択';item.active=index;
+ // A single-select may intentionally have no selection (e.g. identity
+ // review). Never present its first candidate as already selected.
+ menu.textContent='';const index=native.selectedIndex;
+ button.textContent=native.options[index]?.textContent||'選択';item.active=Math.max(0,index);
  if(native.id.startsWith('e6-berry-')){
   button.dataset.berryType=native.value;
   if(native.disabled)button.setAttribute('aria-description',button.textContent+'。イベントの確定きのみ');
