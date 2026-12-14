@@ -31,7 +31,7 @@
   if(plan?.conditionRevision!==ctx.conditionRevision&&
    (!plan?.conditionRevision||!ctx.conditionRevision||plan.weekStart!==ctx.weekStart||
     plan.eventId!==ctx.eventId||!/^[0-9a-f]{64}$/.test(plan.inputBasis?.box)||
-    plan.inputBasis.box!==ctx.inputBasis?.box))return false;
+    (plan.inputBasis.box!==ctx.inputBasis?.box&&!ctx.boxUpdated)))return false;
   try{
    const saved=JSON.parse(plan.planningBasis);
    if(!Array.isArray(saved)||saved.length<5)return false;
@@ -414,7 +414,7 @@
    const breakfast=initial?breakfastStatus(ctx):null;
    const nightTeams=new Map();
    const refreshNights=initial||(!ctx.autoSleep&&Array.isArray(deps.manualNights))||
-    (ctx.autoSleep&&previous?.plan?.autoSleep===false);
+    (ctx.autoSleep&&(ctx.boxUpdated||previous?.plan?.autoSleep===false));
    for(const w of clock.windows.slice(anchorIndex+Number(!initial))){
     if(w.slot!=='sleep'||w.day<0)continue;
     const i=clock.windows.indexOf(w);
@@ -614,8 +614,18 @@
     return frozen;
    }
    const frozen=frozenDirect();
+   // Check the saved interval before repricing, even if the new Box
+   // would cover the credit. frozenDirect already excludes the prior tap.
+   const savedCredit=partial&&previous.plan.anchorIndex===anchorIndex?
+    previous.plan.boxAdjustedCredit:undefined;
+   if(savedCredit!==undefined&&Math.abs(savedCredit-frozen)>1e-8)
+    return fail('F5_SKILL_HISTORY_CONFLICT');
+   let boxAdjustedCredit;
    function remainingDirect(total){
-    if(frozen>total+1e-8)throw Error('F5_SKILL_HISTORY_CONFLICT');
+    if(frozen>total+1e-8){
+     if(!ctx.boxUpdated&&savedCredit===undefined)throw Error('F5_SKILL_HISTORY_CONFLICT');
+     boxAdjustedCredit=frozen;
+    }
     return Math.max(0,total-frozen);
    }
    function produce(stock,production,carry,tasty,potOdds,collectible,night){
@@ -988,6 +998,7 @@
     ...(eventOmissions.length?{eventOmissions}:{}),
     ...(priorEventOmissions.length?{priorEventOmissions}:{}),
     anchorAt:clock.asOf,anchorIndex,rootPlanRaw:rootRaw,
+    ...(boxAdjustedCredit?{boxAdjustedCredit}:{}),
     ...(opening?{prepForecastFrom:opening.from,openingSkills:opening.summary}:{}),
     expectedPartialRaw:partialRaw,baseRaw:previous?.revision??null,
     ...(initial?{initial:true,firstAnchorIndex:anchorIndex,breakfastStatus:breakfast}:
@@ -1037,6 +1048,11 @@
    p.firstAnchorIndex<0||p.firstAnchorIndex>p.anchorIndex))
    return 'F5_INITIAL_ANCHOR_INVALID';
   const at=Date.parse(p.anchorAt),firstActive=p.anchorIndex+Number(!initialAdoption);
+  if(p.boxAdjustedCredit!==undefined){
+   const e=p.slots[p.anchorIndex]?.energyForecast;
+   if(!finite(p.boxAdjustedCredit)||p.boxAdjustedCredit<=0||e?.spread?.skill!==0||
+    !((e.before??e.knownBefore)?.skill>=p.boxAdjustedCredit))return 'F5_SKILL_HISTORY_UNVERIFIED';
+  }
   if(p.prepForecastFrom!==undefined){
    const from=Date.parse(p.prepForecastFrom);
    if(typeof p.prepForecastFrom!=='string'||!Number.isFinite(from)||
@@ -1165,6 +1181,7 @@
     inventoryRevision:ctx.inventoryRevision,inventorySavedAt:ctx.inventorySavedAt,
     planningBasis:proposal.planningBasis,sourceCommit,
     anchorAt:proposal.anchorAt,anchorIndex:proposal.anchorIndex,
+    ...(proposal.boxAdjustedCredit?{boxAdjustedCredit:proposal.boxAdjustedCredit}:{}),
     ...(proposal.prepForecastFrom?{prepForecastFrom:proposal.prepForecastFrom}:{}),
     primaryId:translate([proposal.selectedPrimary])[0],
     secondaryId:proposal.selectedSecondary===null?null:translate([proposal.selectedSecondary])[0],
@@ -1230,10 +1247,20 @@
     storage.getItem(oldKey(store,ctx))!==currentRoot)
     return fail('F5_CONCURRENT_PLAN_CHANGE');
    const raw=JSON.stringify(record);
-   if(ctx.undoWrites)store.commitLocal(storage,[[key(ctx),currentPartial,raw],...ctx.undoWrites(record.revision)]);
-   else storage.setItem(key(ctx),raw);
-   if(storage.getItem(key(ctx))!==raw)return fail('F5_WRITE_NOT_CONFIRMED');
-   return read(storage,ctx,identity,sourceCommit,recipes,clock,store);
+   // Validate the exact serialized candidate with the normal reader before
+   // changing the plan or undo. Confirm the entire write set inside rollback.
+   const target=key(ctx),rootKey=oldKey(store,ctx);
+   const preview={getItem:k=>k===target?raw:storage.getItem(k)};
+   const checked=read(preview,ctx,identity,sourceCommit,recipes,clock,store);
+   if(checked.status!=='ADOPTED')return fail(checked.reason||'F5_PROPOSAL_CONTEXT_CHANGED');
+   const writes=[[target,currentPartial,raw]];
+   if(ctx.undoWrites)writes.push(...ctx.undoWrites(record.revision));
+   const guard=[[rootKey,currentRoot],['pokesleep-strategy-e7-box-v1',identity.boxRaw],[store.LEDGER,identity.ledgerRevision]];
+   store.commitLocal(storage,writes,null,guard,()=>{
+    if(guard.some(([k,before])=>storage.getItem(k)!==before)||
+     writes.some(([k,,after])=>storage.getItem(k)!==after))throw Error('F5_WRITE_NOT_CONFIRMED');
+   });
+   return checked;
   }catch(_){return fail('F5_ADOPTION_FAILED_WITHOUT_CONFIRMED_SAVE');}
  }
  return Object.freeze({key,reference,read,adopt,shape,energySummary,elapsedForecast,canConfirmBreakfast,anchorIssue});

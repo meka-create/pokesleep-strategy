@@ -86,7 +86,7 @@ def extract(commit, destination, files):
         assert archive.wait() == 0
 
 
-with tempfile.TemporaryDirectory() as prior, tempfile.TemporaryDirectory() as bridge, tempfile.TemporaryDirectory() as accepted, tempfile.TemporaryDirectory() as accepted183, tempfile.TemporaryDirectory() as accepted184, tempfile.TemporaryDirectory() as released185, tempfile.TemporaryDirectory() as released186, tempfile.TemporaryDirectory() as released187, tempfile.TemporaryDirectory() as released188, tempfile.TemporaryDirectory() as released189, tempfile.TemporaryDirectory() as released190, tempfile.TemporaryDirectory() as released191, tempfile.TemporaryDirectory() as released192, ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server:
+with tempfile.TemporaryDirectory() as prior, tempfile.TemporaryDirectory() as bridge, tempfile.TemporaryDirectory() as accepted, tempfile.TemporaryDirectory() as accepted183, tempfile.TemporaryDirectory() as accepted184, tempfile.TemporaryDirectory() as released185, tempfile.TemporaryDirectory() as released186, tempfile.TemporaryDirectory() as released187, tempfile.TemporaryDirectory() as released188, tempfile.TemporaryDirectory() as released189, tempfile.TemporaryDirectory() as released190, tempfile.TemporaryDirectory() as released191, tempfile.TemporaryDirectory() as released192, tempfile.TemporaryDirectory() as released193, ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server:
     extract(V172, prior, ['index.html', 'e7-preview', 'src', 'f1', 'f3', 'f4', 'f5'])
     extract(V173, bridge, ['index.html', 'e7-sw-v50.js', 'e7-manifest-v50.webmanifest',
                            'e7-preview', 'app', 'src', 'f1', 'f3', 'f4', 'f5'])
@@ -112,7 +112,9 @@ with tempfile.TemporaryDirectory() as prior, tempfile.TemporaryDirectory() as br
                                'app', 'src', 'f1', 'f3', 'f4', 'f5'])
     extract(V192, released192, ['index.html', 'e7-sw-v50.js', 'e7-manifest-v50.webmanifest',
                                'app', 'src', 'f1', 'f3', 'f4', 'f5'])
-    server.releases = [Path(prior), Path(bridge), Path(accepted), Path(accepted183), Path(accepted184), Path(released185), Path(released186), Path(released187), Path(released188), Path(released189), Path(released190), Path(released191), Path(released192), ROOT]
+    extract('790206905114e2fa665346f42fdfbb68333f75af', released193, ['index.html', 'e7-sw-v50.js', 'e7-manifest-v50.webmanifest',
+                               'app', 'src', 'f1', 'f3', 'f4', 'f5'])
+    server.releases = [Path(prior), Path(bridge), Path(accepted), Path(accepted183), Path(accepted184), Path(released185), Path(released186), Path(released187), Path(released188), Path(released189), Path(released190), Path(released191), Path(released192), Path(released193), ROOT]
     server.stage = 0
     server.fail_asset = False
     Thread(target=server.serve_forever, daemon=True).start()
@@ -437,7 +439,7 @@ with tempfile.TemporaryDirectory() as prior, tempfile.TemporaryDirectory() as br
         assert app.locator('meta[name=application-version]').get_attribute('content') == 'v192'
         assert manifest_identity(app) == (old_identity,base,base)
         assert app.evaluate('keys=>keys.map(key=>localStorage.getItem(key))', list(fixtures)) == list(fixtures.values())
-        # Direct released v192 -> candidate v193; preserve the complete prior migration chain.
+        # Direct released v192 -> released v193; preserve the complete prior migration chain.
         context.set_offline(False)
         server.stage = 13
         app.evaluate('async()=>{const reg=await navigator.serviceWorker.ready;await reg.update()}')
@@ -455,6 +457,26 @@ with tempfile.TemporaryDirectory() as prior, tempfile.TemporaryDirectory() as br
         app.goto(base + '?tab=prep')
         app.locator('#view-prep').wait_for()
         assert app.locator('meta[name=application-version]').get_attribute('content') == 'v193'
+        assert manifest_identity(app) == (old_identity,base,base)
+        assert app.evaluate('keys=>keys.map(key=>localStorage.getItem(key))', list(fixtures)) == list(fixtures.values())
+        # Direct released v193 -> candidate v194; preserve the complete prior migration chain.
+        context.set_offline(False)
+        server.stage = 14
+        app.evaluate('async()=>{const reg=await navigator.serviceWorker.ready;await reg.update()}')
+        wait_for_state(app, 'async()=>!!(await navigator.serviceWorker.ready).waiting')
+        app.reload()
+        assert app.locator('meta[name=application-version]').get_attribute('content') == 'v193'
+        app.close()
+        wait_for_state(sibling, """async base=>{
+         const registration=await navigator.serviceWorker.getRegistration(base);
+         return registration?.active?.state==='activated' && !registration.waiting &&
+          await caches.has('pokesleep-strategy-root-v194') && !await caches.has('pokesleep-strategy-root-v193');
+        }""", arg=base)
+        context.set_offline(True)
+        app = context.new_page()
+        app.goto(base + '?tab=prep')
+        app.locator('#view-prep').wait_for()
+        assert app.locator('meta[name=application-version]').get_attribute('content') == 'v194'
         assert manifest_identity(app) == (old_identity,base,base)
         assert app.evaluate('keys=>keys.map(key=>localStorage.getItem(key))', list(fixtures)) == list(fixtures.values())
         browser.close()

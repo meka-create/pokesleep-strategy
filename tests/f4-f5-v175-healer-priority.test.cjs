@@ -1705,3 +1705,57 @@ test('A09-I01 incremental pair selection equals full recovery and production ran
    deps.auto.shortlistHealerPairs(all,cap));
  }
 });
+
+test('18-L2: a lower Box estimate clamps only the active collection credit',()=>{
+ for(const night of [false,true]){
+  const {at,adopt,propose,storage,key}=r1Fixture(1,night);
+  adopt(at(night?'01:00':'12:00'));
+  const prior=adopt(at(night?'06:50':'17:30'));
+  const c=at(night?'07:00':'17:40');
+  c.privateBoxRows=c.privateBoxRows.map((row,i)=>i===2?{...row,skillLevel:1}:row);
+  c.inputBasis={box:'b'.repeat(64)};
+  c.boxUpdated=true;
+  const e=adopt(c);
+  assert(e.knownBefore.skill>prior.knownBefore.skill);
+  close(e.spread.skill,0);
+  const again={...c,inventoryRevision:'again',boxUpdated:false};
+  close(adopt(again).spread.skill,0);
+  const saved=JSON.parse(storage.getItem(key));
+  close(saved.boxAdjustedCredit,e.knownBefore.skill);
+  saved.slots[saved.anchorIndex].energyForecast.knownBefore.skill++;
+  storage.setItem(key,JSON.stringify(saved));
+  assert.equal(propose(again).reason,'F5_SKILL_HISTORY_CONFLICT');
+ }
+});
+
+test('18-L4: validate saved interval credit before repricing even when the Box recovers',()=>{
+ const {at,adopt,propose,storage,key}=r1Fixture(1,false);
+ adopt(at('12:00'));
+ adopt(at('17:30'));
+ const low=at('17:40');
+ low.privateBoxRows=low.privateBoxRows.map((r,i)=>i===2?{...r,skillLevel:1}:r);
+ low.inputBasis={box:'b'.repeat(64)};
+ low.boxUpdated=true;
+ const e=adopt(low),raw=storage.getItem(key);
+ close(e.spread.skill,0);
+ const recovered={...at('17:45'),boxUpdated:true};
+ assert(propose(recovered).slots[JSON.parse(raw).anchorIndex].energyForecast.spread.skill>0);
+ for(const delta of [5e-9,2e-8,400]){
+  const plan=JSON.parse(raw);
+  plan.boxAdjustedCredit-=delta;
+  const altered=JSON.stringify(plan);
+  storage.setItem(key,altered);
+  for(const ctx of [low,{...low,boxUpdated:false},recovered]){
+   const result=propose(ctx);
+   if(delta<1e-8)assertProposal(result);
+   else assert.equal(result.reason,'F5_SKILL_HISTORY_CONFLICT');
+   assert.equal(storage.getItem(key),altered);
+  }
+ }
+ adopt({...at('18:00'),boxUpdated:true});
+ assert(!Object.hasOwn(JSON.parse(storage.getItem(key)),'boxAdjustedCredit'));
+});
+
+test('18-L2: mobile skills, Box updates, saved displays and atomic adoption',
+ {timeout:150000},()=>require('node:child_process').execFileSync('python3',
+  [require('node:path').join(__dirname,'maintenance18-lite.py')],{timeout:140000}));
