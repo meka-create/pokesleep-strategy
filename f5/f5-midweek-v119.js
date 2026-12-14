@@ -614,14 +614,16 @@
     return frozen;
    }
    const frozen=frozenDirect();
-   // A lower Box estimate cannot debit the immutable prefix. Only carry
-   // that exception for the same already-clamped credit in the same slot.
+   // Check the saved interval before repricing, even if the new Box
+   // would cover the credit. frozenDirect already excludes the prior tap.
+   const savedCredit=partial&&previous.plan.anchorIndex===anchorIndex?
+    previous.plan.boxAdjustedCredit:undefined;
+   if(savedCredit!==undefined&&Math.abs(savedCredit-frozen)>1e-8)
+    return fail('F5_SKILL_HISTORY_CONFLICT');
    let boxAdjustedCredit;
    function remainingDirect(total){
     if(frozen>total+1e-8){
-     const repeat=previous.plan.anchorIndex===anchorIndex&&
-      previous.plan.boxAdjustedCredit===frozen&&active.energyForecast.spread.skill===0;
-     if(!ctx.boxUpdated&&!repeat)throw Error('F5_SKILL_HISTORY_CONFLICT');
+     if(!ctx.boxUpdated&&savedCredit===undefined)throw Error('F5_SKILL_HISTORY_CONFLICT');
      boxAdjustedCredit=frozen;
     }
     return Math.max(0,total-frozen);
