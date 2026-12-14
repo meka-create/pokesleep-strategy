@@ -96,16 +96,18 @@ test('M14-I01: F3 restores bundled and legacy Halloween sources and rejects dama
  for(const patch of [{upstreamRevision:' '},{sourceKey:'holiday 2026'}])
   assert.equal(setup({...source,...patch}).reason,'M1_EVENT_PROVENANCE_MISMATCH');
 });
-test('M3 UI: load before prep settings and keep asynchronous event and inventory protection',()=>{
+test('M3 UI / M15-G: event-aligned recipe goals and protected asynchronous recommendations',()=>{
  const html=read('app/U2_Prep_Local_Ingredients_20261109_v50_E7.html');
  const settings=read('app/e7-prep-settings-v120.js');
  const goals=read('app/e7-f3-prep-goals-v88.js');
  const sw=read('e7-sw-v50.js');
  assert(html.indexOf('f3-m3-event-v131.js')<html.indexOf('e7-prep-settings-v120.js'));
  assert.match(settings,/PokeF3M3EventV131\?\.resolve/);
- assert.match(goals,/PokeF3M3EventV131\?\.adjust/);
- assert.match(goals,/roster:\{\.\.\.roster,profiles:adjusted.profiles\}/);
- assert.match(goals,/const fresh=readContext\(\)/);
+ assert.match(goals,/PokeF3M3EventV131\?\.resolveSaved/);
+ assert.match(goals,/lite\.withEvent\(window\.PokeF4F1RosterAdapter\.automatic\(roster\.profiles,excludedIndices\)/);
+ assert.match(goals,/if\(token!==renderToken\)return/);
+ assert.match(goals,/verifiedLedger!==undefined/);
+ assert.doesNotMatch(goals,/applyAdoptedOpening|PokeF3AdoptedOpeningV124/);
  assert.match(sw,/'\.\.\/f3\/f3-m3-event-v131\.js'/);
 });
 test('M3 F5 diverse candidate uses the same event-adjusted roster as its scoring',()=>{
