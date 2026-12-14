@@ -521,10 +521,10 @@ function drawSlots(parent,visible,day){
     const idx=1+day*4+offset;
     const prior=visible.slots[idx-1]?.teamIndices||[];
     const priorRows=visible.protectedThrough!==undefined&&idx-1<=visible.protectedThrough?
-     reviewed.binding.rows:data?.privateBoxRows;
+     prior.map(i=>reviewed.binding.rows[i]):prior.map(i=>data?.privateBoxRows?.[i]);
     const event=deps.m1Lite?.event?.(data,deps.master);
     const skill='Cooking Power-Up S',maxLevel=deps.skillValues?.maxLevel?.(skill);
-    const levels=event?.status==='EVENT_READY'?prior.map(i=>priorRows?.[i])
+    const levels=event?.status==='EVENT_READY'?priorRows
      .filter(row=>row?.mainSkill==='料理パワーアップS'&&
       Number.isSafeInteger(row.skillLevel)&&row.skillLevel>=1&&row.skillLevel<=maxLevel)
      .map(row=>{
