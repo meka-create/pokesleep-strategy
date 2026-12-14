@@ -153,12 +153,10 @@ def stage7_prep(browser):
             expect(w.locator('#goal-panel .row.total strong')).to_have_text(str(total)+'個')
             expect(w.locator('#prep-v121-summary .prep-v121-capacity strong')).to_have_text(str(600-total)+' / 600個')
             expect(w.locator('#f3-b-production-content')).to_have_text(choices)
-            if total==7:
-                expect(w.locator('#f3-prep-status')).to_contain_text('140個控除')
-            else:
-                expect(w.locator('#f3-prep-status')).not_to_contain_text('140個控除')
+            expect(w.locator('#f3-prep-status')).not_to_contain_text('控除')
+            expect(w.locator('#f3-prep-status')).not_to_contain_text('採用済み作戦の料理・食数')
         assert [raw(k) for k in protected]==before
-    check(7,top)
+    check(147,top)
     old=raw(plan)
     p.locator('#tab-box').click()
     b=p.frame_locator('#view-box')
@@ -173,55 +171,37 @@ def stage7_prep(browser):
     adopt(p.frame_locator('#view-plan'))
     assert raw(plan)!=old
     p.locator('#tab-prep').click()
-    check(7,next_three)
+    check(147,next_three)
     saved=raw(plan)
-    # Only the matching event may fund a deduction. Delete, restore and
-    # invalidate the adopted snapshot from another document.
+    # M15-G: matching adoption, deletion, another event and stale/corrupt
+    # adopted snapshots must leave the recipe target and recommendation intact.
     def write(key,value):
         p.evaluate('([k,v])=>v===null?localStorage.removeItem(k):localStorage.setItem(k,v)',[key,value])
-    write(plan,None)
-    check(147,next_three)
+    for candidate in (None,json.dumps(dict(json.loads(saved),conditionRevision='stale')),
+                      '{broken adopted plan',saved):
+        write(plan,candidate)
+        check(147,next_three)
+        assert raw(plan)==candidate
     write(plan+'-other',saved)
-    write(plan,json.dumps(dict(json.loads(saved),conditionRevision='stale')))
-    for w in (prep,other):
-        expect(w.locator('#f3-prep-status')).to_contain_text('一致しない')
     check(147,next_three)
-    # Hold the old read-only ledger check until a later deletion has rendered.
-    other.evaluate("""()=>{
-      const digest=crypto.subtle.digest.bind(crypto.subtle);
-      crypto.subtle.digest=async(...args)=>{
-        crypto.subtle.digest=digest;
-        await new Promise(resolve=>window.resumeDigest=resolve);
-        return digest(...args);
-      };
-    }""")
-    write(plan,saved)
-    other.wait_for_function('()=>!!window.resumeDigest')
-    expect(prep.locator('#f3-prep-status')).to_contain_text('140個控除')
-    write(plan,None)
-    check(147,next_three)
-    other.evaluate('()=>window.resumeDigest()')
-    write(plan,saved)
-    check(7,next_three)
-    # OFF after adopting ON must withhold the deduction, then restore it.
     current=raw(box)
     off=json.loads(current)
     del off['excludedIds']
     write(box,json.dumps(off))
     check(147,top)
     write(box,current)
-    check(7,next_three)
-    # Same-document storage writes require the existing save notification.
+    check(147,next_three)
     other.evaluate("""k=>{localStorage.removeItem(k);
       dispatchEvent(new Event('e7-calculation-input-saved'))}""",plan)
     check(147,next_three)
     write(plan,saved)
-    check(7,next_three)
+    check(147,next_three)
     other.reload()
-    expect(other.locator('#f3-prep-status')).to_contain_text('140個控除')
+    other.locator('#f3-b-production>summary').click()
+    check(147,next_three)
     assert raw(plan)==saved and raw(box)==current
     ctx.close()
-    print('Stage7 I01/I02/I03: adoption refresh, empty Box and ledger-free top three PASS')
+    print('M15-G / Stage7: recipe goals independent of adoption, empty Box and ledger-free top three PASS')
 
 def main():
     with sync_playwright() as pw:
