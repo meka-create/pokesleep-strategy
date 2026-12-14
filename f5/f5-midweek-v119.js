@@ -180,7 +180,7 @@
  // Replay the adopted forecast from each supported observation. The
  // observation itself is scoped to the stock snapshot where it was entered.
  function openingSkillState({ctx,previous,initial,old,anchor,anchorIndex,recipes,
-   level70ById,m1Lite,kernel,fieldBonus,event,effectivePot,projectCasts,replayBreakfast}){
+   level70ById,m1Lite,kernel,fieldBonus,event,effectivePot,projectCasts,collected,replayBreakfast}){
   const potManual=ctx.openingPotExtra!=null,tastyManual=ctx.openingTastyExtra!=null;
   const compatible=!initial&&reusableHistory(previous?.plan,ctx);
   let from=anchor;
@@ -255,7 +255,7 @@
     if(potHours>0||tastyHours>0){
      const base={tasty,potOdds};
      const projected=projectCasts(w.team,potHours,tastyHours,w.slot,{tasty,potOdds,potHeld,tastyHeld},
-      (stop-Math.max(start,from))/HOUR,old[i+1]?.team);
+      (stop-Math.max(start,from))/HOUR,old[i+1]?.team,collected[i]);
      ({potHeld,tastyHeld}=projected);
      if(i===anchorIndex||w.slot==='evening'&&end===anchor&&old[anchorIndex].slot==='sleep')
       pending={...base,held:new Map([...potHeld,...tastyHeld])};
@@ -270,6 +270,16 @@
   return {tasty,potOdds,pending,expectedPot,expectedTasty,from:new Date(from).toISOString(),
    summary:{pot:{mode:mode(potManual,potSeed),expected:expectedPot},
     tasty:{mode:mode(tastyManual,tastySeed),expected:expectedTasty}}};
+ }
+ // Independence is equivalent to rank one. Relative tolerance covers
+ // only roundoff, never a missing joint outcome of positive probability.
+ function dependentCasts(mass){
+  for(let i=1;i<mass.length;i++)for(let h=0;h<i;h++)
+   for(let j=1;j<mass[i].length;j++)for(let k=0;k<j;k++){
+    const a=mass[i][j]*mass[h][k],b=mass[i][k]*mass[h][j];
+    if(Math.abs(a-b)>16*Number.EPSILON*Math.max(a,b))return true;
+   }
+  return false;
  }
  // A shared fractional trial boundary preserves the F13 equal-rate run.
  function mixedStock(left,n,q,cap,skills){
@@ -539,7 +549,7 @@
    }
    const stable=id=>identity.generationIds?.[Number(id.slice(1))]??id;
    const continues=(ids,id)=>ids.some(x=>stable(x)===stable(id));
-   function productionRates(id,team,hours,slot,held){
+   function productionRates(id,team,hours,slot,held,collect=true){
     const own=rawById.get(id);
     const bonus=team.reduce((n,other)=>n+Number(other!==id&&people.get(other)?.helpingBonus),0);
     const r=people.get(id).rates[bonus],raw=own.ratesByTeammateBonus[bonus];
@@ -556,21 +566,43 @@
     const chance=raw.skillProbabilityPerEligibleHelp;
     const earlier=prior?.earlier??(prior?.actor&&prior.actor!==id?prior:null);
     const n=eligibleHelps+(prior?.earlier?prior.n:0);
-    const mixed=earlier?.stock?mixedStock(earlier.stock,n,chance,cap,deps.skillValues):null;
-    if(earlier&&earlier.stock===null&&chance!=null)throw Error('F5_SKILL_HISTORY_UNVERIFIED');
-    const stock=mixed?.stock??(chance==null?null:deps.skillValues.appendStock(prior?.stock,eligibleHelps,chance,cap));
+    // An unevaluated shard rate is not a zero rate. Old casts are
+    // independent of later attempts. Only a priced NEW cast can need
+    // the unknown room left by an earlier, unevaluated stock.
+    const valued=(actor,party)=>prepEffects.has(actor.id)||usesTeamHelps(actor)||
+     directPerCast(actor.id,party)>0||m1&&deps.skillValues.isIngredientMagnet?.(actor.skillCode)||
+     optimize&&actor.ingredientDrawPool;
+    if(collect&&earlier){
+     const unknown=earlier.stock===null&&earlier.n>0;
+     if(unknown&&valued(rawById.get(earlier.actor),earlier.team)||
+      n>0&&valued(own,team)&&(chance==null||unknown&&chance>0))
+      throw Error('F5_SKILL_HISTORY_UNVERIFIED');
+    }
+    const mixed=earlier?.stock&&chance!=null?mixedStock(earlier.stock,n,chance,cap,deps.skillValues):null;
+    const stock=mixed?.stock??(chance==null?null:earlier?
+     (earlier.stock===null&&earlier.n>0&&n>0&&chance>0?null:deps.skillValues.appendStock(undefined,n,chance,cap)):
+     deps.skillValues.appendStock(prior?.stock,eligibleHelps,chance,cap));
     return {own,r,raw,help,eligibleHelps,cap,stock,casts:stock?.mean,mixed,earlier,
      held:{items:capacityKnown?Math.max(occupied,Math.min(own.carryLimit,occupied+eligibleHelps*itemsPerHelp)):0,
-      actor:id,team,stock,earlier,n}};
+      actor:id,team,stock,earlier,n:!earlier&&prior?prior.n+n:n}};
    }
    function priorRates(rates){
     const prev=rates.earlier;
     if(!prev?.stock?.mean)return null;
     return {own:rawById.get(prev.actor),stock:prev.stock,casts:prev.stock.mean,cap:prev.stock.cap,team:prev.team};
    }
-   function applyMixed(rates,tasty,potOdds,carry=false){
+   function applyMixed(rates,tasty,potOdds,carry=false,collect=true){
     const prior=priorRates(rates);
     if(!prior||!prepEffects.has(prior.own.id))return applyPrepCast(rates,tasty,potOdds,carry);
+    if(!rates.mixed)return applyPrepCast(prior,tasty,potOdds,carry);
+    const oldEffect=prepEffects.get(prior.own.id),newEffect=prepEffects.get(rates.own.id);
+    // Marginals cannot describe a shared stock constraint between two
+    // different meal resources. Check the whole remaining state, not just
+    // the capacity needed by the first dish.
+    if(collect&&!carry&&newEffect&&!!oldEffect.tasty!==!!newEffect.tasty&&rates.casts>0&&
+     tasty.tastyDistribution.some((v,k)=>v>0&&k<70)&&[...potOdds].some(([k,v])=>v>0&&k<200)&&
+     (fillers||recipes.some(r=>r.size>Math.ceil(effectivePot*(ctx.fields.camp?1.5:1))))&&
+     dependentCasts(rates.mixed.mass))throw Error('F5_MIXED_MEAL_DEPENDENCE');
     const odds=new Map(),dist=Array(71).fill(0);
     const fixed=(r,k)=>({...r,casts:k,stock:{mean:k,mass:Array.from({length:r.cap+1},(_,i)=>Number(k===i))}});
     rates.mixed.mass.forEach((row,i)=>row.forEach((weight,j)=>{
@@ -592,7 +624,7 @@
     }else if(!carry)potOdds=deps.m1Lite.potCast(potOdds,effect.pot,stock,cap);
     return {tasty,potOdds};
    }
-   function projectCasts(team,potHours,tastyHours,slot,{tasty,potOdds,potHeld,tastyHeld},elapsed,next){
+   function projectCasts(team,potHours,tastyHours,slot,{tasty,potOdds,potHeld,tastyHeld},elapsed,next,collect){
     const nextPot=new Map(),nextTasty=new Map();
     for(const id of team){
      const key=stable(id),effect=prepEffects.get(id);
@@ -603,14 +635,14 @@
      const hours=effect?(isTasty?tastyHours:potHours):elapsed;
      if(hours<=0)continue;
      const held=previous?new Map([[key,previous]]):null;
-     const production=productionRates(id,team,hours,slot,held);
-     ({tasty,potOdds}=applyMixed(production,tasty,potOdds));
+     const production=productionRates(id,team,hours,slot,held,collect);
+     ({tasty,potOdds}=applyMixed(production,tasty,potOdds,false,collect));
      (isTasty?nextTasty:nextPot).set(key,production.held);
     }
     return {tasty,potOdds,potHeld:nextPot,tastyHeld:nextTasty};
    }
    const opening=m1?openingSkillState({ctx,previous,initial,old,anchor,anchorIndex,recipes,
-    level70ById,m1Lite:deps.m1Lite,kernel:deps.cookingSkills,fieldBonus,event,effectivePot,projectCasts,
+    level70ById,m1Lite:deps.m1Lite,kernel:deps.cookingSkills,fieldBonus,event,effectivePot,projectCasts,collected,
     replayBreakfast:breakfastStock.same}):null;
    // X01: reconstruct only the current collection interval. The previous
    // forecast is evidence of modeled exposure, never of observed stock.
@@ -836,7 +868,7 @@
      const night=w.slot==='evening'&&collected[i]?
       path?.slots[i+1-anchorIndex]?.team??nightTeams.get(w.day)??old[i+1].team:null;
      function project(team,hours,slot,prior){
-      return team.map(id=>({rates:productionRates(id,team,hours,slot,prior),perCast:directPerCast(id,team)}));
+      return team.map(id=>({rates:productionRates(id,team,hours,slot,prior,collected[i]),perCast:directPerCast(id,team)}));
      }
      const daytimeProduction=tap?new Map(teams.map(team=>{
       const production=project(team,remaining,w.slot,future?null:activeHeld);
@@ -1104,7 +1136,7 @@
     scopeNote:m1?'Lv70料理・大成功・料理チャンス・確認済みイベント倍率を含む残期間の軽量参考計算。過去の採用作戦は実績未確認':
      '現在庫からACTIVE残部と未来のみ参考試算。経過済み編成と料理は旧採用予測であり、実績未確認'});
   }catch(error){
-   return fail(['F5_SKILL_HISTORY_CONFLICT','F5_SKILL_HISTORY_UNVERIFIED'].includes(error?.message)?
+   return fail(['F5_MIXED_MEAL_DEPENDENCE','F5_SKILL_HISTORY_CONFLICT','F5_SKILL_HISTORY_UNVERIFIED'].includes(error?.message)?
     error.message:'F5_REFERENCE_INPUT_OR_MODEL_INVALID');
   }
  }
@@ -1187,7 +1219,7 @@
    if(wrong)return fail(wrong);
    const all=[p.primaryId,...(p.secondaryId===null?[]:[p.secondaryId]),...p.slots.flatMap(w=>w.teamIds)];
    const required=ctx.generation?.revision===p.revision&&ctx.binding?
-    all.filter(id=>!ctx.binding.proof.removed.includes(id)):all;
+    all.filter(id=>identity.byId.has(id)||!ctx.binding.proof.removed.includes(id)):all;
    if(!idsOK(required,identity)||required.some(id=>
      identity.digests.filter(x=>x===identity.digests[identity.byId.get(id)]).length!==1))
     return fail('F5_SAVED_BOX_CHANGED_OR_AMBIGUOUS');
@@ -1322,13 +1354,24 @@
     storage.getItem(oldKey(store,ctx))!==currentRoot)
     return fail('F5_CONCURRENT_PLAN_CHANGE');
    const raw=JSON.stringify(record);
-   if(ctx.undoWrites)store.commitLocal(storage,[[key(ctx),currentPartial,raw],
-    ...(ctx.generation?[[store.proofKey(ctx),storage.getItem(store.proofKey(ctx)),null]]:[]),
-    ...ctx.undoWrites(record.revision)]);
-   else storage.setItem(key(ctx),raw);
-   if(storage.getItem(key(ctx))!==raw)return fail('F5_WRITE_NOT_CONFIRMED');
-   return read(storage,ctx,identity,sourceCommit,recipes,clock,store);
+   // Validate the exact serialized candidate with the normal reader before
+   // consuming proof or undo. Confirm the entire write set inside rollback.
+   const target=key(ctx),rootKey=oldKey(store,ctx);
+   const preview={getItem:k=>k===target?raw:storage.getItem(k)};
+   const checked=read(preview,ctx,identity,sourceCommit,recipes,clock,store);
+   if(checked.status!=='ADOPTED')return fail(checked.reason||'F5_PROPOSAL_CONTEXT_CHANGED');
+   const writes=[[target,currentPartial,raw]];
+   if(ctx.undoWrites){
+    if(ctx.generation)writes.push([store.proofKey(ctx),storage.getItem(store.proofKey(ctx)),null]);
+    writes.push(...ctx.undoWrites(record.revision));
+   }
+   const guard=[[rootKey,currentRoot],['pokesleep-strategy-e7-box-v1',identity.boxRaw],[store.LEDGER,identity.ledgerRevision]];
+   store.commitLocal(storage,writes,null,guard,()=>{
+    if(guard.some(([k,before])=>storage.getItem(k)!==before)||
+     writes.some(([k,,after])=>storage.getItem(k)!==after))throw Error('F5_WRITE_NOT_CONFIRMED');
+   });
+   return checked;
   }catch(_){return fail('F5_ADOPTION_FAILED_WITHOUT_CONFIRMED_SAVE');}
  }
- return Object.freeze({mixedStock,key,reference,read,adopt,shape,energySummary,elapsedForecast,canConfirmBreakfast,anchorIssue});
+ return Object.freeze({mixedStock,dependentCasts,key,reference,read,adopt,shape,energySummary,elapsedForecast,canConfirmBreakfast,anchorIssue});
 });

@@ -1705,3 +1705,78 @@ test('A09-I01 incremental pair selection equals full recovery and production ran
    deps.auto.shortlistHealerPairs(all,cap));
  }
 });
+
+// A manual night keeps the same stable ID while its calculation row changes.
+function m18Switch(oldRow,newRow,sunday=false,extra={},at=null){
+ const items=[...A.slice(0,2),oldRow,...mewAllies.slice(0,3)];
+ const manualNights=Array.from({length:7},()=>[0,2,3,4,5]);
+ const before=context(items,PRE,field,{autoSleep:false});
+ before.player.pot=7;
+ const proposal=full(before,true,{},{manualNights}).result;
+ assertProposal(proposal);
+ const {identity,storage,commit}=f13Storage(items);
+ const prior=deps.store.adopt(storage,before,proposal,identity,commit,deps.recipes,before.clock,null);
+ assert.equal(prior.status,'ADOPTED',prior.reason);
+ const anchor=sunday?27:3;
+ assert(prior.slots[anchor].teamIndices.includes(2));
+ const rows=items.slice();rows[2]=newRow;rows.push(oldRow);
+ const ctx=context(rows,at??(sunday?'2026-12-13':'2026-12-07')+'T20:00:00+09:00',field,extra);
+ ctx.player.pot=7;
+ for(const k in ctx.inventoryValues)ctx.inventoryValues[k]=35;
+ const previous={...prior,slots:prior.slots.map((w,i)=>({...w,
+  teamIndices:i<=anchor?w.teamIndices.map(n=>n===2?6:n):at&&i===4?w.teamIndices:[]}))};
+ return deps.mid.reference(ctx,previous,{...identity,generationIds:[...identity.ids,identity.ids[2]],
+  excludedIndices:new Set([6]),refreshNights:true},
+  {...deps,base:deps.baseCore,policy:deps.healerPolicy,storage,weeklyOptimization:true,manualNights});
+}
+const m18Direct=mewRow(0,{skillLevel:3}),m18Shard=mewRow(5,{skillLevel:3});
+const m18Subs=['Sleep EXP Bonus','Research EXP Bonus','Dream Shard Bonus','Helping Speed S','Helping Speed M'];
+const m18Pot=row('グレイシア',50,3,'Hardy',m18Subs),m18Tasty=row('デデンネ',55,4,'Hardy',['Inventory Up L','Skill Trigger M','Helping Speed M',...m18Subs.slice(0,2)]);
+
+test('18C-M01: zero room, unpriced shards, uncertain room and Sunday collection',()=>{
+ const roomy={lv10:d.subskills['Inventory Up L']};
+ for(const next of [m18Shard,{...m18Shard,...roomy}]){
+  const v=m18Switch(m18Direct,next);
+  assertProposal(v);
+  close(v.slots[4].energyForecast.spread.skill,1052.677947686922);
+ }
+ for(const next of [m18Direct,{...m18Shard,...roomy}]){
+  const v=m18Switch(m18Shard,next);
+  assertProposal(v);
+  close(v.slots[4].energyForecast.spread.skill,0);
+ }
+ const larger={...m18Direct,...roomy};
+ assert.equal(m18Switch(m18Shard,larger).reason,'F5_SKILL_HISTORY_UNVERIFIED');
+ for(const [old,next] of [[m18Shard,larger],[m18Direct,m18Shard]]){
+  const v=m18Switch(old,next,true);
+  assertProposal(v);
+  close(v.slots[28].energyForecast.spread.skill,0);
+ }
+});
+
+test('18C-M02: shared cap couples pot and tasty even when the next meal is skipped',()=>{
+ const joint=deps.mid.mixedStock(deps.skillValues.appendStock(undefined,1,.5,1),1,1,1,deps.skillValues);
+ const [[none,tasty],[pot,both]]=joint.mass;
+ close(none,0);close(tasty,.5);close(pot,.5);close(both,0);
+ close(pot*110+both*114,55);close(tasty+both*.86,.5);
+ assert(deps.mid.dependentCasts(joint.mass));
+ assert(!deps.mid.dependentCasts([[.25,.25],[.25,.25]]));
+ const oldTasty=row('デデンネ',50,4,'Hardy',m18Subs);
+ const larger={...m18Pot,lv10:d.subskills['Inventory Up L']};
+ for(const [old,next] of [[m18Pot,m18Tasty],[oldTasty,larger]]){
+  assert.equal(m18Switch(old,next).reason,'F5_MIXED_MEAL_DEPENDENCE');
+  assertProposal(m18Switch(old,next,true));
+ }
+ assertProposal(m18Switch(m18Pot,m18Tasty,false,{openingTastyExtra:70}));
+ assertProposal(m18Switch(m18Pot,larger));
+ assertProposal(m18Switch(m18Tasty,m18Pot)); // no room for new stock
+ // A zero at 20:00 still allows four hours of correlated production.
+ assert.equal(m18Switch(m18Pot,m18Tasty,false,{openingPotExtra:0}).reason,'F5_MIXED_MEAL_DEPENDENCE');
+ const midnight='2026-12-08T00:00:00+09:00';
+ assert.equal(m18Switch(m18Pot,m18Tasty,false,{},midnight).reason,'F5_MIXED_MEAL_DEPENDENCE');
+ assertProposal(m18Switch(m18Pot,m18Tasty,false,{openingPotExtra:0},midnight));
+ for(const [x,y] of [[0,0],[1,0],[0,1]]){
+  const alone=deps.mid.mixedStock(deps.skillValues.appendStock(undefined,x,.5,1),y,1,1,deps.skillValues);
+  assert(!deps.mid.dependentCasts(alone.mass));
+ }
+});

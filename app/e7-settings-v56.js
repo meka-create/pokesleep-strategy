@@ -95,22 +95,44 @@ function validateRecords(records,strictKnown=true){
 async function verifyBackupBox(records){
  const store=window.PokeF4CRealStoreV112;
  const raw=new Map(records.map(r=>[r.key,r.value]));
+ const proofKeys=new Set([...raw.keys()].filter(k=>k.startsWith(store.PREFIX+'ability-proof:')));
+ let hasAbilities=false;
+ const source={getItem:key=>raw.get(key)??null};
  for(const [k,v] of raw){
-  if(!k.startsWith(PREFIX+'f4c-v112:plan:')&&!k.startsWith(PREFIX+'f5-v119:partial:'))continue;
-  const plan=JSON.parse(v);
-  if(!plan.abilitySnapshot&&!raw.has(store.proofKey(plan)))continue;
-  const ledger=JSON.parse(raw.get(store.LEDGER));
-  if(!ledger?.salt||!k.endsWith(':'+plan.weekStart+':'+encodeURIComponent(plan.eventId)))
-   throw Error('作戦とボックスの対応を確認できません。');
-  if(plan.abilitySnapshot)await store.decodeSnapshot(plan,plan.abilitySnapshot,ledger.salt);
-  const proof=JSON.parse(raw.get(store.proofKey(plan))??'null');
-  if(proof?.revision===plan.revision)
-   await store.evidence({getItem:key=>raw.get(key)??null},plan,{ledgerRevision:raw.get(store.LEDGER)},{});
+  const partial=k.startsWith(PREFIX+'f5-v119:partial:');
+  if(!partial&&!k.startsWith(store.PREFIX+'plan:'))continue;
+  const plan=JSON.parse(v),pk=store.proofKey(plan);
+  const proof=JSON.parse(raw.get(pk)??'null');
+  const owns=proof&&proof.revision===plan.revision;
+  if(!owns&&!Object.hasOwn(plan,'abilitySnapshot')&&!Object.hasOwn(plan,'abilityHash'))continue;
+  hasAbilities=true;
+  const rootKey=store.key('plan',plan.weekStart,plan.eventId);
+  const root=JSON.parse(raw.get(rootKey)??'null');
+  const expected=partial?PREFIX+'f5-v119:partial:'+plan.weekStart+':'+encodeURIComponent(plan.eventId):rootKey;
+  if(k!==expected||!plan.revision||!plan.sourceCommit||
+   plan.kind!==(partial?'F5_PARTIAL_PLAN_V119':'REAL_BOX_PLAN_V112')||
+   partial&&(plan.rootPlanRevision!==(root?.revision??null)||root&&
+    (root.eventId!==plan.eventId||root.weekStart!==plan.weekStart||root.sourceCommit!==plan.sourceCommit))||
+   !owns&&!Object.hasOwn(plan,'abilitySnapshot'))throw Error('作戦と能力の対応を確認できません。');
+  await store.evidence(source,plan,{ledgerRevision:raw.get(store.LEDGER)},{});
+  if(owns){
+   const ledger=raw.get(store.LEDGER);
+   const live=new Set(JSON.parse(ledger).ledger.entries.map(row=>row.id));
+   if(proof.removed.some(id=>live.has(id))){
+    // An undo can legitimately restore the original ledger. An active
+    // capture of a different ledger cannot justify a live deletion.
+    const undo=JSON.parse(raw.get(store.SHARED_UNDO)??'null');
+    if(undo?.boxCaptured&&undo.ledger!==ledger)throw Error('削除された個体の記録が一致しません。');
+   }
+   proofKeys.delete(pk);
+  }
  }
+ // A proof may belong to either record, but never to a missing revision.
+ if(proofKeys.size||hasAbilities&&!raw.has(BOX))throw Error('作戦の能力証明を確認できません。');
  if(!raw.has(BOX))return;
  const box=JSON.parse(raw.get(BOX));
- if(!Object.hasOwn(box,'excludedIds'))return;
- if(Array.isArray(box.excludedIds)&&!box.excludedIds.length)return;
+ if(!hasAbilities&&!Object.hasOwn(box,'excludedIds'))return;
+ if(!hasAbilities&&Array.isArray(box.excludedIds)&&!box.excludedIds.length)return;
  const snapshot={getItem:key=>raw.get(key)??null};
  const result=await store.verifyExistingIdentities(snapshot,box.items,{
   crypto:window.crypto,identity:window.PokeF4CStableBoxIDs});

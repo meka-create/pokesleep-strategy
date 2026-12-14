@@ -313,6 +313,7 @@ function refusalMessage(result,action){
   F5_BERRY_OR_EX_MODEL_UNVERIFIED:'好物きのみやEXの週替わり効果を確認してください。',
   F5_M2_EVENT_POT_UNVERIFIED:'イベントの鍋容量条件を確認してください。',
   F5_SKILL_HISTORY_CONFLICT:'保存済みの経過予測が、現在の計算による回収区間全体の予測を超えています。採用済みの作戦を保護するため、再提案を停止しました。次の回収時間帯に切り替わった後、現在庫を確認・保存して、もう一度再提案してください。',
+  F5_MIXED_MEAL_DEPENDENCE:'変更前後の鍋拡張と料理チャンスの同時発動を正しく評価できません。次の回収後に現在庫と両方の実績を確認・保存して、再提案してください。',
   F5_SKILL_HISTORY_UNVERIFIED:'保存済みの経過予測と現在の計算条件・回収区間を照合できないため、再提案を停止しました。次の回収時間帯に切り替わった後、現在庫を確認・保存して、もう一度再提案してください。',
   F5_PREP_SKILL_INPUT_INVALID:'準備スキルの入力を確認してください。',
   F5_PROPOSAL_CONTEXT_CHANGED:'提案後に条件・在庫が変更されました。再提案してください。',
@@ -477,6 +478,7 @@ function mealAlignmentMessage(r){
  if(r.pastForecastWindows>0)parts.push('過去の料理は採用時の予測であり実績未確認');
  return parts.join('。');
 }
+const adviceRows=new WeakMap();
 function drawSlots(parent,visible,day){
  parent.replaceChildren();if(!visible)return;
  const known=recipesMap(),rows=visible.slots.slice(1+day*4,5+day*4);
@@ -521,7 +523,8 @@ function drawSlots(parent,visible,day){
     const idx=1+day*4+offset;
     const prior=visible.slots[idx-1]?.teamIndices||[];
     const priorRows=visible.protectedThrough!==undefined&&idx-1<=visible.protectedThrough?
-     prior.map(i=>reviewed.binding.rows[i]):prior.map(i=>data?.privateBoxRows?.[i]);
+     prior.map(i=>reviewed.binding.rows[i]):visible.plan&&visible.protectedThrough===undefined?
+      adviceRows.get(visible)?.[idx-1]??[]:prior.map(i=>data?.privateBoxRows?.[i]);
     const event=deps.m1Lite?.event?.(data,deps.master);
     const skill='Cooking Power-Up S',maxLevel=deps.skillValues?.maxLevel?.(skill);
     const levels=event?.status==='EVENT_READY'?priorRows
@@ -1191,6 +1194,15 @@ async function synchronize(force=false){
      store.key('plan',c.weekStart,c.eventId):mid.key(c)),
      slots:fallback.slots.map(w=>({...w,teamIndices:w.teamIds.map(id=>refs.byId.get(id)??-1)}))};
   }
+  // Advice is optional. Never substitute today's Box for a saved party
+  // whose calculation inputs could not be authenticated.
+  if(['ADOPTED','STALE_ADOPTED'].includes(adopted.status)&&
+   adopted.plan.sourceCommit===mods.snapshot.upstream.commit){
+   try{
+    const info=await store.evidence(localStorage,adopted.plan,refs,deps);
+    if(info)adviceRows.set(adopted,info.rows.map(team=>team.every(Boolean)?team.map(store.unpack):[]));
+   }catch(_){/* Leave only the capacity advice unavailable. */}
+  }
   if(id!==readToken)return;
   if(owner!==newOwner)draft=null;
   owner=newOwner;data=c;bound=refs;eligibleIndices=nextEligible;
@@ -1362,7 +1374,7 @@ async function prepareGeneration(c,refs,result,binding){
  const p={weekStart:c.weekStart,eventId:c.eventId,revision,sourceCommit:result.sourceCommit,
   rootPlanRevision:JSON.parse(result.rootPlanRaw??'null')?.revision};
  const abilitySnapshot=await store.snapshot(p,teams,rows,JSON.parse(refs.ledgerRevision).salt,binding?.proof.removed.filter(id=>teams.some(t=>t.includes(id)))??[]);
- return {revision,abilitySnapshot};
+ return {revision,abilitySnapshot,...(result.stage==='F5_REMAINING_V119'?{abilityHash:abilitySnapshot.hash}:{})};
 }
 async function runProposal(job,input){
  const data=await new Promise((resolve,reject)=>{

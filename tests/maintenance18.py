@@ -1,5 +1,5 @@
 """Local synthetic U3 + real Worker. No private inputs."""
-from preview_browser_f4c_v112 import BASE, seed, items, event, inventory, server, sync_playwright
+from preview_browser_f4c_v112 import BASE, seed, box, individual, items, event, inventory, server, sync_playwright
 import copy, json, time
 
 BOX='pokesleep-strategy-e7-box-v1'
@@ -94,6 +94,8 @@ with sync_playwright() as pw:
         for level in [51,53]:
             rows[active]['level']=level
             sync(rows,list(range(len(rows))))
+            if legacy and level==51:
+                proof_state=ev('({...localStorage})')
             assert 'スキルLv.' not in loc('#slots').inner_text()
             assert ev('k=>localStorage[k]',pk)==state[pk]
             propose()
@@ -132,6 +134,88 @@ with sync_playwright() as pw:
     later=adopt()
     after=json.loads(next(v for k,v in later.items() if 'f5-v119:partial:' in k))
     assert after['slots'][3]['energyForecast']==partial['slots'][3]['energyForecast']
+    # 18-3B-01: re-adopting an initial F5 at the first anchor is NOT
+    # proof that the newly hashed Box produced that anchor.
+    load(stock(seed,'14:00'),'14:00')
+    propose()
+    initial=adopt()
+    fk=next(k for k in initial if 'f5-v119:partial:' in k)
+    first=json.loads(initial[fk])
+    assert pk not in initial and first['firstAnchorIndex']==first['anchorIndex']==2
+    index=json.loads(initial[PREFIX+'box-ledger'])['ledger']['entries']
+    pos=[e['id'] for e in index].index(first['slots'][2]['teamIds'][0])
+    load(stock(initial,'14:04'),'14:04')
+    changed=copy.deepcopy(items)
+    changed[pos]['level']=58
+    sync(changed,list(range(7)))
+    propose()
+    mixed=adopt()
+    partial=json.loads(mixed[fk])
+    ability=partial.pop('abilitySnapshot')
+    assert ability['entries'][ability['refs'][2][0]][2]==50
+    for legacy in (False,True):
+        if legacy:
+            del partial['abilityHash']
+        load(stock({**mixed,fk:json.dumps(partial)},'14:07'),'14:07')
+        before=ev('({...localStorage})')
+        loc('#e3-next').click()
+        page.wait_for_function('!PokeF4CIntegratedUI.isProposing()')
+        assert not loc('#review-dialog').is_visible() and ev('({...localStorage})')==before
+        assert '採用時の能力' in ev('PokeF4CIntegratedUI.status().problem')
+    # 18-3B-02: distinct IDs with equal digests can exist in the Box.
+    # A failed adoption must not publish the candidate or consume proof.
+    duplicate=dict(items[3],level=65,nickname='合成重複')
+    for start,rows in [(seed,items),(base,items),(mixed,changed)]:
+        load(stock(start,'14:09'),'14:09')
+        sync(rows+[duplicate,duplicate],list(range(7))+[None,None])
+        propose()
+        before=ev('({...localStorage})')
+        loc('#review-adopt').click()
+        page.wait_for_function('PokeF4CIntegratedUI.status().problem')
+        assert loc('#review-dialog').is_visible() and ev('({...localStorage})')==before
+    print('18-3B missing generation and atomic refusal PASS')
+    # 18-3B-03: a valid proof for one revision is not interchangeable
+    # with an orphan. Validate before offering replacement.
+    page.goto(BASE.split('/app/')[0]+'/?previewNow=2026-11-16T14:00&tab=plan')
+    page.wait_for_function('!!window.E7Settings')
+    ev("E7Settings.open('backup')")
+    saved=ev('({...localStorage})')
+    for field in ['revision','hash','eventId',None]:
+        data=dict(proof_state)
+        key=next(k for k in data if ':ability-proof:' in k)
+        if field:
+            proof=json.loads(data[key])
+            proof[field]='broken'
+            data[key]=json.dumps(proof)
+        payload=json.dumps(dict(format='pokesleep-strategy-backup',version=1,
+            exportedAt='2026-11-16T05:00:00Z',records=[dict(key=k,value=v) for k,v in data.items()]))
+        loc('#e7-settings-import-file').set_input_files(dict(name='s.json',mimeType='application/json',buffer=payload.encode()))
+        page.wait_for_function("()=>!document.querySelector('#e7-settings-restore').disabled||document.querySelector('#e7-backup-status').textContent")
+        assert loc('#e7-settings-restore').is_enabled()==(field is None)
+        assert ev('({...localStorage})')==saved
+    # 18-3B-04: the same evening dish must refer to the noon generation.
+    roster=[individual(n) for n in ['ジバコイル','ライチュウ','デデンネ','ゲンガー','サーナイト','ニンフィア']]
+    roster[0]['skillLevel']=2
+    load({**seed,BOX:json.dumps(dict(box,items=roster))},'00:10')
+    propose()
+    state=stock(adopt(),'14:00')
+    inv=json.loads(state[STOCK])
+    inv['currentInventory']['values']={k:30 for k in inv['currentInventory']['values']}
+    state[STOCK]=json.dumps(inv)
+    load(state,'14:00')
+    roster[0].update(skillLevel=6,level=55)
+    sync(roster,list(range(6)))
+    propose()
+    def advice(prefix):
+        hints=loc(prefix+' [data-slot=evening] .hint').all_text_contents()
+        return next(x for x in hints if '鍋拡張の参考' in x)
+    reviewed=advice('#review-dialog')
+    assert '0回 86 / 1回 101 / 2回 116' in reviewed
+    state=adopt()
+    assert advice('#slots')==reviewed
+    load(state,'14:00')
+    assert advice('#slots')==reviewed
+    print('18-3B backup proof and saved pot advice PASS')
     browser.close()
 server.shutdown()
 print('18 mobile PASS')
