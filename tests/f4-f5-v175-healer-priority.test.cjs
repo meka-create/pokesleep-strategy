@@ -1705,3 +1705,29 @@ test('A09-I01 incremental pair selection equals full recovery and production ran
    deps.auto.shortlistHealerPairs(all,cap));
  }
 });
+
+test('18-L2: a lower Box estimate clamps only the active collection credit',()=>{
+ for(const night of [false,true]){
+  const {at,adopt,propose,storage,key}=r1Fixture(1,night);
+  adopt(at(night?'01:00':'12:00'));
+  const prior=adopt(at(night?'06:50':'17:30'));
+  const c=at(night?'07:00':'17:40');
+  c.privateBoxRows=c.privateBoxRows.map((row,i)=>i===2?{...row,skillLevel:1}:row);
+  c.inputBasis={box:'b'.repeat(64)};
+  c.boxUpdated=true;
+  const e=adopt(c);
+  assert(e.knownBefore.skill>prior.knownBefore.skill);
+  close(e.spread.skill,0);
+  const again={...c,inventoryRevision:'again',boxUpdated:false};
+  close(adopt(again).spread.skill,0);
+  const saved=JSON.parse(storage.getItem(key));
+  close(saved.boxAdjustedCredit,e.knownBefore.skill);
+  saved.slots[saved.anchorIndex].energyForecast.knownBefore.skill++;
+  storage.setItem(key,JSON.stringify(saved));
+  assert.equal(propose(again).reason,'F5_SKILL_HISTORY_CONFLICT');
+ }
+});
+
+test('18-L2: mobile skills, Box updates, saved displays and atomic adoption',
+ {timeout:150000},()=>require('node:child_process').execFileSync('python3',
+  [require('node:path').join(__dirname,'maintenance18-lite.py')],{timeout:140000}));

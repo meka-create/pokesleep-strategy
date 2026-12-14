@@ -16,6 +16,7 @@ const deps={scope:root.PokeE7InventoryScope,e1:root.PokeE7E1,
  cookingSkills:root.PokeF4CCookingSkillState,m1Lite:root.PokeM1LiteEnergyV128,
  diversity:root.PokeF4CStrategyDiversityV125,independentStrategySearch:true,extraFoodRerank:true,
  master:root.PokeMaster,recipes:root.PokeRecipes,crypto:root.crypto};
+let reviewed=null;
 let data=null,bound=null,modelPromise=null,plan=null,sleep=null,draft=null;
 let draftPlanRaw=null,draftFingerprint='',editFingerprint='';
 let targetDay=0,reviewDay=0,sleepDay=0,editPicks=[],pending=false;
@@ -60,7 +61,7 @@ const selected=()=>val('pokesleep-strategy-u3-e3-v1:selected');
  }
  function skillScope(c){
   return c?.status==='CONTEXT_READY'&&['BEFORE','DURING'].includes(c.clock?.phase)?JSON.stringify([c.weekStart,c.eventId,
-   c.inventoryRevision,c.inventorySavedAt,c.conditionRevision,c.clock?.phase,
+   c.inventoryRevision,c.inventorySavedAt,c.inventoryValues,c.conditionRevision,c.clock?.phase,
    c.clock.phase==='DURING'?store.skillMealPeriod(c.clock.asOf):null]):null;
  }
  function buildSkillField(){
@@ -94,7 +95,11 @@ const selected=()=>val('pokesleep-strategy-u3-e3-v1:selected');
    inputs[key]=input;
   }
   wrap.append(button,popup);q('e161-energy-toggle')?.before(wrap);
-  const field={wrap,button,popup,inputs,actualHint,scope:null};
+  const issue=doc.createElement('p');
+  issue.setAttribute('role','alert');issue.hidden=true;
+  issue.style.cssText='margin:4px 0 0;color:#ffb5b5;max-width:190px;white-space:normal';
+  popup.append(issue);
+  const field={wrap,button,popup,inputs,actualHint,scope:null,dirty:new Set(),issue};
   // Preserve the pointer gesture's close intent across input blur/change.
   // A stale edit can close the popup before the button's click is dispatched.
   let pointerWasOpen=false;
@@ -112,11 +117,15 @@ const selected=()=>val('pokesleep-strategy-u3-e3-v1:selected');
    popup.hidden=false;button.setAttribute('aria-expanded','true');
   });
   for(const key of Object.keys(inputs)){
-   inputs[key].addEventListener('change',()=>{if(!popup.hidden)commitSkills(field,[key]);});
+   inputs[key].addEventListener('input',()=>{field.refused=false;field.dirty.add(key);});
+   inputs[key].addEventListener('change',()=>{if(!popup.hidden&&!field.refused)commitSkills(field,[key]);});
   }
   doc.addEventListener('pointerdown',e=>{
    if(popup.hidden||wrap.contains(e.target))return;
-   if(e.target.closest('#e3-next'))finishSkills(field);
+   if(e.target.closest('#e3-next')){
+    field.refused=!finishSkills(field);
+    return;
+   }
    else dismissSkills(field);
   });
   doc.addEventListener('keydown',e=>{
@@ -139,6 +148,7 @@ const selected=()=>val('pokesleep-strategy-u3-e3-v1:selected');
   for(const [key,input] of Object.entries(field.inputs)){
    input.required=!actual;
    input.placeholder=actual?'自動':'';
+   if(field.dirty.has(key))continue;
    input.value=values[key]===null?'':String(values[key]);
   }
  }
@@ -146,7 +156,8 @@ const selected=()=>val('pokesleep-strategy-u3-e3-v1:selected');
   (input.value===''?!input.required:/^\d+$/.test(input.value));
  function dismissSkills(field){
   if(field.popup.hidden)return;
-  commitSkills(field,Object.keys(field.inputs).filter(key=>validSkillInput(field.inputs[key])));
+  for(const key of field.dirty)if(!validSkillInput(field.inputs[key]))field.dirty.delete(key);
+  if(!commitSkills(field,[...field.dirty]))return;
   closeSkills(field);
  }
  function commitSkills(field,keys){
@@ -154,21 +165,30 @@ const selected=()=>val('pokesleep-strategy-u3-e3-v1:selected');
   if(field.wrap.hidden||!field.scope||field.scope!==skillScope(c)){
    showSkills(c,false);void synchronize(true);return false;
   }
+  keys=keys.filter(k=>field.dirty.has(k));
+  if(!keys.length)return !field.dirty.size;
   const saved=store.readSkills(localStorage,c),next={...saved};
   for(const key of keys){
    const input=field.inputs[key];
    if(!validSkillInput(input)){input.reportValidity();return false;}
    next[key]=input.value===''?null:input.valueAsNumber;
   }
-  if(keys.every(key=>saved[key]===next[key]))return true;
-  const result=store.saveSkills(localStorage,c,next,keys);
-  if(result.status!=='SAVED'){
-   fillSkills(field,c);flash(result.reason==='PREP_SKILLS_INVENTORY_REQUIRED'?
-    '現在庫を確認・保存してから、準備スキルの実績を入力してください。':
-    '準備スキルを保存できませんでした。',true);
+  const changed=keys.filter(k=>saved[k]!==next[k]);
+  const result=changed.length?store.saveSkills(localStorage,c,next,changed):{status:'SAVED'};
+  const read=store.readSkills(localStorage,c);
+  if(result.status!=='SAVED'||keys.some(k=>read[k]!==next[k])){
+   const detail=mid.anchorIssue(c.clock,Date.parse(c.inventorySavedAt));
+   field.issue.textContent='未保存。'+(result.reason==='PREP_SKILLS_INVENTORY_REQUIRED'?
+    (detail?.inventoryIssue==='AGE_EXCEEDED'?'在庫保存から30分を超えました。':'現在の枠の在庫が必要です。')+
+    '準備タブで現在庫を保存してください。':result.reason==='PREP_SKILLS_OBSERVATION_NEWER'?
+    '新しい実績があります。在庫を確認してください。':'保存できません。保存容量と入力を確認してください。');
+   field.issue.hidden=false;
    return false;
   }
+  keys.forEach(k=>field.dirty.delete(k));
+  if(!field.dirty.size)field.issue.hidden=true;
   fillSkills(field,c);
+  if(!changed.length)return true;
   void synchronize(true);return true;
  }
  function finishSkills(field){
@@ -180,7 +200,9 @@ const selected=()=>val('pokesleep-strategy-u3-e3-v1:selected');
   const field=skillField;
   if(!field.wrap.isConnected)return;
   const scope=visible?skillScope(c):null,changed=field.scope!==scope;
-  if(changed||!scope)closeSkills(field);
+  if(changed||!scope){
+   closeSkills(field);field.dirty.clear();field.issue.hidden=true;field.refused=false;
+  }
   field.scope=scope;field.wrap.hidden=!scope;
   field.button.disabled=pending;
   if(scope&&field.popup.hidden)fillSkills(field,c);
@@ -346,8 +368,7 @@ function historicalAvatar(item){
  else sprite.textContent=item.pokemon.slice(0,2);
  sprite.setAttribute('role','img');sprite.setAttribute('aria-label',item.pokemon);
  tile.append(textNode('span','Lv.'+item.level,'mon-level'),sprite,
-  textNode('span',item.nickname||item.pokemon,'mon-name'),
-  textNode('span','スキルLv.'+item.skillLevel,'hint'));
+  textNode('span',item.nickname||item.pokemon,'mon-name'));
  return tile;
 }
 function realAvatar(i,rows=data?.privateBoxRows,canInspect=null){
@@ -473,7 +494,8 @@ function drawSlots(parent,visible,day){
   if(visible.history||visible.frozen){
    w.teamIds.forEach((_,i)=>lineup.append(historicalAvatar(store.displayAt(visible.plan,1+day*4+offset,i,visible.displayRoot))));
   }else for(const [i,index] of w.teamIndices.entries()){
-   const snapshot=store.displayAt(visible.plan,1+day*4+offset,i,visible.displayRoot),current=itemAt(index);
+   const snapshot=1+day*4+offset>visible.protectedThrough?null:
+    store.displayAt(visible.plan,1+day*4+offset,i,visible.displayRoot),current=itemAt(index);
    const changed=snapshot&&Object.keys(snapshot).some(k=>snapshot[k]!==(current?.[k]??null));
    lineup.append(changed?historicalAvatar(snapshot):realAvatar(index));
   }
@@ -580,7 +602,8 @@ function viewForDraft(){
  if(!draft||!bound)return null;
  const ids=draft.slots.map(w=>({...w,
   teamIndices:w.team.map(s=>Number(s.slice(1)))}));
- return {slots:ids};
+ if(!plan||draft.stage!=='F5_REMAINING_V119')return {slots:ids};
+ return {slots:ids,plan:plan.plan,displayRoot:plan.displayRoot,protectedThrough:draft.anchorIndex};
 }
 function eventReferenceNote(keys,previous=false){
  if(!Array.isArray(keys)||!keys.length)return '';
@@ -1352,25 +1375,16 @@ async function propose(){
     options:{...options,previousWeekSleepIndices:null},models:mods});
   }else{
    if(plan?.frozen){error='以前の作戦の個体を照合できません。ボックスを復元してから再提案してください。';return;}
-   if(plan&&differences.includes('box')&&(!plan.plan.inputBasis||
-    plan.plan.inputBasis.box!==(await inputBasis(c,bound)).box)){
-    const previous=val(store.SHARED_UNDO);
-    const oldRows=previous?.boxCaptured&&previous.revision===plan.plan.revision?JSON.parse(previous.box)?.items:null;
-    const ids=oldRows?JSON.parse(previous.ledger)?.ledger?.entries:null;
-    const byId=new Map(ids?.map(({id},i)=>[id,oldRows[i]]));
-    const anchor=Date.parse(c.inventorySavedAt);
-    const active=plan.slots.find(w=>Date.parse(w.startsAt)<=anchor&&anchor<Date.parse(w.endsAt));
-    if(!ids||active?.teamIds.some(id=>!byId.has(id)||
-    store.ability(byId.get(id),deps.rates)!==store.ability(c.privateBoxRows[bound.byId.get(id)],deps.rates))){
-     error='活動中の編成の能力を採用時と照合できません。ボックスを元に戻すか、現在の枠が終了してから在庫を確認し、再提案してください。';return;
-    }
-   }
-   const live=plan&&plan.plan.conditionRevision!==c.conditionRevision?await inputBasis(c,bound):null;
+   // History fixes the team and elapsed credit. Reprice the remainder
+   // with the same verified Box used for future candidates.
+   const live=plan?await inputBasis(c,bound):null;
+   const savedBox=plan?.plan.inputBasis?.box??plan?.plan.legacyBoxBasis;
+   const boxUpdated=/^[0-9a-f]{64}$/.test(savedBox)&&savedBox!==live?.box;
    if(activeProposal!==job||!storageReady())return;
    if(changed()){error=stale;return;}
    const {status,ids,byId,excludedIndices}=bound;
    const plans=new Map([store.key('plan',c.weekStart,c.eventId),mid.key(c)].map(k=>[k,inputs.get(k)]));
-   result=await runProposal(job,{context:live?{...c,inputBasis:live}:c,options,models:mods,
+   result=await runProposal(job,{context:live?{...c,inputBasis:{box:live.box},boxUpdated}:c,options,models:mods,
     previous:plan,identity:{status,ids,byId,excludedIndices},plans});
   }
   if(activeProposal!==job||!storageReady())return;
@@ -1399,7 +1413,7 @@ async function propose(){
    }
   }
   draftPlanRaw=localStorage.getItem(store.key('plan',c.weekStart,c.eventId));
-  draftFingerprint=fingerprint;draft=result;
+  reviewed=inputs;draftFingerprint=fingerprint;draft=result;
   reviewDay=during?Math.max(0,result.slots[result.anchorIndex].day):0;
   drawReview();
   if(!storageReady())return;
@@ -1447,7 +1461,8 @@ async function adopt(){
   c={...latest,inputBasis:{...adoptedBasis,phase:latest.clock.phase},undoWrites:undoWriter(latest)};
   const adopted=await store.boxLock(()=>{
    const final=ctx();
-   if(!current()||final.status!=='CONTEXT_READY'||dataFingerprint(final)!==draftFingerprint)
+   if(!current()||!reviewed||[...reviewed].some(([k,v])=>raw(k)!==v)||
+    final.status!=='CONTEXT_READY'||dataFingerprint(final)!==draftFingerprint)
     return {status:'BLOCKED',reason:'F5_PROPOSAL_CONTEXT_CHANGED'};
    c={...c,clock:final.clock,undoWrites:undoWriter(final),teamModel:{...deps,...mods}};
    return partial?mid.adopt(localStorage,c,draft,refs,
@@ -1694,6 +1709,7 @@ const hijack=(id,fn,condition=()=>true)=>q(id)?.addEventListener('click',e=>{
 },true);
 // Keep E7's approved event-selection and event-save clicks untouched.
 hijack('e3-next',async()=>{
+ if(skillField.refused){skillField.refused=false;return;}
  const action=q('e3-next')?.dataset.action;
  if(['F4C_PROPOSE','F4C_REPROPOSE','F5_REPROPOSE'].includes(action)&&
     data?.status==='CONTEXT_READY')return propose();
@@ -1746,7 +1762,7 @@ root.addEventListener('storage',e=>{
  if(!e.key||e.key===store.UNDO_PENDING||e.key===store.BOX_PENDING)invalidateProposal();
  if(activeProposal?.inputs&&activeProposal.inputs.has(e.key))activeProposal.invalid=true;
  if(!storageReady())return;
- if(draft&&e.key===sleepBoxKey&&e.oldValue!==e.newValue)draftFingerprint='';
+ if(draft&&(!e.key||reviewed?.has(e.key))&&e.oldValue!==e.newValue)draftFingerprint='';
  if(!q('sleep-manual').hidden&&(!e.key||[sleepBoxKey,sleepSelectedKey,store.LEDGER,store.SLEEP_GLOBAL].includes(e.key))&&
   (!sleepBusy||e.key!==store.LEDGER)&&!sleepSnapshotCurrent()){
   closeSleepSession();sleepNotice('保存内容が変更されました。睡眠編成を開き直してください。');

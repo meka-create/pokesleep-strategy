@@ -262,7 +262,7 @@ function render(){
   syncFreeCapacity(result.goals,ctx.bag);
   const caveat=ctx.pending||ctx.event.unmodeled.length>0;
   const baseNote=ctx.draft?'未保存の目標プレビュー':ctx.foodUnconfirmed?'料理未確定の備蓄目安':'';
-  const reference=ctx.pending?'きのみ・EX効果未確定のため、備蓄目標は参考値です。':
+  const reference=ctx.pending?'':
    caveat?'参考の備蓄目安。'+window.PokeM1LiteEnergyV128.omissionNames(ctx.event.unmodeled)+
    'は未反映です。':'';
   status.textContent=[baseNote,reference].filter(Boolean).join('。');

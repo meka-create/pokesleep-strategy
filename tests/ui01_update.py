@@ -44,8 +44,8 @@ def verify(page,new):
         const hash=await crypto.subtle.digest('SHA-256',bytes);
         return [new URL(k.url).pathname,Array.from(new Uint8Array(hash),v=>v.toString(16).padStart(2,'0')).join('')];
       }));
-    }""",193 if new else 189)
-    assert len(values)==(97 if new else 93),len(values)
+    }""",194 if new else 189)
+    assert len(values)==(96 if new else 93),len(values)
     for url,digest in values:
         assert url.startswith(SCOPE)
         assert hashlib.sha256(asset(url[len(SCOPE):],new)).hexdigest()==digest,url
@@ -84,12 +84,12 @@ try:
             if 'pokesleep-strategy-root-v189' not in observer.evaluate('caches.keys()'):
                 break
             observer.wait_for_timeout(100)
-        assert observer.evaluate('caches.keys()')==['pokesleep-strategy-root-v193']
+        assert observer.evaluate('caches.keys()')==['pokesleep-strategy-root-v194']
         page=ctx.new_page()
         page.goto(url)
         ctx.set_offline(True)
         page.reload()
-        assert page.locator('meta[name="application-version"]').get_attribute('content')=='v193'
+        assert page.locator('meta[name="application-version"]').get_attribute('content')=='v194'
         verify(page,True)
         view=page.frame_locator('#view-plan').locator('#e3-next[data-action="F4C_PROPOSE"]:enabled').element_handle().owner_frame()
         after=page.evaluate('({...localStorage})')
@@ -108,7 +108,7 @@ try:
         view=page.frame_locator('#view-plan').locator('#e3-next[data-action="F5_REPROPOSE"]:enabled').element_handle().owner_frame()
         view.evaluate(PROBE)
         proposal(page,view,'F5_REPROPOSE',True)
-        print('v189 waiting -> v193 offline root, F4/F5 and raw data PASS')
+        print('v189 waiting -> v194 offline root, F4/F5 and raw data PASS')
         browser.close()
 finally:
     site.shutdown()
