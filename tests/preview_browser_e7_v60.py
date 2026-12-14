@@ -236,7 +236,8 @@ try:
     confirm('ボックスの全削除','全削除する',True)
     wait_count(0)
     toast('ボックス内の2匹を全削除しました。')
-    box.locator('#e7-import-panel > summary').click()
+    if not box.locator('#e7-import-panel').evaluate('(el)=>el.open'):
+      box.locator('#e7-import-panel > summary').click()
     b2=b.copy()
     b2[2]='31'
     b2[3]='4'
