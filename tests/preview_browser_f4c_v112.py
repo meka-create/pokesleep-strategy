@@ -343,7 +343,20 @@ def main():
                 'action':page.locator('#e3-next').get_attribute('data-action')
             }
             raise AssertionError('F4-C v112 real propose unavailable: '+repr(detail)) from exc
-        assert page.locator('#review-dialog').get_by_text('料理予測には余剰食材の追加投入分を含む場合があります。').is_visible()
+        # M15-F: keep the numeric forecast and meaningful omission warnings,
+        # but omit routine explanatory text in both energy views.
+        def concise_energy(view,selector):
+            panel=view.locator(selector)
+            assert panel.is_visible()
+            assert panel.locator('.forecast-total').inner_text()!='—'
+            assert panel.locator('.forecast-row').count()==3
+            labels=panel.locator('.forecast-row .forecast-label').all_inner_texts()
+            assert labels==['きのみ期待エナジー','料理期待エナジー','スキル期待エナジー']
+            assert '食材ゲットS参考価値：' not in panel.inner_text()
+            assert '料理予測には余剰食材の追加投入分を含む場合があります。' not in panel.inner_text()
+            return [panel.locator('.forecast-total').inner_text(),*panel.locator('.forecast-row b').all_inner_texts()]
+        proposed_energy=concise_energy(page,'#review-dialog .review-note')
+        assert int(proposed_energy[2].replace(',',''))>0
         assert_mobile_geometry(page,'#review-slots .avatar','#review-dialog')
         shown=page.locator('#review-slots').inner_text()
         assert 'サーナイト' in shown or 'ニンフィア' in shown,shown[:500]
@@ -368,6 +381,7 @@ def main():
         graph.click()
         assert not page.locator('#m5-pot-popover').is_visible()
         assert page.locator('#e159-adopted-energy').is_visible()
+        assert concise_energy(page,'#e159-adopted-energy')==proposed_energy
         assert expanded_skill_style==icon_style(graph)
         graph.click()
         assert not page.locator('#e159-adopted-energy').is_visible()

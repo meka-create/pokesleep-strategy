@@ -141,3 +141,15 @@ test('v112 real Box E7 Chromium: propose, adopt, restore without fake plan', {ti
  for(const line of output.split(/\r?\n/).filter(s=>/^(Maintenance 14 Chromium|Maintenance 12 stage 2|Maintenance 12-D bytes|G-I01|F-I0[12])/.test(s)))
   t.diagnostic(line);
 });
+
+test('M15-F removes routine forecast text without hiding numeric results or unpriced warning',()=>{
+ const src=fs.readFileSync(path.resolve(__dirname,'../app/e7-f4c-integrated-v112.js'),'utf8');
+ const body=src.slice(src.indexOf('function drawEnergy('),src.indexOf('function drawAdoptedEnergy('));
+ assert.ok(body.startsWith('function drawEnergy('));
+ assert.doesNotMatch(body,/食材ゲットS参考価値：|料理予測には余剰食材の追加投入分を含む場合があります。/);
+ assert.match(body,/ingredientMagnetUnpricedExpected>0/);
+ assert.match(body,/食材ゲットSの一部は基礎データ未確認のため未評価/);
+ assert.match(body,/eventReferenceNote\(source\?\.eventOmissions\)/);
+ assert.match(body,/mid\.energySummary\(source\?\.slots,source\)/);
+ assert.match(body,/forecast-total/);
+});
