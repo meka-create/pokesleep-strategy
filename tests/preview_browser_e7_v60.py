@@ -146,7 +146,7 @@ try:
     box.locator('#e7-import-panel > summary').click()
     header=['ニックネーム','ポケモン','レベル','スキルレベル','食材1','食材2','食材3','メインスキル','せいかく','まっしろミント','Lv10','Lv25','Lv50','Lv70','Lv80','一緒に眠った時間','色違い','お気に入り']
     a=['ピカ','ピカチュウ','50','5','とくせんリンゴ','あったかジンジャー','とくせんリンゴ','でんきショック','いじっぱり','0','きのみの数S','おてつだいボーナス','','','','500','0','']
-    b=['イーブイ','イーブイ','30','2','モーモーミルク','リラックスカカオ','マメミート','スキルコピー','てれや','0','スキル確率アップM','最大所持数アップS','','','','0','0','']
+    b=['','イーブイ','30','2','モーモーミルク','リラックスカカオ','マメミート','スキルコピー','てれや','0','スキル確率アップM','最大所持数アップS','','','','0','0','']
     def load(rows,tsv=False):
       import csv,io
       out=io.StringIO()
@@ -163,9 +163,58 @@ try:
     confirm('追加登録','追加する',False)
     wait_count(2)
     toast('2匹を追加登録しました。')
+    # M15-C additional: one automatically matched named update and one
+    # unnamed manual review (same pattern as the reported 2 updates/1 review).
+    a_updated=a.copy()
+    a_updated[2]='51'
+    b_updated=b.copy()
+    b_updated[3]='3'
+    load([a_updated,b_updated])
+    before=raw()
+    review=box.locator('#box-sync-review')
+    def review_update(cancel=False):
+      box.locator('#box-sync').click()
+      review.wait_for(state='visible')
+      assert review.locator('#box-sync-title').inner_text()=='同一個体か確認'
+      assert 'イーブイ' in review.locator('#box-sync-new').inner_text()
+      assert review.locator('#box-sync-diff').inner_text()=='スキルLv 2 → 3'
+      review.locator('button[value="cancel"]' if cancel else '#box-sync-update').click()
+    review_update(True)
+    assert raw()==before
+    for width in (320,393,430):
+      page.set_viewport_size({'width':width,'height':852})
+      review_update()
+      box.locator('#e7-feedback-dialog').wait_for(state='visible')
+      assert not review.is_visible()
+      assert '上書き更新 2' in box.locator('#e7-feedback-message').inner_text()
+      assert '要確認 0' in box.locator('#e7-feedback-message').inner_text()
+      assert box.locator('#e7-feedback-details-title').inner_text()=='上書き更新する個体（2匹）'
+      rows=box.locator('#e7-feedback-details-list li')
+      assert rows.count()==2
+      assert 'ピカチュウ Lv.51' in rows.nth(0).inner_text()
+      assert 'Lv 50 → 51' in rows.nth(0).inner_text()
+      assert 'イーブイ Lv.30' in rows.nth(1).inner_text()
+      assert 'スキルLv 2 → 3' in rows.nth(1).inner_text()
+      assert box.locator('#e7-feedback-dialog').evaluate("""el=>{
+        const r=el.getBoundingClientRect(),list=el.querySelector('#e7-feedback-details-list'),
+          ok=el.querySelector('#e7-feedback-ok').getBoundingClientRect();
+        return r.left>=0&&r.right<=innerWidth+1&&list.scrollWidth<=list.clientWidth+1&&ok.bottom<=innerHeight;
+      }""")
+      assert raw()==before
+      confirm('ボックスを同期','同期する',False,True)
+      assert raw()==before
+    page.set_viewport_size({'width':393,'height':852})
+    review_update()
+    confirm('ボックスを同期','同期する',False)
+    toast('ボックスを同期しました。')
+    assert [(r['level'],r['skillLevel']) for r in json.loads(raw())['items']]==[(51,5),(30,3)]
+    a=a_updated
     load([a],tsv=True)
     before=raw()
     box.locator('#box-sync').click()
+    box.locator('#e7-feedback-dialog').wait_for(state='visible')
+    assert box.locator('#e7-feedback-details').is_hidden()
+    assert box.locator('#e7-feedback-details-list li').count()==0
     confirm('ボックスを同期','同期する',True,True,('変更なし 1','削除対象 1','ファイルに含まれない登録済み個体は削除'))
     assert raw()==before
     box.locator('#box-sync').click()

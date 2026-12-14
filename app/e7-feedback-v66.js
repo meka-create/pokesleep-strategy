@@ -15,6 +15,10 @@ function ensureDialog(){
   '<div class="e7-feedback-inner">',
   '<h2 id="e7-feedback-title"></h2>',
   '<p id="e7-feedback-message"></p>',
+  '<section id="e7-feedback-details" aria-labelledby="e7-feedback-details-title" hidden>',
+  '<h3 id="e7-feedback-details-title"></h3>',
+  '<ul id="e7-feedback-details-list" tabindex="0" aria-labelledby="e7-feedback-details-title"></ul>',
+  '</section>',
   '<div class="e7-feedback-actions">',
   '<button type="button" id="e7-feedback-cancel">キャンセル</button>',
   '<button type="button" id="e7-feedback-ok">確認</button>',
@@ -47,6 +51,22 @@ function display(){
  $('e7-feedback-title').textContent=active.options.title||
   (active.type==='confirm'?'確認':'お知らせ');
  $('e7-feedback-message').textContent=active.message;
+ // Optional read-only detail rows; plain text only (CSV fields are untrusted).
+ // Clear between all queued confirmations so other callers remain unchanged.
+ const details=active.options.details,section=$('e7-feedback-details'),list=$('e7-feedback-details-list');
+ section.hidden=true;list.replaceChildren();$('e7-feedback-details-title').textContent='';
+ if(Array.isArray(details?.rows)&&details.rows.length){
+  $('e7-feedback-details-title').textContent=String(details.title??'');
+  for(const row of details.rows){
+   const li=document.createElement('li'),title=document.createElement('strong');
+   title.textContent=String(row.title??'');li.append(title);
+   for(const line of row.lines??[]){
+    const value=document.createElement('span');value.textContent=String(line);li.append(value);
+   }
+   list.append(li);
+  }
+  section.hidden=false;list.scrollTop=0;
+ }
  const cancel=$('e7-feedback-cancel'),ok=$('e7-feedback-ok');
  cancel.hidden=active.type!=='confirm';
  cancel.textContent=active.options.cancelText||'キャンセル';

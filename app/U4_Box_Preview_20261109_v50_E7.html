@@ -110,7 +110,7 @@ body{padding-bottom:calc(86px + env(safe-area-inset-bottom,0px))!important}
 
 </main>
 <dialog id="box-sync-review" aria-labelledby="box-sync-title">
- <h2 id="box-sync-title">同期する個体の確認</h2>
+ <h2 id="box-sync-title">同一個体か確認</h2>
  <p id="box-sync-new"></p>
  <label>更新する登録済み個体<select id="box-sync-candidates"></select></label>
  <p id="box-sync-diff"></p>
@@ -438,6 +438,12 @@ body{padding-bottom:calc(86px + env(safe-area-inset-bottom,0px))!important}
  });
  const describe=row=>(row.nickname?row.nickname+' · ':'')+row.pokemon+' Lv.'+row.level+
   ' / スキルLv.'+row.skillLevel+(row.shiny?' / 色違い':'');
+ const syncLabels={nickname:'名前',pokemon:'種族',level:'Lv',skillLevel:'スキルLv',nature:'性格',
+  mint:'ミント',shiny:'色違い',ribbon:'リボン',favorite:'お気に入り',mainSkill:'メインスキル',
+  ing1:'食材1',ing2:'食材2',ing3:'食材3',lv10:'Lv10',lv25:'Lv25',lv50:'Lv50',lv70:'Lv70',lv80:'Lv80'};
+ const diffValue=v=>v===null||v===undefined?'不明':v===''?'未設定':v===true?'あり':v===false?'なし':String(v);
+ const syncDiff=(row,previous)=>Object.entries(syncLabels).filter(([k])=>row[k]!==previous[k])
+  .map(([k,label])=>label+' '+diffValue(previous[k])+' → '+diffValue(row[k]));
  function reviewIndividual(row,old,candidates){
   const dialog=$('box-sync-review'),list=$('box-sync-candidates');
   $('box-sync-new').textContent='新しい個体：'+describe(row);
@@ -445,14 +451,10 @@ body{padding-bottom:calc(86px + env(safe-area-inset-bottom,0px))!important}
   list.disabled=!candidates.length;
   $('box-sync-update').disabled=!candidates.length;
   if(candidates.length>1)list.selectedIndex=-1;
-  const labels={nickname:'名前',pokemon:'種族',level:'Lv',skillLevel:'スキルLv',nature:'性格',
-   mint:'ミント',shiny:'色違い',ribbon:'リボン',favorite:'お気に入り',mainSkill:'メインスキル',
-   ing1:'食材1',ing2:'食材2',ing3:'食材3',lv10:'Lv10',lv25:'Lv25',lv50:'Lv50',lv70:'Lv70',lv80:'Lv80'};
   list.onchange=()=>{
    const previous=list.disabled||list.selectedIndex<0?null:old[Number(list.value)];
    $('box-sync-update').disabled=!previous;
-   $('box-sync-diff').textContent=previous?Object.entries(labels).filter(([k])=>row[k]!==previous[k])
-    .map(([k,label])=>label+' '+(previous[k]??'不明')+' → '+(row[k]??'不明')).join(' / ')||
+   $('box-sync-diff').textContent=previous?syncDiff(row,previous).join(' / ')||
     '同じ内容の登録済み個体です。':'同じデータがファイル内にあります。別個体の場合は登録してください。';
   };
   list.onchange();dialog.returnValue='cancel';dialog.showModal();
@@ -482,8 +484,16 @@ body{padding-bottom:calc(86px + env(safe-area-inset-bottom,0px))!important}
     if(pick!==null)used.add(pick);
     $('import-summary').textContent=summary();
    }
+   // List every resolved update, including automatically matched individuals.
+   // Use the same old row selected for the eventual commit, without changing
+   // the matching decisions or persisting anything before confirmation.
+   const updates=decisions.flatMap((d,i)=>d.kind==='update'?[{
+    title:describe(source.items[i]),lines:syncDiff(source.items[i],old[d.index])
+   }]:[]);
    if(!(await PokeUI.confirm(summary().replaceAll(' / ','\n')+'\n全個体を含むファイルで同期してください。\nファイルに含まれない登録済み個体は削除されます。',
-    {title:'ボックスを同期',okText:'同期する',danger:used.size<old.length})))return;
+    {title:'ボックスを同期',okText:'同期する',danger:used.size<old.length,
+     details:updates.length?{title:'上書き更新する個体（'+updates.length+'匹）',
+      rows:updates.map(x=>({...x,lines:x.lines.length?x.lines:['変更なし']}))}:null})))return;
    if(!current())throw Error('BOX_CHANGED');
    const next={version:1,source:'pokesleep-tool-header-mapped',upstreamCommit:E7BoxCsv.UPSTREAM_COMMIT,
     importedAt:new Date().toISOString(),items:source.items};
