@@ -16,6 +16,7 @@ const deps={scope:root.PokeE7InventoryScope,e1:root.PokeE7E1,
  cookingSkills:root.PokeF4CCookingSkillState,m1Lite:root.PokeM1LiteEnergyV128,
  diversity:root.PokeF4CStrategyDiversityV125,independentStrategySearch:true,extraFoodRerank:true,
  master:root.PokeMaster,recipes:root.PokeRecipes,crypto:root.crypto};
+let reviewed=null;
 let data=null,bound=null,modelPromise=null,plan=null,sleep=null,draft=null;
 let draftPlanRaw=null,draftFingerprint='',editFingerprint='';
 let targetDay=0,reviewDay=0,sleepDay=0,editPicks=[],pending=false;
@@ -60,7 +61,7 @@ const selected=()=>val('pokesleep-strategy-u3-e3-v1:selected');
  }
  function skillScope(c){
   return c?.status==='CONTEXT_READY'&&['BEFORE','DURING'].includes(c.clock?.phase)?JSON.stringify([c.weekStart,c.eventId,
-   c.inventoryRevision,c.inventorySavedAt,c.conditionRevision,c.clock?.phase,
+   c.inventoryRevision,c.inventorySavedAt,c.inventoryValues,c.conditionRevision,c.clock?.phase,
    c.clock.phase==='DURING'?store.skillMealPeriod(c.clock.asOf):null]):null;
  }
  function buildSkillField(){
@@ -94,7 +95,11 @@ const selected=()=>val('pokesleep-strategy-u3-e3-v1:selected');
    inputs[key]=input;
   }
   wrap.append(button,popup);q('e161-energy-toggle')?.before(wrap);
-  const field={wrap,button,popup,inputs,actualHint,scope:null};
+  const issue=doc.createElement('p');
+  issue.setAttribute('role','alert');issue.hidden=true;
+  issue.style.cssText='margin:4px 0 0;color:#ffb5b5;max-width:190px;white-space:normal';
+  popup.append(issue);
+  const field={wrap,button,popup,inputs,actualHint,scope:null,dirty:new Set(),issue};
   // Preserve the pointer gesture's close intent across input blur/change.
   // A stale edit can close the popup before the button's click is dispatched.
   let pointerWasOpen=false;
@@ -112,11 +117,15 @@ const selected=()=>val('pokesleep-strategy-u3-e3-v1:selected');
    popup.hidden=false;button.setAttribute('aria-expanded','true');
   });
   for(const key of Object.keys(inputs)){
-   inputs[key].addEventListener('change',()=>{if(!popup.hidden)commitSkills(field,[key]);});
+   inputs[key].addEventListener('input',()=>{field.refused=false;field.dirty.add(key);});
+   inputs[key].addEventListener('change',()=>{if(!popup.hidden&&!field.refused)commitSkills(field,[key]);});
   }
   doc.addEventListener('pointerdown',e=>{
    if(popup.hidden||wrap.contains(e.target))return;
-   if(e.target.closest('#e3-next'))finishSkills(field);
+   if(e.target.closest('#e3-next')){
+    field.refused=!finishSkills(field);
+    return;
+   }
    else dismissSkills(field);
   });
   doc.addEventListener('keydown',e=>{
@@ -139,6 +148,7 @@ const selected=()=>val('pokesleep-strategy-u3-e3-v1:selected');
   for(const [key,input] of Object.entries(field.inputs)){
    input.required=!actual;
    input.placeholder=actual?'自動':'';
+   if(field.dirty.has(key))continue;
    input.value=values[key]===null?'':String(values[key]);
   }
  }
@@ -146,7 +156,8 @@ const selected=()=>val('pokesleep-strategy-u3-e3-v1:selected');
   (input.value===''?!input.required:/^\d+$/.test(input.value));
  function dismissSkills(field){
   if(field.popup.hidden)return;
-  commitSkills(field,Object.keys(field.inputs).filter(key=>validSkillInput(field.inputs[key])));
+  for(const key of field.dirty)if(!validSkillInput(field.inputs[key]))field.dirty.delete(key);
+  if(!commitSkills(field,[...field.dirty]))return;
   closeSkills(field);
  }
  function commitSkills(field,keys){
@@ -154,21 +165,30 @@ const selected=()=>val('pokesleep-strategy-u3-e3-v1:selected');
   if(field.wrap.hidden||!field.scope||field.scope!==skillScope(c)){
    showSkills(c,false);void synchronize(true);return false;
   }
+  keys=keys.filter(k=>field.dirty.has(k));
+  if(!keys.length)return !field.dirty.size;
   const saved=store.readSkills(localStorage,c),next={...saved};
   for(const key of keys){
    const input=field.inputs[key];
    if(!validSkillInput(input)){input.reportValidity();return false;}
    next[key]=input.value===''?null:input.valueAsNumber;
   }
-  if(keys.every(key=>saved[key]===next[key]))return true;
-  const result=store.saveSkills(localStorage,c,next,keys);
-  if(result.status!=='SAVED'){
-   fillSkills(field,c);flash(result.reason==='PREP_SKILLS_INVENTORY_REQUIRED'?
-    '現在庫を確認・保存してから、準備スキルの実績を入力してください。':
-    '準備スキルを保存できませんでした。',true);
+  const changed=keys.filter(k=>saved[k]!==next[k]);
+  const result=changed.length?store.saveSkills(localStorage,c,next,changed):{status:'SAVED'};
+  const read=store.readSkills(localStorage,c);
+  if(result.status!=='SAVED'||keys.some(k=>read[k]!==next[k])){
+   const detail=mid.anchorIssue(c.clock,Date.parse(c.inventorySavedAt));
+   field.issue.textContent='未保存。'+(result.reason==='PREP_SKILLS_INVENTORY_REQUIRED'?
+    (detail?.inventoryIssue==='AGE_EXCEEDED'?'在庫保存から30分を超えました。':'現在の枠の在庫が必要です。')+
+    '準備タブで現在庫を保存してください。':result.reason==='PREP_SKILLS_OBSERVATION_NEWER'?
+    '新しい実績があります。在庫を確認してください。':'保存できません。保存容量と入力を確認してください。');
+   field.issue.hidden=false;
    return false;
   }
+  keys.forEach(k=>field.dirty.delete(k));
+  if(!field.dirty.size)field.issue.hidden=true;
   fillSkills(field,c);
+  if(!changed.length)return true;
   void synchronize(true);return true;
  }
  function finishSkills(field){
@@ -180,7 +200,9 @@ const selected=()=>val('pokesleep-strategy-u3-e3-v1:selected');
   const field=skillField;
   if(!field.wrap.isConnected)return;
   const scope=visible?skillScope(c):null,changed=field.scope!==scope;
-  if(changed||!scope)closeSkills(field);
+  if(changed||!scope){
+   closeSkills(field);field.dirty.clear();field.issue.hidden=true;field.refused=false;
+  }
   field.scope=scope;field.wrap.hidden=!scope;
   field.button.disabled=pending;
   if(scope&&field.popup.hidden)fillSkills(field,c);
@@ -346,8 +368,7 @@ function historicalAvatar(item){
  else sprite.textContent=item.pokemon.slice(0,2);
  sprite.setAttribute('role','img');sprite.setAttribute('aria-label',item.pokemon);
  tile.append(textNode('span','Lv.'+item.level,'mon-level'),sprite,
-  textNode('span',item.nickname||item.pokemon,'mon-name'),
-  textNode('span','スキルLv.'+item.skillLevel,'hint'));
+  textNode('span',item.nickname||item.pokemon,'mon-name'));
  return tile;
 }
 function realAvatar(i,rows=data?.privateBoxRows,canInspect=null){
@@ -470,10 +491,12 @@ function drawSlots(parent,visible,day){
     evening:'18:00–0:00',sleep:'睡眠枠'
    })[w.slot]||w.slot,'slot-title'));section.append(heading);
   const lineup=textNode('div',undefined,'mini-roster');
-  if(visible.history||visible.frozen){
+  if(1+day*4+offset<=visible.protectedThrough){
+   w.teamIndices.forEach((_,i)=>lineup.append(historicalAvatar(store.displayAt(visible.plan,1+day*4+offset,i,visible.displayRoot))));
+  }else if(visible.history||visible.frozen){
    w.teamIds.forEach((_,i)=>lineup.append(historicalAvatar(store.displayAt(visible.plan,1+day*4+offset,i,visible.displayRoot))));
   }else for(const [i,index] of w.teamIndices.entries()){
-   const snapshot=store.displayAt(visible.plan,1+day*4+offset,i,visible.displayRoot),current=itemAt(index);
+   const snapshot=visible.protectedThrough!==undefined?null:store.displayAt(visible.plan,1+day*4+offset,i,visible.displayRoot),current=itemAt(index);
    const changed=snapshot&&Object.keys(snapshot).some(k=>snapshot[k]!==(current?.[k]??null));
    lineup.append(changed?historicalAvatar(snapshot):realAvatar(index));
   }
@@ -497,9 +520,11 @@ function drawSlots(parent,visible,day){
     root.PokeM2PotScenariosV130?.evaluate){
     const idx=1+day*4+offset;
     const prior=visible.slots[idx-1]?.teamIndices||[];
+    const priorRows=visible.protectedThrough!==undefined&&idx-1<=visible.protectedThrough?
+     reviewed.binding.rows:data?.privateBoxRows;
     const event=deps.m1Lite?.event?.(data,deps.master);
     const skill='Cooking Power-Up S',maxLevel=deps.skillValues?.maxLevel?.(skill);
-    const levels=event?.status==='EVENT_READY'?prior.map(i=>data?.privateBoxRows?.[i])
+    const levels=event?.status==='EVENT_READY'?prior.map(i=>priorRows?.[i])
      .filter(row=>row?.mainSkill==='料理パワーアップS'&&
       Number.isSafeInteger(row.skillLevel)&&row.skillLevel>=1&&row.skillLevel<=maxLevel)
      .map(row=>{
@@ -580,7 +605,8 @@ function viewForDraft(){
  if(!draft||!bound)return null;
  const ids=draft.slots.map(w=>({...w,
   teamIndices:w.team.map(s=>Number(s.slice(1)))}));
- return {slots:ids};
+ const prior=reviewed?.binding?.previous;
+ return {slots:ids,plan:prior?.plan,displayRoot:prior?.displayRoot,protectedThrough:reviewed?.binding?.index};
 }
 function eventReferenceNote(keys,previous=false){
  if(!Array.isArray(keys)||!keys.length)return '';
@@ -1082,7 +1108,7 @@ async function synchronize(force=false){
   // Losing the Box must not hide independently recoverable event inputs.
   if(fallback&&c.reason==='BOX_INVALID'&&fallback.plan.inputBasis){
    const previous=val(store.SHARED_UNDO);
-   if(previous?.boxCaptured&&previous.eventId===sel.id&&previous.weekStart===sel.weekStart&&previous.box){
+   if(previous?.version===1&&previous.revision===fallback.plan.revision&&Array.isArray(previous.blocked)&&!previous.blocked.includes('box')&&previous.boxCaptured&&previous.eventId===sel.id&&previous.weekStart===sel.weekStart&&previous.box){
     const proxy={getItem:k=>k===sleepBoxKey?previous.box:raw(k)};
     const inputs=ctx(proxy);
     if(inputs.status==='CONTEXT_READY'){
@@ -1156,6 +1182,15 @@ async function synchronize(force=false){
   if(['ADOPTED','STALE_ADOPTED'].includes(adopted.status)&&
    adopted.plan?.previousWeekCarryUnknown!==true)
    adopted={...adopted,status:'STALE_ADOPTED',reason:'PREVIOUS_SUNDAY_INPUT_RETIRED'};
+  if(adopted.status==='BLOCKED'&&fallback&&clock.phase==='DURING'&&
+   ['SAVED_BOX_CHANGED_OR_AMBIGUOUS','F5_SAVED_BOX_CHANGED_OR_AMBIGUOUS'].includes(adopted.reason)){
+   const info=await store.evidence(localStorage,fallback.plan,refs,deps);
+   const verified=store.historicalIdentity(refs);
+   if(info&&fallback.slots.every(w=>w.teamIds.every(id=>verified.byId.has(id)||info.removed.includes(id))))
+    adopted={...fallback,status:'STALE_ADOPTED',frozen:false,revision:raw(partial.status==='EMPTY'?
+     store.key('plan',c.weekStart,c.eventId):mid.key(c)),
+     slots:fallback.slots.map(w=>({...w,teamIndices:w.teamIds.map(id=>refs.byId.get(id)??-1)}))};
+  }
   if(id!==readToken)return;
   if(owner!==newOwner)draft=null;
   owner=newOwner;data=c;bound=refs;eligibleIndices=nextEligible;
@@ -1269,6 +1304,66 @@ function storageReady(){
  });
  return false;
 }
+// Local pN aliases are calculation-only. Never rank or persist historical rows.
+async function bindHistory(c,prior,refs){
+ const p=prior.plan,anchor=Date.parse(c.inventorySavedAt);
+ const index=c.clock.windows.findIndex(w=>Date.parse(w.endsAt)>anchor);
+ const proof=await store.evidence(localStorage,p,refs,deps);
+ if(!proof||index<0||p.sourceCommit!==(await models()).snapshot.upstream.commit)return null;
+ const valid=store.historicalIdentity(refs);
+ const rows=c.privateBoxRows.slice(),ids=refs.ids.slice(),excluded=new Set(refs.excludedIndices);
+ const aliases=new Map();
+ const refresh=p.inputBasis?.box!==(await inputBasis(c,refs)).box||
+  p.inputBasis?.exclusions!==refs.exclusionKey;
+ const slots=[];
+ const start=Date.parse(p.prepForecastFrom??p.anchorAt??prior.slots[1].startsAt);
+ const from=Math.min(...['potExtra','tastyExtra'].map((key,i)=>{
+  if((i?c.openingTastyExtra:c.openingPotExtra)!=null)return anchor;
+  const origin=c.actualSkillOrigins?.[key];
+  return !origin?.legacy&&Date.parse(origin?.at)>=start?Date.parse(origin.at):start;
+ }));
+ for(const [i,w] of prior.slots.entries()){
+  const teamIndices=[];
+  if(i<=index){
+   for(const [j,id] of w.teamIds.entries()){
+    const live=valid.byId.get(id),packed=proof.rows[i][j];
+    if(refs.byId.has(id)&&live===undefined)return null;
+    if(i===index&&live===undefined&&!proof.removed.includes(id))return null;
+    if(live===undefined&&packed&&refs.rows.some(row=>store.ability(row,deps.rates)===store.ability(store.unpack(packed),deps.rates)&&
+      row.nickname===store.displayAt(p,i,j,prior.displayRoot)?.nickname))return null;
+    if(!packed){
+     if(i===index||i===index-1&&prior.slots[index].slot==='sleep'||
+      Date.parse(w.endsAt)>from)return null;
+     teamIndices.push(-1-j);continue;
+    }
+    const old=store.unpack(packed);
+    if(live!==undefined&&store.ability(old,deps.rates)===store.ability(rows[live],deps.rates)){
+     teamIndices.push(live);continue;
+    }
+    const token=JSON.stringify(packed);
+    if(!aliases.has(token)){
+     aliases.set(token,rows.length);excluded.add(rows.length);rows.push(old);ids.push(id);
+    }
+    teamIndices.push(aliases.get(token));
+   }
+  }else if(!refresh&&w.slot==='sleep'){
+   for(const id of w.teamIds)teamIndices.push(refs.byId.get(id));
+  }
+  slots.push({...w,teamIndices});
+ }
+ return {proof,rows,ids,excluded,refresh,index,previous:{...prior,slots}};
+}
+async function prepareGeneration(c,refs,result,binding){
+ const revision=crypto.randomUUID();
+ const teams=result.slots.map((w,i)=>binding&&i<=binding.index?
+  binding.previous.slots[i].teamIds:w.team.map(x=>refs.ids[Number(x.slice(1))]));
+ const rows=teams.map((team,i)=>binding&&i<=binding.index?binding.proof.rows[i]:
+  team.map(id=>store.pack(id,refs.rows[refs.byId.get(id)])));
+ const p={weekStart:c.weekStart,eventId:c.eventId,revision,sourceCommit:result.sourceCommit,
+  rootPlanRevision:JSON.parse(result.rootPlanRaw??'null')?.revision};
+ const abilitySnapshot=await store.snapshot(p,teams,rows,JSON.parse(refs.ledgerRevision).salt,binding?.proof.removed.filter(id=>teams.some(t=>t.includes(id)))??[]);
+ return {revision,abilitySnapshot};
+}
 async function runProposal(job,input){
  const data=await new Promise((resolve,reject)=>{
   const worker=job.worker=new Worker('e7-proposal-worker.js');
@@ -1284,7 +1379,7 @@ async function runProposal(job,input){
  const anchorIndex=c.clock.windows.findIndex(w=>Date.parse(w.startsAt)<=anchor&&anchor<Date.parse(w.endsAt));
  const first=input.previous?input.previous.plan.firstAnchorIndex:input.plans?anchorIndex:undefined;
  const validMember=id=>typeof id==='string'&&/^p(?:0|[1-9]\d*)$/.test(id)&&
-  Boolean(c.privateBoxRows[Number(id.slice(1))]);
+  Boolean(c.privateBoxRows[Number(id.slice(1))])&&Number(id.slice(1))<(input.identity?.ids.length??Infinity);
  if(id!==job.id)throw Error('Unexpected proposal id');
  if(result?.status==='BLOCKED'&&typeof result.reason==='string')return result;
  if(result?.status!=='PROVISIONAL'||result.stage!==(input.plans?'F5_REMAINING_V119':'F4_C_INTEGRATED_V112')||
@@ -1299,7 +1394,10 @@ async function runProposal(job,input){
      if(slot?.startsAt!==w.startsAt||slot.endsAt!==w.endsAt||!Array.isArray(slot.team))return false;
      // Only the unplanned prefix and the unknown prior-Sunday carry can be empty.
      if(Number.isInteger(first)&&i<first)return slot.team.length===0;
-     if(!slot.team.length)return i===0&&w.source==='PREVIOUS_WEEK_SLEEP'&&
+     if(input.previous&&i<=anchorIndex){
+       return JSON.stringify(slot.team)===JSON.stringify(input.previous.slots[i].teamIndices.map(n=>'p'+n));
+      }
+      if(!slot.team.length)return i===0&&w.source==='PREVIOUS_WEEK_SLEEP'&&
       (input.plans?!input.previous?.slots[0].teamIndices.length:result.previousWeekCarryUnknown===true);
      return slot.team.length===5&&new Set(slot.team).size===5&&slot.team.every(validMember);
     }))throw Error('Invalid proposal');
@@ -1310,7 +1408,7 @@ async function runProposal(job,input){
  return result;
 }
 function proposalInputs(c){
- const keys=[sleepSelectedKey,sleepBoxKey,store.LEDGER,store.BOX_PENDING,store.UNDO_PENDING,store.SLEEP_GLOBAL,store.SHARED_UNDO,
+ const keys=[sleepSelectedKey,sleepBoxKey,store.LEDGER,store.BOX_PENDING,store.UNDO_PENDING,store.SLEEP_GLOBAL,store.SHARED_UNDO,store.proofKey(c),
   playerKey,...Object.values(eventInputKeys(c)),store.key('plan',c.weekStart,c.eventId),
   store.key('sleep',c.weekStart,c.eventId),mid.key(c)];
  return new Map(keys.map(k=>[k,raw(k)]));
@@ -1351,27 +1449,22 @@ async function propose(){
    result=await runProposal(job,{context:{...c,excludedIndices:bound.excludedIndices},
     options:{...options,previousWeekSleepIndices:null},models:mods});
   }else{
-   if(plan?.frozen){error='以前の作戦の個体を照合できません。ボックスを復元してから再提案してください。';return;}
-   if(plan&&differences.includes('box')&&(!plan.plan.inputBasis||
-    plan.plan.inputBasis.box!==(await inputBasis(c,bound)).box)){
-    const previous=val(store.SHARED_UNDO);
-    const oldRows=previous?.boxCaptured&&previous.revision===plan.plan.revision?JSON.parse(previous.box)?.items:null;
-    const ids=oldRows?JSON.parse(previous.ledger)?.ledger?.entries:null;
-    const byId=new Map(ids?.map(({id},i)=>[id,oldRows[i]]));
-    const anchor=Date.parse(c.inventorySavedAt);
-    const active=plan.slots.find(w=>Date.parse(w.startsAt)<=anchor&&anchor<Date.parse(w.endsAt));
-    if(!ids||active?.teamIds.some(id=>!byId.has(id)||
-    store.ability(byId.get(id),deps.rates)!==store.ability(c.privateBoxRows[bound.byId.get(id)],deps.rates))){
-     error='活動中の編成の能力を採用時と照合できません。ボックスを元に戻すか、現在の枠が終了してから在庫を確認し、再提案してください。';return;
-    }
+   const issue=mid.anchorIssue(c.clock,Date.parse(c.inventorySavedAt));
+   if(issue){error=refusalMessage(issue,'propose');return;}
+   const binding=plan?await bindHistory(c,plan,bound):null;
+   if(plan&&!binding){
+    error='採用時の能力を確認できません。回収後に現在庫を保存し、必要なら採用時のバックアップを確認してください。';return;
    }
+   job.binding=binding;
    const live=plan&&plan.plan.conditionRevision!==c.conditionRevision?await inputBasis(c,bound):null;
    if(activeProposal!==job||!storageReady())return;
    if(changed()){error=stale;return;}
    const {status,ids,byId,excludedIndices}=bound;
    const plans=new Map([store.key('plan',c.weekStart,c.eventId),mid.key(c)].map(k=>[k,inputs.get(k)]));
-   result=await runProposal(job,{context:live?{...c,inputBasis:live}:c,options,models:mods,
-    previous:plan,identity:{status,ids,byId,excludedIndices},plans});
+   result=await runProposal(job,{context:{...c,...(live?{inputBasis:live}:{}),
+    privateBoxRows:binding?.rows??c.privateBoxRows},options,models:mods,
+    previous:binding?.previous??plan,identity:{status,ids,byId,excludedIndices:binding?.excluded??excludedIndices,
+     generationIds:binding?.ids,refreshNights:binding?.refresh},plans});
   }
   if(activeProposal!==job||!storageReady())return;
   if(changed()){error=stale;return;}
@@ -1399,7 +1492,7 @@ async function propose(){
    }
   }
   draftPlanRaw=localStorage.getItem(store.key('plan',c.weekStart,c.eventId));
-  draftFingerprint=fingerprint;draft=result;
+  reviewed={inputs,binding:job.binding};draftFingerprint=fingerprint;draft=result;
   reviewDay=during?Math.max(0,result.slots[result.anchorIndex].day):0;
   drawReview();
   if(!storageReady())return;
@@ -1440,6 +1533,8 @@ async function adopt(){
    draftFingerprint!==dataFingerprint(latest)){
    error=latest.status!=='CONTEXT_READY'?(latest.message||'保存条件を確認してください。'):'提案後に保存内容が変わりました。作戦を再提案してください。';return;
   }
+  const stable=()=>reviewed&&[...reviewed.inputs].every(([k,v])=>raw(k)===v);
+  const generation=await prepareGeneration(latest,refs,requested,reviewed.binding);
   const adoptedBasis=await inputBasis(latest,refs);
   if(!current()||draftFingerprint!==dataFingerprint(ctx())){
    error='採用前に保存内容が変わりました。再提案してください。';return;
@@ -1447,9 +1542,9 @@ async function adopt(){
   c={...latest,inputBasis:{...adoptedBasis,phase:latest.clock.phase},undoWrites:undoWriter(latest)};
   const adopted=await store.boxLock(()=>{
    const final=ctx();
-   if(!current()||final.status!=='CONTEXT_READY'||dataFingerprint(final)!==draftFingerprint)
+   if(!current()||!stable()||final.status!=='CONTEXT_READY'||dataFingerprint(final)!==draftFingerprint)
     return {status:'BLOCKED',reason:'F5_PROPOSAL_CONTEXT_CHANGED'};
-   c={...c,clock:final.clock,undoWrites:undoWriter(final),teamModel:{...deps,...mods}};
+   c={...c,generation,binding:reviewed.binding,clock:final.clock,undoWrites:undoWriter(final),teamModel:{...deps,...mods}};
    return partial?mid.adopt(localStorage,c,draft,refs,
     mods.snapshot.upstream.commit,deps.recipes,c.clock,store,deps.master.ingredients):
     store.adopt(localStorage,c,draft,refs,
@@ -1694,6 +1789,7 @@ const hijack=(id,fn,condition=()=>true)=>q(id)?.addEventListener('click',e=>{
 },true);
 // Keep E7's approved event-selection and event-save clicks untouched.
 hijack('e3-next',async()=>{
+ if(skillField.refused){skillField.refused=false;return;}
  const action=q('e3-next')?.dataset.action;
  if(['F4C_PROPOSE','F4C_REPROPOSE','F5_REPROPOSE'].includes(action)&&
     data?.status==='CONTEXT_READY')return propose();
@@ -1746,7 +1842,7 @@ root.addEventListener('storage',e=>{
  if(!e.key||e.key===store.UNDO_PENDING||e.key===store.BOX_PENDING)invalidateProposal();
  if(activeProposal?.inputs&&activeProposal.inputs.has(e.key))activeProposal.invalid=true;
  if(!storageReady())return;
- if(draft&&e.key===sleepBoxKey&&e.oldValue!==e.newValue)draftFingerprint='';
+ if(draft&&(!e.key||reviewed?.inputs.has(e.key))&&e.oldValue!==e.newValue)draftFingerprint='';
  if(!q('sleep-manual').hidden&&(!e.key||[sleepBoxKey,sleepSelectedKey,store.LEDGER,store.SLEEP_GLOBAL].includes(e.key))&&
   (!sleepBusy||e.key!==store.LEDGER)&&!sleepSnapshotCurrent()){
   closeSleepSession();sleepNotice('保存内容が変更されました。睡眠編成を開き直してください。');

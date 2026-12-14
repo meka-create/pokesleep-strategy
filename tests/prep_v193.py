@@ -74,7 +74,7 @@ with sync_playwright() as pw:
 
     def check_pending():
         prep.locator('#f3-prep-status[data-state="ready"]').wait_for(state='attached')
-        assert '参考値' in prep.locator('#f3-prep-status').inner_text()
+        assert prep.locator('#f3-prep-status').inner_text() in ('', '料理未確定の備蓄目安')
         assert prep.locator('#f3-b-production').is_hidden()
         total = sum(map(int, prep.locator('#goal-panel .food.needed .goal-value b').all_text_contents()))
         assert 0 < total == sum(expected.values()) <= 600

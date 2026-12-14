@@ -95,6 +95,18 @@ function validateRecords(records,strictKnown=true){
 async function verifyBackupBox(records){
  const store=window.PokeF4CRealStoreV112;
  const raw=new Map(records.map(r=>[r.key,r.value]));
+ for(const [k,v] of raw){
+  if(!k.startsWith(PREFIX+'f4c-v112:plan:')&&!k.startsWith(PREFIX+'f5-v119:partial:'))continue;
+  const plan=JSON.parse(v);
+  if(!plan.abilitySnapshot&&!raw.has(store.proofKey(plan)))continue;
+  const ledger=JSON.parse(raw.get(store.LEDGER));
+  if(!ledger?.salt||!k.endsWith(':'+plan.weekStart+':'+encodeURIComponent(plan.eventId)))
+   throw Error('作戦とボックスの対応を確認できません。');
+  if(plan.abilitySnapshot)await store.decodeSnapshot(plan,plan.abilitySnapshot,ledger.salt);
+  const proof=JSON.parse(raw.get(store.proofKey(plan))??'null');
+  if(proof?.revision===plan.revision)
+   await store.evidence({getItem:key=>raw.get(key)??null},plan,{ledgerRevision:raw.get(store.LEDGER)},{});
+ }
  if(!raw.has(BOX))return;
  const box=JSON.parse(raw.get(BOX));
  if(!Object.hasOwn(box,'excludedIds'))return;
