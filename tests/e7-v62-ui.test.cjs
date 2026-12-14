@@ -21,7 +21,7 @@ test('E7 v62 shared roster template and protected Box UI contracts',()=>{
  assert.match(box,/icon\.addEventListener\('click',\(\)=>openDetail\(index\)\)/);
  assert.match(box,/const keep=box\.items\.map\(\(_,i\)=>i\)\.filter\(i=>i!==index\)/);
  assert.match(box,/class="actions import-actions"/);
- assert.match(box,/\.import-actions \.btn\{height:38px;min-height:38px/);
+ assert.match(box,/\.import-actions \.btn\{height:44px;min-height:44px/);
  assert.doesNotMatch(box,/id="box-detail-dismiss"/);
  assert.match(css,/#box-delete\s*\{\s*height:32px;min-height:32px/);
  assert.match(read('../e7-sw-v50.js'),/const CACHE='pokesleep-strategy-root-v[0-9]+'/ );

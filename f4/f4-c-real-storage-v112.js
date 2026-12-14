@@ -42,6 +42,15 @@
  const skillPhase=c=>['BEFORE','DURING'].includes(c?.clock?.phase)?c.clock.phase:null;
  const skillKey=c=>key(skillPhase(c)==='BEFORE'?'prep-skills':'actual-skills',c.weekStart,c.eventId);
  const skillLimits={potExtra:200,tastyExtra:70};
+ // M15-E: observations expire as manual inputs at meal boundaries, not at
+ // the sleep-team switch. JST evening continues across midnight to 07:30.
+ function skillMealPeriod(instant){
+  const at=typeof instant==='string'?Date.parse(instant):NaN;
+  if(!Number.isFinite(at))return null;
+  const jst=at+9*3600000,day=Math.floor(jst/86400000),offset=jst-day*86400000;
+  return offset<7.5*3600000?day*3-1:
+   day*3+(offset<12*3600000?0:offset<18*3600000?1:2);
+ }
  function storedSkillOrigins(storage,c,start,latest){
   const origins={};
   try{
@@ -68,6 +77,11 @@
  function readSkills(storage,c){
   const before=skillPhase(c)==='BEFORE',defaults=before?PREPARATION_SKILLS:ACTUAL_SKILLS;
   if(!ownerOK(c)||!skillPhase(c))return defaults;
+  if(!before){
+   const anchor=skillMealPeriod(c.inventorySavedAt),now=skillMealPeriod(c.clock.asOf);
+   if(anchor===null||now===null||anchor!==now||Date.parse(c.inventorySavedAt)>Date.parse(c.clock.asOf))
+    return defaults;
+  }
   try{
    const v=entry(storage,skillKey(c)).value;
    if(v?.weekStart!==c.weekStart||v.eventId!==c.eventId)return defaults;
@@ -951,7 +965,7 @@
     fail('PREVIOUS_SUNDAY_WRITE_FAILED');
   }catch(_){return fail('PREVIOUS_SUNDAY_SAVE_FAILED');}
  }
- return Object.freeze({PREFIX,LEDGER,SLEEP_GLOBAL,PREPARATION_SKILLS,readSkills,readSkillOrigins,saveSkills,preparationSkillBasis,key,identities,verifyExistingIdentities,createRecord,
+ return Object.freeze({PREFIX,LEDGER,SLEEP_GLOBAL,PREPARATION_SKILLS,readSkills,readSkillOrigins,saveSkills,skillMealPeriod,preparationSkillBasis,key,identities,verifyExistingIdentities,createRecord,
   readPlan,adopt,adoptionTeamIssue,readPot,savePot,readSleep,saveSleep,migrateSleep,readCarry,saveCarry,planShape,
   planSourcesReason,displaySnapshot,displayAt,historicalIdentity,protectLegacyDisplays,replaceBox,setExcluded,hasExclusions,commitLocal,boxLock,
   SHARED_UNDO,boxBasis,ability,sharedUndoGuard,recoverBox,BOX_PENDING,

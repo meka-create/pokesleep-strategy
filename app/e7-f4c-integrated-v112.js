@@ -60,7 +60,8 @@ const selected=()=>val('pokesleep-strategy-u3-e3-v1:selected');
  }
  function skillScope(c){
   return c?.status==='CONTEXT_READY'&&['BEFORE','DURING'].includes(c.clock?.phase)?JSON.stringify([c.weekStart,c.eventId,
-   c.inventoryRevision,c.inventorySavedAt,c.conditionRevision,c.clock?.phase]):null;
+   c.inventoryRevision,c.inventorySavedAt,c.conditionRevision,c.clock?.phase,
+   c.clock.phase==='DURING'?store.skillMealPeriod(c.clock.asOf):null]):null;
  }
  function buildSkillField(){
   const wrap=doc.createElement('div'),button=doc.createElement('button');
@@ -73,7 +74,7 @@ const selected=()=>val('pokesleep-strategy-u3-e3-v1:selected');
   button.setAttribute('aria-haspopup','dialog');
   popup.id='m5-pot-popover';popup.hidden=true;popup.setAttribute('role','dialog');
   popup.setAttribute('aria-label','準備スキル');
-  const inputs={},discardButtons={};
+  const inputs={};
   const actualHint=doc.createElement('p');
   actualHint.textContent='在庫確定時点の値';
   actualHint.style.margin='0 0 3px';actualHint.style.fontSize='11px';
@@ -90,14 +91,10 @@ const selected=()=>val('pokesleep-strategy-u3-e3-v1:selected');
    input.type='number';input.min='0';input.max=String(max);input.step='1';input.required=true;
    input.id=id;input.inputMode='numeric';
    amount.append(input,unit);label.append(title,amount);popup.append(label);
-   const discard=doc.createElement('button');
-   discard.type='button';discard.textContent=labelText+'の実績を消去';discard.hidden=true;
-   discard.style.fontSize='11px';
-   popup.append(discard);discardButtons[key]=discard;
    inputs[key]=input;
   }
   wrap.append(button,popup);q('e161-energy-toggle')?.before(wrap);
-  const field={wrap,button,popup,inputs,discardButtons,actualHint,scope:null};
+  const field={wrap,button,popup,inputs,actualHint,scope:null};
   // Preserve the pointer gesture's close intent across input blur/change.
   // A stale edit can close the popup before the button's click is dispatched.
   let pointerWasOpen=false;
@@ -116,15 +113,6 @@ const selected=()=>val('pokesleep-strategy-u3-e3-v1:selected');
   });
   for(const key of Object.keys(inputs)){
    inputs[key].addEventListener('change',()=>{if(!popup.hidden)commitSkills(field,[key]);});
-   discardButtons[key].addEventListener('click',()=>{
-    const c=ctx();
-    if(field.scope!==skillScope(c)||c.clock?.phase!=='DURING')return;
-    const saved=store.readSkills(localStorage,c);
-    if(store.saveSkills(localStorage,c,saved,[key],true).status!=='SAVED'){
-     flash('実績を消去できませんでした。',true);return;
-    }
-    fillSkills(field,ctx());void synchronize(true);
-   });
   }
   doc.addEventListener('pointerdown',e=>{
    if(popup.hidden||wrap.contains(e.target))return;
@@ -147,13 +135,11 @@ const selected=()=>val('pokesleep-strategy-u3-e3-v1:selected');
  function fillSkills(field,c){
   const values=store.readSkills(localStorage,c);
   const actual=c.clock.phase==='DURING';
-  const origins=actual?store.readSkillOrigins(localStorage,c):{};
   field.actualHint.hidden=!actual;
   for(const [key,input] of Object.entries(field.inputs)){
    input.required=!actual;
    input.placeholder=actual?'自動':'';
    input.value=values[key]===null?'':String(values[key]);
-   field.discardButtons[key].hidden=!actual||!origins[key]&&values[key]===null;
   }
  }
  const validSkillInput=input=>input.validity.valid&&
@@ -333,6 +319,16 @@ function reviewError(msg=''){
 }
 function flash(msg,bad=false){
  const warning=q('e3-warning');if(!warning)return;
+ const week=q('week-content'),primary=q('e3-primary'),button=q('e3-next'),body=q('week-plan-body');
+ // Keep the existing live region and warning text. Only adopted re-proposal
+ // errors belong immediately after the bottom action row.
+ const below=Boolean(msg&&bad&&!week.hidden&&!primary.hidden&&!button.hidden&&
+  !body.hidden&&['F4C_REPROPOSE','F5_REPROPOSE'].includes(button.dataset.action));
+ if(below){
+  if(primary.nextElementSibling!==warning)primary.after(warning);
+ }else if(!week.hidden){
+  if(body.previousElementSibling!==warning)body.before(warning);
+ }else if(warning.parentElement===week)week.before(warning);
  warning.hidden=!msg;warning.textContent=msg||'';
  warning.dataset.error=String(bad);
 }
@@ -576,10 +572,6 @@ function drawSlots(parent,visible,day){
     section.append(details);
    }else section.append(textNode('div',name,'meal'));
   }
-  if(w.windowPhase==='PAST_FORECAST_ONLY')section.append(textNode('p',
-   w.teamIndices.length?'以前に採用した予測（実績は未確認・再計算対象外）':'初回提案前のため未評価','hint'));
-  if(w.windowPhase==='ACTIVE_REMAINDER')section.append(textNode('p',
-   '現在の時間枠：在庫確定後の残り時間だけ試算','hint'));
   parent.append(section);
  }
  root.PokeSprite?.enhance(parent);
@@ -631,11 +623,8 @@ function drawEnergy(container,source){
   const row=textNode('div',undefined,'forecast-row');
   row.append(textNode('span',labels[i],'forecast-label forecast-kind-'+keys[i]),textNode('b',whole?fmt(whole[i]):'—'));container.append(row);
  }
- if(source?.ingredientMagnetReferenceExpected>0)container.append(textNode('p',
-  '食材ゲットS参考価値：'+fmt(source.ingredientMagnetReferenceExpected)+'（編成比較のみ・予測エナジーに含まない）','forecast-warning'));
  if(source?.ingredientMagnetUnpricedExpected>0)container.append(textNode('p',
   '食材ゲットSの一部は基礎データ未確認のため未評価','forecast-warning'));
- if(values?.meal>0)container.append(textNode('p','料理予測には余剰食材の追加投入分を含む場合があります。','forecast-warning'));
  container.hidden=false;
 }
 // View-only state: no persistence or planner mutation. Retain expansion on
@@ -681,11 +670,10 @@ function placeWeekControls(visible,adopted){
  const body=q('week-plan-body'),heading=week.querySelector('.section-head');
  week.hidden=!visible;body.hidden=!adopted;
  if(adopted){
-  if(week.lastElementChild!==primary)week.append(primary);
+  if(week.lastElementChild!==primary&&!(primary.nextElementSibling===warning&&week.lastElementChild===warning))week.append(primary);
  }else if(heading.nextElementSibling!==primary)heading.after(primary);
- if(visible){
-  if(body.previousElementSibling!==warning)body.before(warning);
- }else if(warning.parentElement===week)week.before(warning);
+ // flash() places the existing live region after the action state is finalized.
+ if(!visible&&warning.parentElement===week)week.before(warning);
 }
 // Reuse the shared F4-B JST game-week clock and the existing diagnostic
 // instant. Its start is 04:00, independent of the 00:00 sleep-slot boundary.
@@ -970,6 +958,13 @@ function sameSkillAfterInventoryRevision(saved,live,anchor,originalRevision){
    Date.parse(origin.at)===anchor&&canonicalInput(origin)===canonicalInput(currentOrigin);
  }catch(_){return false;}
 }
+function sameSkillAfterMealBoundary(saved,live,anchorValue){
+ try{
+  const [manual,origin]=JSON.parse(saved),[current,currentOrigin]=JSON.parse(live);
+  return Number.isSafeInteger(manual)&&manual===anchorValue&&current===null&&
+   canonicalInput(origin)===canonicalInput(currentOrigin);
+ }catch(_){return false;}
+}
 function changedInputs(adopted,live,c){
  const saved=adopted.inputBasis;
  if(!saved)return [];
@@ -983,10 +978,18 @@ function changedInputs(adopted,live,c){
  const sameStockAfterRevision=saved.phase==='DURING'&&Number.isFinite(anchor)&&anchor===before&&
   saved.stock===live.stock&&c.conditionRevision===adopted.conditionRevision&&
   c.inventoryRevision!==adopted.inventoryRevision;
+ // A meal-boundary expiry is a read-only change in how the same observation
+ // is displayed, not a user edit. Preserve the adopted input basis and dot.
+ const sameStockAfterMeal=saved.phase==='DURING'&&c.clock.phase==='DURING'&&
+  Number.isFinite(anchor)&&anchor===before&&saved.stock===live.stock&&
+  c.conditionRevision===adopted.conditionRevision&&c.inventoryRevision===adopted.inventoryRevision&&
+  store.skillMealPeriod(c.inventorySavedAt)!==store.skillMealPeriod(c.clock.asOf);
+ const atAnchor=sameStockAfterMeal?store.readSkills(localStorage,{...c,clock:{...c.clock,asOf:c.inventorySavedAt}}):{};
  if(c.clock.phase==='DURING')for(const k of ['pot','tasty']){
   const before=saved.phase==='DURING'?saved[k]:canonicalInput([null,null]);
   if(before!==live[k]&&!(sameStockAfterRevision&&
-   sameSkillAfterInventoryRevision(before,live[k],anchor,adopted.inventoryRevision)))changes.push(k);
+   sameSkillAfterInventoryRevision(before,live[k],anchor,adopted.inventoryRevision))&&
+   !(sameStockAfterMeal&&sameSkillAfterMealBoundary(before,live[k],atAnchor[k+'Extra'])))changes.push(k);
  }
  if(!live.mode&&futureDays(c).some(d=>canonicalInput(live.sleep?.[d]??null)!==
    canonicalInput(saved.sleep?.[d]??null)))changes.push('sleep');
@@ -1761,6 +1764,9 @@ function refreshBoundary(){
   const clock=deps.weekClock.build(picked.weekStart,instant());
   if(clock.phase!==data.clock.phase||canonicalInput(futureDays({clock}))!==canonicalInput(futureDays(data))){
    if(!q('sleep-manual').hidden)closeSleepSession();
+   refresh();return;
+  }
+  if(clock.phase==='DURING'&&store.skillMealPeriod(clock.asOf)!==store.skillMealPeriod(data.clock.asOf)){
    refresh();return;
   }
  }

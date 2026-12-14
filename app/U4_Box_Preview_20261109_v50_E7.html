@@ -34,7 +34,7 @@ details{margin-top:9px}details summary{cursor:pointer;color:#d9e5ef;font-weight:
 .box-nickname{max-width:100%;font-size:11px;line-height:1.2;margin:0;padding:0;text-align:center;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;color:#e0e9f1}
 #box-list .box-empty{grid-column:1/-1;border:0;background:none;padding:18px 2px;color:#b9c9d9;font-size:13px;text-align:center}
 #box-more{width:100%;margin-top:10px}
-/* CSV controls stay in a compact collapsed card; delete is only inside. */
+/* CSV registration and whole-box deletion are separate operations. */
 #box-registration{padding:9px 13px}
 #e7-import-panel{margin:0}
 #e7-import-panel>summary{display:flex;justify-content:space-between;align-items:center;list-style:none;font-size:13px;line-height:1.35;font-weight:700;color:#d9e5ef;padding:5px 0;cursor:pointer}
@@ -44,11 +44,16 @@ details{margin-top:9px}details summary{cursor:pointer;color:#d9e5ef;font-weight:
 #e7-import-panel .import-content{border-top:1px solid #394e65;margin-top:8px;padding-top:11px}
 #e7-import-panel .import-content>label{margin-top:7px}
 #e7-import-panel .import-actions{display:flex;flex-wrap:nowrap;justify-content:space-between;align-items:stretch;gap:8px;margin-top:13px}
-#e7-import-panel .import-actions #box-commit{flex:1 1 auto;min-width:0}
-#e7-import-panel .import-actions #box-clear{flex:0 0 auto}
-#e7-import-panel .import-actions .btn{height:38px;min-height:38px;padding:6px 10px;display:inline-flex;align-items:center;justify-content:center;font-size:12px;line-height:1.2;white-space:nowrap;box-sizing:border-box}
+#e7-import-panel .import-actions #box-sync,#e7-import-panel .import-actions #box-commit{flex:1 1 0;min-width:0}
+.box-clear-actions{display:flex;justify-content:flex-end;margin-top:16px;padding-top:12px;border-top:1px solid #394e65}
+#box-clear{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:44px;font-size:12px}
+#box-clear svg{width:14px;height:14px;flex:0 0 14px}
+#e7-import-panel .import-actions .btn{height:44px;min-height:44px;padding:6px 10px;display:inline-flex;align-items:center;justify-content:center;font-size:12px;line-height:1.2;white-space:nowrap;box-sizing:border-box}
 #box-sync-review{max-width:min(calc(100% - 24px),480px);color:#f0f5fb;background:#1b2e44;border:1px solid #394e65;border-radius:14px}
-#box-sync-review label,#box-sync-review select{display:block;width:100%;min-height:36px}
+#box-sync-review label{display:block;width:100%;margin-bottom:4px}
+#box-sync-review{--text:#f0f5fb}
+#box-sync-review .custom-trigger,#box-sync-review .custom-opt{overflow-wrap:anywhere;min-width:0}
+#box-sync-review .custom-trigger:disabled{opacity:.5;cursor:not-allowed}
 #box-sync-review .actions{display:flex;flex-wrap:wrap;margin-top:12px;gap:8px}
 button.btn.danger-subtle{padding:7px 11px;min-height:36px;border:1px solid #a56b6c;background:transparent;color:#f2b8b4;font-weight:750}
 button.btn.danger-subtle:disabled{opacity:.45}
@@ -71,7 +76,7 @@ body{padding-bottom:calc(86px + env(safe-area-inset-bottom,0px))!important}
 #e6-footer a:focus-visible{outline:2px solid #ffdf93}
 #e6-footer .e6-ico{height:24px;width:24px;display:block;margin-bottom:1px;flex:0 0 24px}
 #e6-footer-plan[data-reproposal="true"]::after{content:"";position:absolute;top:7px;left:calc(50% + 7px);width:8px;height:8px;background:#f5bc53;border:2px solid #142234;border-radius:50%;box-sizing:content-box;pointer-events:none}
-</style><link rel="stylesheet" href="e7-feedback-v66.css"><script src="e7-feedback-v66.js"></script><script src="e7-inventory-scope-v78.js"></script>
+</style><link rel="stylesheet" href="e7-select.css"><script src="e7-select.js"></script><link rel="stylesheet" href="e7-feedback-v66.css"><script src="e7-feedback-v66.js"></script><script src="e7-inventory-scope-v78.js"></script>
 
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
 <link rel="icon" type="image/png" sizes="16x16" href="icons/favicon-16.png">
@@ -96,20 +101,21 @@ body{padding-bottom:calc(86px + env(safe-area-inset-bottom,0px))!important}
 <label>pokesleep-toolのファイルを選択<input id="upload" type="file" accept=".csv,.tsv,text/csv,text/tab-separated-values"></label>
 <div id="import-summary" class="info" role="status"></div>
 <ul id="e7-import-preview"></ul>
-<div class="actions import-actions"><button id="box-sync" type="button" class="btn" disabled>完全同期</button><button id="box-commit" type="button" class="btn secondary" disabled>確認した個体を追加</button><button type="button" class="btn danger-subtle" id="box-clear">全削除</button></div>
+<div class="actions import-actions"><button id="box-sync" type="button" class="btn" disabled>ボックスを同期</button><button id="box-commit" type="button" class="btn secondary" disabled>追加登録</button></div>
 </div></details></section>
 <section class="card" aria-labelledby="box-title">
 <h2 id="box-title">ボックス <span id="box-count" class="muted"></span></h2>
 <input type="search" id="box-query" aria-label="検索" placeholder="検索" autocomplete="off">
 <ul id="box-list" aria-live="polite"></ul>
 <button type="button" class="btn secondary" id="box-more" hidden>さらに表示</button>
+<div class="box-clear-actions"><button type="button" class="btn danger-subtle" id="box-clear"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M5 6l1 14h12l1-14M10 10v6m4-6v6"/></svg>全削除</button></div>
 </section>
 
 </main>
 <dialog id="box-sync-review" aria-labelledby="box-sync-title">
- <h2 id="box-sync-title">同期する個体の確認</h2>
+ <h2 id="box-sync-title">同一個体か確認</h2>
  <p id="box-sync-new"></p>
- <label>更新する登録済み個体<select id="box-sync-candidates"></select></label>
+ <label for="box-sync-candidates">更新する登録済み個体</label><select id="box-sync-candidates" hidden></select>
  <p id="box-sync-diff"></p>
  <form method="dialog" class="actions">
   <button value="cancel" class="btn secondary" autofocus>キャンセル</button>
@@ -359,11 +365,11 @@ body{padding-bottom:calc(86px + env(safe-area-inset-bottom,0px))!important}
   if(blocked||!box?.items.length)return;
   const expected=localStorage.getItem(BOX);
   const count=box.items.length;
-  if(!(await PokeUI.confirm('ボックス内の'+count+'匹をすべて削除しますか？\nプレイヤー情報・イベント・作戦は保持します。',{title:'ボックスを全削除',okText:'全削除する',danger:true})))return;
+  if(!(await PokeUI.confirm('ボックス内の'+count+'匹をすべて削除しますか？\nこの操作は取り消せません。\nプレイヤー情報・イベント・作戦は保持します。',{title:'ボックスの全削除',okText:'全削除する',danger:true})))return;
   if(blocked||box?.items.length!==count){message('ボックスが変更されました。全削除を中止しました。',true);return;}
   try{
    await saveBox({...box,items:[]},[],expected);detail.close();resetImport();
-   message('ボックス内の'+count+'匹を削除しました。');
+   message('ボックス内の'+count+'匹を全削除しました。');
   }catch(e){message('全削除できませんでした。以前のデータを保持しています。',true);}
  });
  window.addEventListener('storage',e=>{
@@ -419,8 +425,8 @@ body{padding-bottom:calc(86px + env(safe-area-inset-bottom,0px))!important}
  $('box-commit').addEventListener('click',async()=>{
   if(!pending||blocked)return;
   const source=pending;
-  if(!(await PokeUI.confirm(source.items.length+'匹をボックスに追加しますか？\n既存データは維持します。',{title:'個体を追加',okText:'追加する'})))return;
-  if(blocked||pending!==source){message('読み込み対象が変更されました。追加を中止しました。',true);return;}
+  if(!(await PokeUI.confirm(source.items.length+'匹をボックスに追加登録しますか？\n既存の個体は維持されます。同じ個体が登録済みの場合も追加されます。',{title:'追加登録',okText:'追加する'})))return;
+  if(blocked||pending!==source){message('読み込み対象が変更されました。追加登録を中止しました。',true);return;}
   try{
    const current=read(BOX,emptyBox,validBox);
    const merged=[...current.items,...pending.items];
@@ -430,11 +436,18 @@ body{padding-bottom:calc(86px + env(safe-area-inset-bottom,0px))!important}
    if(!validBox(next))throw Error('保存内容が不正です');
    await saveBox(next,[...current.items.map((_,i)=>i),...source.items.map(()=>null)],
     localStorage.getItem(BOX),()=>pending===source);
-   resetImport();message('個体を追加しました。');
-  }catch(e){message('個体の追加に失敗しました。以前のボックスを保持しています。',true);}
+   resetImport();message(source.items.length+'匹を追加登録しました。');
+  }catch(e){message('追加登録に失敗しました。以前のボックスを保持しています。',true);}
  });
  const describe=row=>(row.nickname?row.nickname+' · ':'')+row.pokemon+' Lv.'+row.level+
   ' / スキルLv.'+row.skillLevel+(row.shiny?' / 色違い':'');
+ const syncLabels={nickname:'名前',pokemon:'種族',level:'Lv',skillLevel:'スキルLv',nature:'性格',
+  mint:'ミント',shiny:'色違い',ribbon:'リボン',favorite:'お気に入り',mainSkill:'メインスキル',
+  ing1:'食材1',ing2:'食材2',ing3:'食材3',lv10:'Lv10',lv25:'Lv25',lv50:'Lv50',lv70:'Lv70',lv80:'Lv80'};
+ const diffValue=v=>v===null||v===undefined?'不明':v===''?'未設定':v===true?'あり':v===false?'なし':String(v);
+ const syncDiff=(row,previous)=>Object.entries(syncLabels).filter(([k])=>row[k]!==previous[k])
+  .map(([k,label])=>label+' '+diffValue(previous[k])+' → '+diffValue(row[k]));
+ PokeSelect.buildSelect('box-sync-candidates','更新する登録済み個体');
  function reviewIndividual(row,old,candidates){
   const dialog=$('box-sync-review'),list=$('box-sync-candidates');
   $('box-sync-new').textContent='新しい個体：'+describe(row);
@@ -442,19 +455,20 @@ body{padding-bottom:calc(86px + env(safe-area-inset-bottom,0px))!important}
   list.disabled=!candidates.length;
   $('box-sync-update').disabled=!candidates.length;
   if(candidates.length>1)list.selectedIndex=-1;
-  const labels={nickname:'名前',pokemon:'種族',level:'Lv',skillLevel:'スキルLv',nature:'性格',
-   mint:'ミント',shiny:'色違い',ribbon:'リボン',favorite:'お気に入り',mainSkill:'メインスキル',
-   ing1:'食材1',ing2:'食材2',ing3:'食材3',lv10:'Lv10',lv25:'Lv25',lv50:'Lv50',lv70:'Lv70',lv80:'Lv80'};
   list.onchange=()=>{
    const previous=list.disabled||list.selectedIndex<0?null:old[Number(list.value)];
    $('box-sync-update').disabled=!previous;
-   $('box-sync-diff').textContent=previous?Object.entries(labels).filter(([k])=>row[k]!==previous[k])
-    .map(([k,label])=>label+' '+(previous[k]??'不明')+' → '+(row[k]??'不明')).join(' / ')||
-    '同じ内容の登録済み個体です。':'同じデータがファイル内にあります。別個体の場合は登録してください。';
+   $('box-sync-diff').textContent=previous?syncDiff(row,previous).join(' / ')||
+    '同じ内容の登録済み個体です。':candidates.length?'登録済み個体を選択してください。':'一致する候補がありません。';
   };
-  list.onchange();dialog.returnValue='cancel';dialog.showModal();
-  return new Promise(resolve=>dialog.addEventListener('close',()=>resolve(dialog.returnValue==='update'&&!list.disabled?
-   Number(list.value):dialog.returnValue==='new'?null:undefined),{once:true}));
+  list.onchange();PokeSelect.refreshSelect(list.id);
+  dialog.returnValue='cancel';dialog.showModal();
+  return new Promise(resolve=>dialog.addEventListener('close',()=>{
+   PokeSelect.closeSelect(PokeSelect.customMenus.get(list.id));
+   const pick=list.selectedIndex>=0?Number(list.value):null;
+   resolve(dialog.returnValue==='update'&&!list.disabled&&candidates.includes(pick)?
+    pick:dialog.returnValue==='new'?null:undefined);
+  },{once:true}));
  }
  $('box-sync').addEventListener('click',async()=>{
   if(!pending||blocked||$('box-sync-review').open)return;
@@ -479,14 +493,22 @@ body{padding-bottom:calc(86px + env(safe-area-inset-bottom,0px))!important}
     if(pick!==null)used.add(pick);
     $('import-summary').textContent=summary();
    }
-   if(!(await PokeUI.confirm(summary()+'\n全件ファイルで完全同期します。ファイルにない登録済み個体は削除されます。',
-    {title:'ボックスを完全同期',okText:'完全同期する',danger:used.size<old.length})))return;
+   // List every resolved update, including automatically matched individuals.
+   // Use the same old row selected for the eventual commit, without changing
+   // the matching decisions or persisting anything before confirmation.
+   const updates=decisions.flatMap((d,i)=>d.kind==='update'?[{
+    title:describe(source.items[i]),lines:syncDiff(source.items[i],old[d.index])
+   }]:[]);
+   if(!(await PokeUI.confirm(summary().replaceAll(' / ','\n')+'\n全個体を含むファイルで同期してください。\nファイルに含まれない登録済み個体は削除されます。',
+    {title:'ボックスを同期',okText:'同期する',danger:used.size<old.length,
+     details:updates.length?{title:'上書き更新する個体（'+updates.length+'匹）',
+      rows:updates.map(x=>({...x,lines:x.lines.length?x.lines:['変更なし']}))}:null})))return;
    if(!current())throw Error('BOX_CHANGED');
    const next={version:1,source:'pokesleep-tool-header-mapped',upstreamCommit:E7BoxCsv.UPSTREAM_COMMIT,
     importedAt:new Date().toISOString(),items:source.items};
    const changed=await saveBox(next,decisions.map(d=>d.index),expected,current);
-   resetImport();message(changed?'ボックスを完全同期しました。':'ボックスに変更はありません。');
-  }catch(e){message('完全同期できませんでした。ボックスを更新してから再試行してください。',true);}
+   resetImport();message(changed?'ボックスを同期しました。':'同期しました。ボックスに変更はありません。');
+  }catch(e){message('ボックスを同期できませんでした。ボックスを更新してから再試行してください。',true);}
  });
 })();
 </script>

@@ -109,31 +109,30 @@ test('v124: two-tab code paths use one no-write stable ledger read method',async
  assert.equal(altered.status,'BLOCKED');
  assert.equal(values.get(store.LEDGER),ledgerRaw);
 });
-test('v124: Prep uses same verified Box/recipe plan, original 5:4 UI is pinned',()=>{
+// Historical pure projection tests above remain useful for reproducing the
+// old implementation. It is no longer loaded or used by the released app.
+test('M15-G: recipe-based preparation goals never apply the retired adopted-opening projection',()=>{
  const html=read('app/U2_Prep_Local_Ingredients_20261109_v50_E7.html');
  const ui=read('app/e7-f3-prep-goals-v88.js');
  const sw=read('e7-sw-v50.js');
- assert.match(html,/src="\.\.\/f3\/f3-adopted-opening-v124\.js"/);
+ assert.doesNotMatch(html,/src="\.\.\/f3\/f3-adopted-opening-v124\.js"/);
+ assert.doesNotMatch(sw,/f3-adopted-opening-v124\.js/);
+ assert.doesNotMatch(ui,/applyAdoptedOpening|PokeF3AdoptedOpening|watchedPlan|refreshPlan|Store\.readPlan|deductedExpected|控除/);
+ assert.match(ui,/const result=Opt\.make\(/);
+ assert.match(ui,/drawGoals\(result\.goals\)/);
+ assert.match(ui,/syncFreeCapacity\(result\.goals,ctx\.bag\)/);
  assert.match(html,/src="\.\.\/f4\/f4-c-real-storage-v112\.js"/);
  assert.match(html,/id="e7-v94-landscape-food-grid"/);
  assert.match(html,/aspect-ratio:5 \/ 4/);
- assert.match(ui,/verifyExistingIdentities\(localStorage/);
- assert.match(ui,/Store\.readPlan\(localStorage/);
- assert.match(ui,/Model\.calculate\(\{ctx:c,plan:adopted\.plan/);
- assert.match(ui,/if\(token!==renderToken\)return/);
- assert.match(ui,/if\(result\.status!=='PROVISIONAL'\)/);
- assert.match(sw,/'\.\.\/f3\/f3-adopted-opening-v124\.js'/);
  assert.match(read('app/e7-ingredient-size-v123.css'),/scale\(1\.13\)/);
 });
-
-test('v157: F3 adopted-opening verification shares retired carry and manual-night freshness policy',()=>{
- const ui=read('app/e7-f3-prep-goals-v88.js'),strategy=read('app/e7-f4c-integrated-v112.js');
- for(const source of [ui,strategy])assert.match(source,/previousCarryRevision:null/);
- assert.doesNotMatch(ui,/Store\.key\('carry'|carryRaw/);
- assert.match(ui,/adopted\.plan\?\.previousWeekCarryUnknown!==true/);
- assert.match(ui,/Store\.readSleep\(localStorage,c,ids\)/);
- assert.match(ui,/nights\.status!=='SLEEP_READY'\|\|adopted\.slots\.some/);
- assert.match(ui,/fresh\.bag!==ctx\.bag/);
- assert.match(ui,/syncFreeCapacity\(result\.goals,ctx\.bag\)/);
- assert.match(ui,/latest\.inventoryRevision!==c\.inventoryRevision/);
+test('M15-G: preparation recommendation retains no-write identity verification and stale-response protection',()=>{
+ const ui=read('app/e7-f3-prep-goals-v88.js');
+ assert.match(ui,/verifyExistingIdentities\(localStorage/);
+ assert.match(ui,/if\(token!==renderToken\)return/);
+ assert.match(ui,/hasExclusions\(box\)/);
+ assert.match(ui,/verifiedLedger!==undefined/);
+ assert.match(ui,/currentScenario=caveat\?null/);
+ assert.match(ui,/guardUndoScreen\(window\)/);
+ assert.match(ui,/showRecommendations\(result,box\.items\)/);
 });

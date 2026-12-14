@@ -626,3 +626,47 @@ test('S7-I02/I03 invalid settings or unresolved non-empty IDs never fall back to
  await assert.rejects(safe.replaceBox(storage,on.boxRaw,{version:1,items:[]},[],deps,()=>true));
  assert.deepEqual([...storage.values],before);
 });
+
+test('M15-E: JST meal expiry is read-only; midnight is not expiry; fresh stock and origins remain independent',()=>{
+ const rows=new Map(),storage={getItem:k=>rows.get(k)??null,setItem:(k,v)=>rows.set(k,v)};
+ const base=getCtx(),week=load('f4/f4-b-game-week-v1.js');
+ const context=(at,now=at,revision='stock-a')=>({...base,inventoryRevision:revision,
+  inventorySavedAt:at,clock:week.build(base.weekStart,now)});
+ const pair=c=>Object.values(safe.readSkills(storage,c));
+ const cases=[
+  ['2026-11-18T07:30:00+09:00','2026-11-18T11:59:59+09:00','2026-11-18T12:00:00+09:00'],
+  ['2026-11-18T12:00:00+09:00','2026-11-18T17:59:59+09:00','2026-11-18T18:00:00+09:00'],
+  ['2026-11-18T18:00:00+09:00','2026-11-19T00:00:00+09:00','2026-11-19T07:30:00+09:00'],
+  ['2026-11-19T02:00:00+09:00','2026-11-19T07:29:59+09:00','2026-11-19T07:30:00+09:00']
+ ];
+ for(const [at,retain,expire] of cases){
+  rows.clear();
+  const c=context(at),key=safe.key('actual-skills',c.weekStart,c.eventId);
+  assert.equal(safe.saveSkills(storage,c,{potExtra:0,tastyExtra:20}).status,'SAVED');
+  const raw=rows.get(key),same=context(at,retain),later=context(at,expire);
+  assert.equal(safe.skillMealPeriod(at),safe.skillMealPeriod(retain));
+  assert.notEqual(safe.skillMealPeriod(at),safe.skillMealPeriod(expire));
+  assert.deepEqual(pair(same),[0,20]);
+  assert.deepEqual(pair(later),[null,null]);
+  assert.deepEqual(pair(context(expire,expire,'stock-b')),[null,null]);
+  assert.equal(safe.readSkillOrigins(storage,later).potExtra.value,0);
+  assert.equal(safe.readSkillOrigins(storage,later).tastyExtra.at,at);
+  assert.equal(rows.get(key),raw,'expiry must not rewrite observations');
+  assert.equal(safe.saveSkills(storage,later,{potExtra:7,tastyExtra:null},['potExtra']).reason,'PREP_SKILLS_INVENTORY_REQUIRED');
+  assert.equal(rows.get(key),raw);
+  const fresh=context(expire,expire,'stock-b');
+  assert.equal(safe.saveSkills(storage,fresh,{potExtra:7,tastyExtra:null},['potExtra']).status,'SAVED');
+  assert.deepEqual(pair(fresh),[7,null]);
+  assert.equal(safe.readSkillOrigins(storage,fresh).potExtra.at,expire);
+  assert.equal(safe.readSkillOrigins(storage,fresh).tastyExtra.at,at);
+  assert.equal(safe.readSkillOrigins(storage,{...fresh,conditionRevision:'different'}).potExtra,undefined);
+ }
+ const same='2026-11-19T02:00:00+09:00';
+ assert.equal(safe.skillMealPeriod(same),safe.skillMealPeriod('2026-11-18T17:00:00.000Z'));
+ assert.equal(safe.skillMealPeriod('invalid'),null);
+ const before={...base,clock:week.build(base.weekStart,'2026-11-15T23:50:00+09:00')};
+ assert.deepEqual(pair(before),[200,70]);
+ assert.equal(safe.saveSkills(storage,before,{potExtra:30,tastyExtra:20}).status,'SAVED');
+ assert.deepEqual(pair({...before,clock:week.build(base.weekStart,'2026-11-16T03:59:59+09:00')}),[30,20]);
+ assert.deepEqual(pair({...before,clock:week.build(base.weekStart,'2026-11-16T04:00:00+09:00')}),[null,null]);
+});

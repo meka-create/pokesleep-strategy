@@ -37,6 +37,7 @@ dialog.modal:not(.pokemon-detail-modal){inset:auto auto 0 50%;margin:0;transform
 #week-content #e3-primary:not([hidden]){margin-top:8px}
 #week-content .section-head+#e3-primary{margin-top:0}
 #e3-warning:not([hidden]){margin:4px 0 8px}
+#e3-primary:not([hidden])+#e3-warning[data-error="true"]:not([hidden]){margin:6px 0 0;overflow-wrap:anywhere}
 #m5-pot-popover{position:absolute;z-index:10;top:calc(100% + 5px);right:0;width:max-content;max-width:calc(100vw - 46px);background:#23384d;border:1px solid #768b9e;border-radius:11px;padding:8px 12px;box-shadow:0 9px 28px #000a;font-size:12px}
 #m5-pot-popover .m5-pot-row{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:3px 1px;white-space:nowrap}
 #m5-pot-popover .m5-pot-amount{display:grid;grid-template-columns:50px 1em;align-items:center;gap:4px;flex:none}

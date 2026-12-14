@@ -117,7 +117,7 @@ def stage7_prep(browser):
     p.locator('#upload').set_input_files(export_csv(rows+[individual('ゲンガー'),individual('エーフィ')]))
     p.locator('#box-commit').click()
     p.locator('#e7-feedback-ok').click()
-    expect(p.locator('#e7-feedback-toast')).to_contain_text('個体を追加しました')
+    expect(p.locator('#e7-feedback-toast')).to_have_text('9匹を追加登録しました。')
     assert len(json.loads(raw(box))['items'])==9
     assert 'excludedIds' not in json.loads(raw(box))
     top='林0 Lv.60 ／ 林1 Lv.59 ／ 林2 Lv.58'
@@ -153,12 +153,10 @@ def stage7_prep(browser):
             expect(w.locator('#goal-panel .row.total strong')).to_have_text(str(total)+'個')
             expect(w.locator('#prep-v121-summary .prep-v121-capacity strong')).to_have_text(str(600-total)+' / 600個')
             expect(w.locator('#f3-b-production-content')).to_have_text(choices)
-            if total==7:
-                expect(w.locator('#f3-prep-status')).to_contain_text('140個控除')
-            else:
-                expect(w.locator('#f3-prep-status')).not_to_contain_text('140個控除')
+            expect(w.locator('#f3-prep-status')).not_to_contain_text('控除')
+            expect(w.locator('#f3-prep-status')).not_to_contain_text('採用済み作戦の料理・食数')
         assert [raw(k) for k in protected]==before
-    check(7,top)
+    check(147,top)
     old=raw(plan)
     p.locator('#tab-box').click()
     b=p.frame_locator('#view-box')
@@ -173,55 +171,37 @@ def stage7_prep(browser):
     adopt(p.frame_locator('#view-plan'))
     assert raw(plan)!=old
     p.locator('#tab-prep').click()
-    check(7,next_three)
+    check(147,next_three)
     saved=raw(plan)
-    # Only the matching event may fund a deduction. Delete, restore and
-    # invalidate the adopted snapshot from another document.
+    # M15-G: matching adoption, deletion, another event and stale/corrupt
+    # adopted snapshots must leave the recipe target and recommendation intact.
     def write(key,value):
         p.evaluate('([k,v])=>v===null?localStorage.removeItem(k):localStorage.setItem(k,v)',[key,value])
-    write(plan,None)
-    check(147,next_three)
+    for candidate in (None,json.dumps(dict(json.loads(saved),conditionRevision='stale')),
+                      '{broken adopted plan',saved):
+        write(plan,candidate)
+        check(147,next_three)
+        assert raw(plan)==candidate
     write(plan+'-other',saved)
-    write(plan,json.dumps(dict(json.loads(saved),conditionRevision='stale')))
-    for w in (prep,other):
-        expect(w.locator('#f3-prep-status')).to_contain_text('一致しない')
     check(147,next_three)
-    # Hold the old read-only ledger check until a later deletion has rendered.
-    other.evaluate("""()=>{
-      const digest=crypto.subtle.digest.bind(crypto.subtle);
-      crypto.subtle.digest=async(...args)=>{
-        crypto.subtle.digest=digest;
-        await new Promise(resolve=>window.resumeDigest=resolve);
-        return digest(...args);
-      };
-    }""")
-    write(plan,saved)
-    other.wait_for_function('()=>!!window.resumeDigest')
-    expect(prep.locator('#f3-prep-status')).to_contain_text('140個控除')
-    write(plan,None)
-    check(147,next_three)
-    other.evaluate('()=>window.resumeDigest()')
-    write(plan,saved)
-    check(7,next_three)
-    # OFF after adopting ON must withhold the deduction, then restore it.
     current=raw(box)
     off=json.loads(current)
     del off['excludedIds']
     write(box,json.dumps(off))
     check(147,top)
     write(box,current)
-    check(7,next_three)
-    # Same-document storage writes require the existing save notification.
+    check(147,next_three)
     other.evaluate("""k=>{localStorage.removeItem(k);
       dispatchEvent(new Event('e7-calculation-input-saved'))}""",plan)
     check(147,next_three)
     write(plan,saved)
-    check(7,next_three)
+    check(147,next_three)
     other.reload()
-    expect(other.locator('#f3-prep-status')).to_contain_text('140個控除')
+    other.locator('#f3-b-production>summary').click()
+    check(147,next_three)
     assert raw(plan)==saved and raw(box)==current
     ctx.close()
-    print('Stage7 I01/I02/I03: adoption refresh, empty Box and ledger-free top three PASS')
+    print('M15-G / Stage7: recipe goals independent of adoption, empty Box and ledger-free top three PASS')
 
 def main():
     with sync_playwright() as pw:
@@ -343,7 +323,20 @@ def main():
                 'action':page.locator('#e3-next').get_attribute('data-action')
             }
             raise AssertionError('F4-C v112 real propose unavailable: '+repr(detail)) from exc
-        assert page.locator('#review-dialog').get_by_text('料理予測には余剰食材の追加投入分を含む場合があります。').is_visible()
+        # M15-F: keep the numeric forecast and meaningful omission warnings,
+        # but omit routine explanatory text in both energy views.
+        def concise_energy(view,selector):
+            panel=view.locator(selector)
+            assert panel.is_visible()
+            assert panel.locator('.forecast-total').inner_text()!='—'
+            assert panel.locator('.forecast-row').count()==3
+            labels=panel.locator('.forecast-row .forecast-label').all_inner_texts()
+            assert labels==['きのみ期待エナジー','料理期待エナジー','スキル期待エナジー']
+            assert '食材ゲットS参考価値：' not in panel.inner_text()
+            assert '料理予測には余剰食材の追加投入分を含む場合があります。' not in panel.inner_text()
+            return [panel.locator('.forecast-total').inner_text(),*panel.locator('.forecast-row b').all_inner_texts()]
+        proposed_energy=concise_energy(page,'#review-dialog .review-note')
+        assert int(proposed_energy[2].replace(',',''))>0
         assert_mobile_geometry(page,'#review-slots .avatar','#review-dialog')
         shown=page.locator('#review-slots').inner_text()
         assert 'サーナイト' in shown or 'ニンフィア' in shown,shown[:500]
@@ -368,6 +361,7 @@ def main():
         graph.click()
         assert not page.locator('#m5-pot-popover').is_visible()
         assert page.locator('#e159-adopted-energy').is_visible()
+        assert concise_energy(page,'#e159-adopted-energy')==proposed_energy
         assert expanded_skill_style==icon_style(graph)
         graph.click()
         assert not page.locator('#e159-adopted-energy').is_visible()
@@ -385,6 +379,13 @@ def main():
         assert not details.locator('.m2-reserve').is_visible()
         adopted=page.locator('#slots').inner_text()
         assert 'サーナイト' in adopted or 'ニンフィア' in adopted,adopted[:500]
+        # M15-F: remove repeated per-slot forecast disclaimers only.
+        def no_slot_forecast_notes(view,selector):
+            text=view.locator(selector).inner_text()
+            for note in ('初回提案前のため未評価','以前に採用した予測（実績は未確認・再計算対象外）',
+                         '現在の時間枠：在庫確定後の残り時間だけ試算'):
+                assert note not in text,(selector,note)
+        no_slot_forecast_notes(page,'#slots')
         saved=page.evaluate('''() => {
           const k='pokesleep-strategy-f4c-v112:plan:2026-11-16:manual%3A2026-11-16';
           const v=JSON.parse(localStorage.getItem(k)||'null');
@@ -844,13 +845,37 @@ def main():
         page.wait_for_function("()=>document.getElementById('e3-warning').textContent.includes('30分を超えています')")
         assert '準備タブ' in page.locator('#e3-warning').inner_text()
         assert not page.locator('#review-dialog').is_visible()
+        # M15-D: the existing error live region follows the bottom action row.
+        def assert_bottom_warning(view):
+            assert view.locator('#week-content > #e3-primary + #e3-warning:last-child').is_visible()
+            assert view.locator('#e3-warning').get_attribute('data-error')=='true'
+            assert view.locator('#e3-warning').get_attribute('role')=='status'
+            assert view.locator('#e3-warning').get_attribute('aria-live')=='polite'
+            assert view.locator('#e3-warning').evaluate("""el=>{
+              const r=el.getBoundingClientRect(),p=document.getElementById('e3-primary').getBoundingClientRect();
+              const card=document.getElementById('week-content').getBoundingClientRect();
+              const body=document.getElementById('week-plan-body').getBoundingClientRect();
+              return body.bottom<=p.top && r.top>=p.bottom && r.top-p.bottom<=10
+                && Math.abs(r.left-p.left)<1 && Math.abs(r.width-p.width)<1
+                && r.right<=card.right && r.bottom<=card.bottom
+                && el.scrollWidth<=el.clientWidth+1
+                && getComputedStyle(el).color==='rgb(245, 183, 168)';
+            }""")
+        for width in (320,393,430):
+            page.set_viewport_size({'width':width,'height':852})
+            assert_bottom_warning(page)
+        page.set_viewport_size({'width':393,'height':852})
         confirm_stock_at('2026-11-17T11:55:00+09:00','maintenance12-c-window')
         replan_at('2026-11-17T12:00').click()
         page.wait_for_function("()=>document.getElementById('e3-warning').textContent.includes('時間帯が切り替わりました')")
         assert '30分' not in page.locator('#e3-warning').inner_text()
+        assert_bottom_warning(page)
         confirm_stock_at('2026-11-17T12:00:00+09:00','maintenance12-c-confirmed')
         replan_at('2026-11-17T12:01').click()
         page.locator('#review-dialog').wait_for(state='visible',timeout=90000)
+        assert page.locator('#e3-warning').is_hidden()
+        assert page.locator('#e3-warning').text_content()==''
+        assert page.locator('#week-content > #e3-primary:last-child').count()==1
         page.evaluate("""()=>{const u=new URL(location.href);u.searchParams.set('previewNow','2026-11-17T12:31');history.replaceState(null,'',u)}""")
         page.locator('#review-adopt').click()
         page.locator('#review-refusal').wait_for(state='visible')
@@ -1068,8 +1093,9 @@ def main():
             observed=ex_page.evaluate('k=>JSON.parse(localStorage.getItem(k)).origins.potExtra',origins_key)
             assert observed['value']==0 and observed['auto'] is True
             assert observed['at']=='2026-11-18T13:35:00+09:00'
-            ex_pop.get_by_role('button',name='鍋拡張の実績を消去').click()
-            assert ex_page.evaluate('k=>JSON.parse(localStorage.getItem(k)).origins.potExtra===undefined',origins_key)
+            # M15-E: no reset/discard control; clearing an editor retains its origin.
+            assert ex_pop.locator('button').count()==0
+            assert ex_page.evaluate('k=>JSON.parse(localStorage.getItem(k)).origins.potExtra',origins_key)==observed
             ex_tasty.fill('35')
             ex_tasty.press('Enter')
             ex_open.click()
@@ -1083,6 +1109,11 @@ def main():
             ex_page.wait_for_function('k=>Boolean(localStorage.getItem(k))',arg=partial_key)
             after_ex=ex_page.evaluate('k=>JSON.parse(localStorage.getItem(k))',partial_key)
             assert after_ex['slots'][1]['energyForecast']==before_ex['slots'][1]['energyForecast']
+            ex_page.locator('#day-nav [aria-label="月曜日"]').click()
+            no_slot_forecast_notes(ex_page,'#slots')
+            assert ex_page.locator('#slots .mini-roster .avatar').count()>0
+            ex_page.locator('#day-nav [aria-label="水曜日"]').click()
+            no_slot_forecast_notes(ex_page,'#slots')
             ex_next.wait_for(state='hidden')
             assert json.loads(after_ex['planningBasis'])[-1]==['ACTUAL_PREP_SKILLS',7,35]
             if not source:
@@ -1215,6 +1246,11 @@ def main():
                 ex_page.locator('#review-dialog .forecast-heading').get_by_text('残期間予測総エナジー').wait_for(timeout=4000)
             except Exception as exc:
                 raise AssertionError((ex_page.locator('#e3-warning').text_content(), ex_page.locator('#review-dialog').get_attribute('open'), ex_page.locator('#review-dialog .forecast-heading').all_text_contents())) from exc
+            ex_page.locator('#review-day-nav [aria-label="月曜日"]').click()
+            no_slot_forecast_notes(ex_page,'#review-slots')
+            assert ex_page.locator('#review-slots [data-slot="morning"] .meal').inner_text()=='未評価'
+            ex_page.locator('#review-day-nav [aria-label="水曜日"]').click()
+            no_slot_forecast_notes(ex_page,'#review-slots')
             ex_page.locator('#review-adopt').click()
             ex_page.wait_for_function('k=>Boolean(localStorage.getItem(k))',arg=partial_key)
             first=ex_page.evaluate('k=>JSON.parse(localStorage.getItem(k))',partial_key)
@@ -1224,6 +1260,11 @@ def main():
                        for w in first['slots'][:first['anchorIndex']])
             ex_page.reload(wait_until='domcontentloaded')
             ex_page.locator('#week-content').wait_for(state='visible')
+            ex_page.locator('#day-nav [aria-label="月曜日"]').click()
+            no_slot_forecast_notes(ex_page,'#slots')
+            assert ex_page.locator('#slots [data-slot="morning"] .meal').inner_text()=='未評価'
+            ex_page.locator('#day-nav [aria-label="水曜日"]').click()
+            no_slot_forecast_notes(ex_page,'#slots')
             # Switching to the other EX clears volatile weekly selections.
             next_field='シアンの砂浜EX' if field=='ワカクサ本島EX' else 'ワカクサ本島EX'
             ex_page.evaluate("""field=>{
@@ -1294,6 +1335,26 @@ def main():
         actual_key='pokesleep-strategy-f4c-v112:actual-skills:'+week+':'+quote(event,safe="~!*'()-._")
         actual_before=morning.evaluate('k=>localStorage.getItem(k)',actual_key)
         stock_before=morning.evaluate('k=>localStorage.getItem(k)',timeline_key)
+        # M15-E: a live meal-boundary refresh hides stale manual input but
+        # does not rewrite the source, adopted plan, inventory or change dot.
+        morning.locator('#m5-prep-skills-open').click()
+        assert morning.locator('#m5-current-pot-extra').input_value()=='0'
+        assert morning.locator('#m5-current-tasty-extra').input_value()=='15'
+        assert morning.locator('#m5-pot-popover button').count()==0
+        morning.evaluate("""()=>{
+          const u=new URL(location.href);u.searchParams.set('previewNow','2026-11-16T12:00');
+          history.replaceState(null,'',u);document.dispatchEvent(new Event('visibilitychange'));
+        }""")
+        expect(morning.locator('#m5-pot-popover')).to_be_hidden(timeout=15000)
+        morning.locator('#m5-prep-skills-open').click()
+        assert morning.locator('#m5-current-pot-extra').input_value()==''
+        assert morning.locator('#m5-current-tasty-extra').input_value()==''
+        assert morning.locator('#m5-pot-popover button').count()==0
+        expect(morning.locator('#e6-footer-plan')).to_have_attribute('data-reproposal','false')
+        assert morning.evaluate('k=>localStorage.getItem(k)',actual_key)==actual_before
+        assert morning.evaluate('k=>localStorage.getItem(k)',timeline_key)==stock_before
+        assert morning.evaluate('k=>JSON.parse(localStorage.getItem(k))',breakfast_key)==first_breakfast
+        morning.goto(BASE.replace('2026-11-16T00:10','2026-11-16T07:40'),wait_until='domcontentloaded')
         morning.evaluate("""k=>{
           const record=JSON.parse(localStorage.getItem(k));
           record.currentInventory.revision='revision-only-with-manual-actuals';
@@ -1454,6 +1515,7 @@ def main():
         expect(f5view.locator('#e3-warning')).to_contain_text(
             '保存済みの経過予測が、現在の計算による回収区間全体の予測を超えています。採用済みの作戦を保護するため、再提案を停止しました。次の回収時間帯に切り替わった後、現在庫を確認・保存して、もう一度再提案してください。',timeout=30000)
         expect(f5view.locator('#review-dialog')).to_be_hidden()
+        assert_bottom_warning(f5view)
         assert protected_records()==protected_raw
         confirmed_replan('12:00')
         f5view.locator('#review-adopt').click()

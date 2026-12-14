@@ -11,6 +11,15 @@
 #e7-feedback-dialog .e7-feedback-inner{padding:23px 20px 18px}
 #e7-feedback-dialog h2{margin:0 0 12px;font-size:17px;line-height:1.4;font-weight:750;color:#f7f9ff}
 #e7-feedback-message{margin:0;white-space:pre-line;overflow-wrap:anywhere;color:#d8e4f1;font-size:13px;line-height:1.7}
+#e7-feedback-details{margin:12px 0 0;padding-top:10px;border-top:1px solid #465d75}
+#e7-feedback-details[hidden]{display:none}
+#e7-feedback-details-title{margin:0 0 6px;font-size:13px;color:#d8e4f1}
+#e7-feedback-details-list{list-style:none;margin:0;padding:0 5px 0 0;max-height:min(30dvh,230px);overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere}
+#e7-feedback-details-list li{padding:8px 0;border-bottom:1px solid #394e65}
+#e7-feedback-details-list li:last-child{border-bottom:0}
+#e7-feedback-details-list strong,#e7-feedback-details-list span{display:block;font-size:13px;line-height:1.55}
+#e7-feedback-details-list span{color:#c2d3e4}
+#e7-feedback-details-list:focus-visible{outline:2px solid #e9d38c;outline-offset:2px}
 .e7-feedback-actions{display:flex;justify-content:flex-end;gap:9px;flex-wrap:wrap;margin-top:23px}
 .e7-feedback-actions button{
  min-height:44px;min-width:96px;padding:9px 15px;border-radius:10px;cursor:pointer;

@@ -29,12 +29,17 @@ test('E7 v60 only known costumes reuse ordinary art; regional variants retain sp
  assert.ok(url('ロコン（アローラ）').endsWith('/10103.png'));
  assert.equal(url('タマザラシ（未知）'),'');
 });
-test('E7 v60 collapsed registration contains full delete only inside',()=>{
+test('E7 v60 / M15-C collapsed registration and separate bottom Box deletion',()=>{
  const box=read('U4_Box_Preview_20261109_v50_E7.html');
  const sec=box.slice(box.indexOf('<section class="card" id="box-registration"'),box.indexOf('<section class="card" aria-labelledby="box-title">'));
  assert.match(sec,/<details id="e7-import-panel"><summary id="box-import-title">CSV・TSVから登録<\/summary>/);
- assert.ok(sec.indexOf('id="box-commit"')<sec.indexOf('id="box-clear"'));
- assert.ok(sec.indexOf('id="box-clear"')<sec.indexOf('</details>'));
+ assert.match(sec,/id="box-sync"[^>]*>ボックスを同期<\/button>/);
+ assert.match(sec,/id="box-commit"[^>]*>追加登録<\/button>/);
+ assert.doesNotMatch(sec,/id="box-clear"/);
+ const listing=box.slice(box.indexOf('<section class="card" aria-labelledby="box-title">'),box.indexOf('</main>'));
+ assert.ok(listing.indexOf('id="box-more"')<listing.indexOf('id="box-clear"'));
+ assert.match(listing,/<div class="box-clear-actions">[\s\S]*?id="box-clear"/);
+ assert.match(box,/#box-sync,#e7-import-panel \.import-actions #box-commit\{flex:1 1 0;min-width:0\}/);
  assert.doesNotMatch(sec,/\bopen\b/);
  assert.match(box,/icon\.style\.setProperty\('--tone',E7BoxDetail\.tone\(item\)\)/);
  assert.match(box,/E7BoxDetail\.render\(item\)/);
@@ -44,4 +49,26 @@ test('E7 v60 collapsed registration contains full delete only inside',()=>{
 });
 test('E7 v60 actual Chromium: compact import, colored tiles, detail and special form', {timeout:120000},()=>{
  require('node:child_process').execFileSync('python3',[path.join(__dirname,'preview_browser_e7_v60.py')],{cwd:root,timeout:115000,stdio:'pipe'});
+});
+
+test('M15-C: final sync includes all resolved updates; optional shared details remain text-only',()=>{
+ const box=read('U4_Box_Preview_20261109_v50_E7.html'),feedback=read('e7-feedback-v66.js');
+ assert.match(box,/id="box-sync-title">同一個体か確認/);
+ assert.match(box,/decisions\.flatMap\(\(d,i\)=>d\.kind==='update'/);
+ assert.match(box,/syncDiff\(source\.items\[i\],old\[d\.index\]\)/);
+ assert.match(box,/details:updates\.length\?/);
+ assert.match(feedback,/section\.hidden=true;list\.replaceChildren\(\)/);
+ assert.match(feedback,/title\.textContent=String\(row\.title/);
+ assert.match(feedback,/value\.textContent=String\(line\)/);
+});
+
+test('M15-C: identity review reuses shared select and requires explicit candidate when ambiguous',()=>{
+ const box=read('U4_Box_Preview_20261109_v50_E7.html'),select=read('e7-select.js');
+ assert.match(box,/PokeSelect\.buildSelect\('box-sync-candidates','更新する登録済み個体'\)/);
+ assert.match(box,/if\(candidates.length>1\)list.selectedIndex=-1/);
+ assert.match(box,/PokeSelect\.refreshSelect\(list.id\)/);
+ assert.match(box,/candidates\.includes\(pick\)/);
+ assert.match(box,/d.candidates.filter\(j=>!used.has\(j\)\)/);
+ assert.match(select,/const index=native.selectedIndex/);
+ assert.match(select,/i===index/);
 });
