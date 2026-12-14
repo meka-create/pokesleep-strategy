@@ -1,5 +1,19 @@
 # ポケスリ作戦室 — 中級者向け軽量版・正式ロードマップ／マイルストーン（2026-11-20）
 
+## 最新管理確定：保守18完了・v194安定版（2026-12-15 JST）
+
+**18-L1〜L6完了。Android代表実機受入6/6 PASS、公開前必須未解決0件。正式版・安定版v194。** [正式root](https://meka-create.github.io/pokesleep-strategy/) ／ [ユーザー受入・管理確定](https://github.com/meka-create/pokesleep-strategy/issues/363#issuecomment-7703625115)。Pixel 7a Android17の更新・保存保持、準備スキル実績、個体カード、BOX同期後再提案、備蓄目標表示、通常操作/再起動の6項目はユーザー報告で合格。代表実機受入であり全条件網羅ではない。以下のv190〜v193等の旧完了記録は履歴。
+
+- 製品公開：[PR #365](https://github.com/meka-create/pokesleep-strategy/pull/365) 固定head `9dd034495980fbb13a425cf7f98e2950da13ab4b`、予定merge `68c905216a594fc19c573c00c5b3bce4993c6669`、実公開main `d3a819a89f83277bd1bc945a90ff13206561c672`、共通tree `1a55e763f61e6c710ea5e62f6b506541c23a0ee3`、親順base→head。最終PR [CI](https://github.com/meka-create/pokesleep-strategy/actions/runs/49302650200/job/151698718459)・[main CI](https://github.com/meka-create/pokesleep-strategy/actions/runs/49306297265/job/151717752799) 各829/829、失敗/取消/skip/TODO各0。main初回のChromium #327タイムアウトは同一候補再試行で解消、原因未確定の非阻害観察。F2 #206も限定確認で再現なし。試験緩和なし。
+- [公開入力](https://github.com/meka-create/pokesleep-strategy/actions/runs/49306297375) 5/5、v194・96資産、[Pages](https://github.com/meka-create/pokesleep-strategy/actions/runs/49306297264) SUCCESS。[実配信照合](https://github.com/meka-create/pokesleep-strategy/pull/365#issuecomment-7703137841)：通常/キャッシュ回避各96/96、別枠root・SW・クエリ付きmanifest/アイコンを含む各101/101、計202/202 HTTP200・SHA256一致、欠損/不一致/旧版混在0。実配信はLocal報告、GitHub状態は管理直接確認。
+- 18-A 実績入力、B 履歴カードのスキルLv行撤廃、C 最新BOX単一モデルによるACTIVE残部/未回収近似、未来再最適化、D pending専用文言撤廃。過去/ACTIVEの編成・料理・表示・経過予測保護、実績/現在庫優先、0時未回収・翌朝一度精算、採用拒否時原文保護を維持。M18-L3-01同枠控除額不整合は局所修正・[限定独立PASS](https://github.com/meka-create/pokesleep-strategy/pull/365#issuecomment-7701761480)。旧厳密案の能力snapshot/hash/proof・異世代結合/相関停止は非導入。削除で保存編成を照合できない等の既存停止は維持。近似値は実用参考値であり厳密最適保証なし。
+- [恒久設計方針 #366](https://github.com/meka-create/pokesleep-strategy/pull/366) 統合後main `2c9de72fe5645bdfeb6c874c464cfb9c7fc818f5`、文書のみ2件・15/15 docs CI・Pages SUCCESS。エナジー最大化を目標に、実用的近似・処理速度・実装/検証/保守性を重視。データ安全性・本人性・二重計上防止・合法性は維持。旧厳密案 #364 は未統合close、旧branchとLocal中断差分を保持（旧案の独立合格ではない）。
+- 開発管理：報告受領時に固定SHA/CI照合・管理判定・GitHub記録を自動実施。実装と独立検証を分離、Codex Local原則・高速OFF、変更外証跡を再利用。必要な計算精度改善のみ、専用数学検証は新規数理モデル等の必要時に限定。最終PR/main全体回帰各1回を原則、文書のみ簡易CI。実配信とAndroid受入を別ゲートとする。
+- 統合8工程の現状は **3/8完了**（第1工程 保守17-A既存機能/制約棚卸し、第2工程 v193限定検証/修正、第3工程 v193受入FAILへの保守18対応・v194安定版）。次は [保守17 Issue #362](https://github.com/meka-create/pokesleep-strategy/issues/362) の第4工程17-B定量比較（未着手）→第5工程採否・仕様承認→第6工程実装→第7工程独立検証/修正→第8工程正式公開/実機受入。17-AのS01〜S12・G1〜G5は同Issueの[管理記録](https://github.com/meka-create/pokesleep-strategy/issues/362#issuecomment-7687967753) を継承。全レシピLv70固定・保守16不採用。保守17は新管理Chatへの引継ぎ後に開始する。
+- 本完了記録は文書のみ。公開製品SHAと管理文書更新後main HEADを区別する。詳細：[保守18軽量版完了記録](MAINTENANCE_18_LITE_V194_20261214.md)。実個人BOX/CSV・端末内原文は公開しない。
+
+---
+
 ## エナジー最大化と軽量性の両立（2026-12-14 ユーザー決定）
 
 本ツールは、週間および残期間の獲得エナジーを可能な限り最大化することを目的とする、中級者向けの軽量な作戦支援ツールである。
