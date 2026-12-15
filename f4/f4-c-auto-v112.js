@@ -531,6 +531,9 @@
     }
     if(!five(w.team.map(x=>/^p\d+$/.test(x)?Number(x.slice(1)):-1)))
      return fail('INVALID_REAL_TEAM');
+    // Slot zero is the previous Sunday, outside the newly proposed week.
+    if(i>0&&!legalSpecialTeam(w.team.map(id=>Number(id.slice(1)))))
+     return fail('SPECIAL_TEAM_LIMIT');
    }
    for(let day=0;day<7;day++){
     const [morning,noon,evening,night]=slots.slice(day*4+1,day*4+5);

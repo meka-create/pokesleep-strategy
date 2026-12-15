@@ -1569,11 +1569,77 @@ test('Stage5 X02 carry, old past and inherited ACTIVE remain readable and adopta
  for(const i of [0,4,16])assert.deepEqual([...saved.slots[i].teamIds],ids);
  assert.equal(b.storage.getItem(key),raw);
 });
-test('Stage5 X02 existing non-support shard exception and stable references',()=>{
+const shard=()=>mewRow(5,{level:60,ing3:d.ingredients.oil,lv10:d.subskills['Berry Finding S']});
+const darkrai=()=>({...row('ダークライ',60,5),ing1:'とくせんリンゴ',ing2:null,ing3:null});
+test('N06 six species, all 21 pairs and all Mew choices use species alone',()=>{
+ const items=[mewRow(5),...['ライコウ','エンテイ','スイクン','ラティアス'].map(n=>row(n)),darkrai()];
+ const ordinary={...fillers[0],nickname:'ミュウ'};
+ const p=profiles([...items,ordinary,...items,...mewChoices.map((_,i)=>mewRow(i))]);
+ const legal=deps.skillValues.legalSpecialTeam,normal=p.get('p6');
+ assert(legal([normal]));
+ for(let i=0;i<6;i++){
+  const actor=p.get('p'+i);
+  assert.equal(actor.speciesId,[151,243,244,245,380,491][i]);
+  assert(legal([actor,normal]));
+  for(let j=i;j<6;j++)assert(!legal([actor,normal,p.get('p'+(7+j))]),i+' / '+j);
+ }
+ for(let i=0;i<mewChoices.length;i++)assert(!legal([p.get('p'+(13+i)),p.get('p5')]));
+ assert(!legal([p.get('p0'),p.get('p4'),p.get('p5')]));
+ assert.equal(deps.roster.inspect([{...items[4],pokemon:'ラティオス'}],deps).size,0);
+ // Policy-only fixture. The real adapter above still rejects Latios.
+ const latias=p.get('p4'),latios={id:'future',speciesId:381,specialTeamMember:true};
+ assert(legal([latios,normal,latias]));
+ assert(!legal([latias,latios,p.get('p0')]));
+ assert(!legal([latios,p.get('p5')]));
+});
+for(const [label,second] of [['Darkrai',darkrai()],['Mew',mewRow(5,{level:49})]]){
+ test('N06 shard Mew + '+label+' automatic F4/F5 and bound adoption',()=>{
+  const items=[...A.slice(0,2),shard(),...mewAllies,second];
+  const b=boundBox(items),pre=context(items),mid=context(items,MID,field,{autoSleep:true});
+  const weekly=full(pre).result,partial=remaining(mid);
+  assertProposal(weekly);assertProposal(partial);
+  const before=b.raw();
+  for(const [plan,start,save,c] of [[weekly,1,b.save4,pre],[partial,partial.anchorIndex,b.save5,mid]]){
+   const fresh=plan.slots.slice(start);
+   assert.equal(fresh.length,29-start);
+   for(const w of fresh){
+    assert.equal(w.team.length,5);assert.equal(new Set(w.team).size,5);
+    assert(w.team.every(id=>/^p[0-7]$/.test(id)));
+    assert(!(w.team.includes('p2')&&w.team.includes('p7')),w.slot);
+   }
+   assert.equal(save(c,replaceTeam(plan,24)).reason,'ADOPTION_SPECIAL_TEAM_LIMIT');
+   assert.equal(b.raw(),before);
+  }
+  assert.equal(b.save4(pre,weekly).status,'ADOPTED');
+  assert.equal(b.storage.getItem('pokesleep-strategy-e7-box-v1'),b.identity.boxRaw);
+  // Old auto nights may be reused only if still legal. Keep the original plan intact.
+  const key=deps.store.key('plan',W,pre.eventId),old=JSON.parse(b.storage.getItem(key));
+  old.slots[24].teamIds=[2,3,4,5,7].map(i=>b.identity.ids[i]);
+  const raw=JSON.stringify(old);
+  b.storage.setItem(key,raw);
+  const prior=deps.store.readPlan(b.storage,mid,b.identity,b.commit,deps.recipes,mid.clock);
+  const next=remaining(mid,prior,b.storage);
+  assertProposal(next);
+  const repaired=next.slots[24].team;
+  assert.equal(new Set(repaired).size,5);
+  assert(!(repaired.includes('p2')&&repaired.includes('p7')));
+  assert.equal(b.save5(mid,next).status,'ADOPTED');
+  assert.equal(b.storage.getItem(key),raw);
+ });
+}
+test('N06 manual changes validate the resulting five, preserve other nights and allow repair',()=>{
  const items=x02Items();items[2]=mewRow(5,{level:49});
- const c=context(items),b=boundBox(items);
- const plan=full(c).result;assertProposal(plan);
- assert.equal(b.save4(c,replaceTeam(plan,4)).status,'ADOPTED');
+ const b=boundBox(items),pre=context(items,PRE,field,{autoSleep:false}),mid=context(items,MID);
+ const bad=nights.with(5,[2,3,4,5,7]),swap=nights.with(5,[7,3,4,5,6]);
+ assert.equal(full(pre,false,{},{manualNights:bad}).result.reason,'SPECIAL_TEAM_LIMIT');
+ assert.equal(remaining(mid,null,b.storage,false,{manualNights:bad}).reason,'F5_SPECIAL_TEAM_LIMIT');
+ const fixed=full(pre,false,{},{manualNights:swap}).result;
+ assertProposal(fixed);
+ assert.deepEqual([...fixed.slots[24].team],swap[5].map(i=>'p'+i));
+ const next=remaining(mid,null,b.storage,false,{manualNights:swap.with(0,bad[5])});
+ assertProposal(next);
+ assert.deepEqual([...next.slots[24].team],swap[5].map(i=>'p'+i));
+ assert.equal(b.save5(mid,next).status,'ADOPTED');
 });
 
 // Stage 7 uses the same real models as X01/X02. Keep the bound row IDs

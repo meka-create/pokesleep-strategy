@@ -984,6 +984,9 @@
    const slots=[...prefix,...best.winner.slots];
    if(slots.length!==29||slots.some((s,i)=>!clockFields(s,clock.windows[i])))
     return fail('F5_OUTPUT_TIMELINE_MISMATCH');
+   // Only a first proposal chooses the active team.
+   if(slots.slice(anchorIndex+Number(!initial)).some(w=>!legalSpecialTeam(w.team)))
+    return fail('F5_SPECIAL_TEAM_LIMIT');
    const breakfastUsed=initial?slots[1].breakfastUsed:null;
    const eventOmissions=event?.unmodeled??[];
    // Conditions can change during the week. Earlier and active forecasts retain

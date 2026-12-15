@@ -1526,6 +1526,12 @@ function drawSleep(){
  root.PokeSprite?.enhance(target);
  const c=sleepContext();
  const days=sleepSnapshotCurrent(c)?deps.weekClock.editableSleepDays(c.clock):[];
+ if(chosen&&days.includes(sleepDay)&&s.eligible&&
+  !deps.skillValues.legalSpecialTeam(chosen.map(i=>s.eligible.get(i)))){
+  const notice=textNode('p','特別なポケモンが複数います。1匹までに変更してください。','hint');
+  notice.style.gridColumn='1 / -1';
+  target.append(notice);
+ }
  q('sleep-change').disabled=!days.includes(sleepDay);
  q('sleep-copy').disabled=!days.some(d=>d!==sleepDay)||!chosen||chosen.length!==5;
 }
@@ -1570,6 +1576,7 @@ async function openSleep(){
    if(token!==sleepReadToken||sleepSession!==session||!sleepSnapshotCurrent())return;
    session.eligible=deps.roster.inspect(c.privateBoxRows,{...deps,...mods});
    if(!session.eligible)throw Error('SOURCE_UNAVAILABLE');
+   drawSleep();
    if(q('edit-dialog').open)drawEditor();
   }).catch(()=>{
    if(sleepSession!==session)return;

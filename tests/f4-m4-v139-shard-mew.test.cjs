@@ -57,8 +57,13 @@ test('planning distinguishes Alolan Vulpix and accepts legal Darkrai unlocks',()
  assert.equal(roster.profiles[1].skillCode,'Extra Helpful S');
  assert.equal(roster.profiles[2].skillCode,'Charge Strength M (Bad Dreams)');
  assert(roster.profiles[2].ratesByTeammateBonus[0].ingredientCountsPerHelp.apple>0);
- const night=browser.PokeF4CAutoV112.selectNight(roster.profiles,browser.PokeF1SkillValues);
- assert(night.includes(2)&&night.includes(4),'both legal Darkrai can be assigned at night');
+ const select=pool=>browser.PokeF4CAutoV112.selectNight(pool,browser.PokeF1SkillValues);
+ assert.equal(select(roster.profiles).length,0,'two ordinary members cannot fill the team');
+ const ordinary=[roster.profiles[0],roster.profiles[1],...['p5','p6'].map(id=>({...roster.profiles[0],id}))];
+ for(const i of [2,4])assert(select([...ordinary,roster.profiles[i]]).includes(i));
+ const night=select([...ordinary,roster.profiles[2],roster.profiles[4]]);
+ assert.equal(night.length,5);
+ assert.equal(night.filter(i=>i===2||i===4).length,1);
  const policy=browser.PokeF4CHealerPolicy;
  const healers=['h1','h2'].map(id=>({...roster.profiles[0],id,healerRole:'TEAM_WIDE_HEALER'}));
  const options={profiles:[...roster.profiles,...healers],primaryHealerId:'h1',secondaryHealerId:'h2',sleepScore:100};
