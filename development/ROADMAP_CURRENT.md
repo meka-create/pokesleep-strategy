@@ -6,7 +6,9 @@
 
 計算精度の向上による実用的な効果と、処理速度・実装・検証・保守に伴う負担を比較し、効果が小さい精密化や特殊条件への過剰な対応は原則として行わない。
 
-**2026-12-15 JST　第1工程N06完了・v195安定版確定。** [v195完了記録](MAINTENANCE_20_SPEC_ALIGNMENT_AUDIT_20261215.md#n06-v195) ／ 次は第2工程 保守21-A。 [6大工程の実行計画・保守21監査範囲](MAINTENANCE_21_DETAILED_AUDIT_20261215.md) ／ [#373](https://github.com/meka-create/pokesleep-strategy/issues/373) ／ [保守20採否](MAINTENANCE_20_SPEC_ALIGNMENT_AUDIT_20261215.md) ／ [保守19設計](MAINTENANCE_19_COLLECTION_MODEL_20261215.md)。旧「開発順・公開単位（管理案）」を本項で更新。保守17・19・20の決定と受入条件は継承。
+**2026-12-15 JST　第1工程N06完了・v195安定版確定。** [v195完了記録](MAINTENANCE_20_SPEC_ALIGNMENT_AUDIT_20261215.md#n06-v195)
+
+**第2工程（2026-12-15 JST）** [21-A 証跡・18分野の対応表](MAINTENANCE_21_A_EVIDENCE_20261215.md) を確定。次はv195基準の21-B/C/D一括独立監査（Local Astra High）。製品変更なし。 [6大工程の実行計画・保守21監査範囲](MAINTENANCE_21_DETAILED_AUDIT_20261215.md) ／ [#373](https://github.com/meka-create/pokesleep-strategy/issues/373) ／ [保守20採否](MAINTENANCE_20_SPEC_ALIGNMENT_AUDIT_20261215.md) ／ [保守19設計](MAINTENANCE_19_COLLECTION_MODEL_20261215.md)。旧「開発順・公開単位（管理案）」を本項で更新。保守17・19・20の決定と受入条件は継承。
 
 | 大工程 | 実施内容 | 公開単位 |
 |---|---|---|
