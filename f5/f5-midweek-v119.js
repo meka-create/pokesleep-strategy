@@ -634,7 +634,7 @@
     const draws=[];
     for(const {rates,perCast} of production){
      const {own,r,raw,help,eligibleHelps,casts}=rates;
-     if(help>eligibleHelps)berry+=(help-eligibleHelps)*raw.berryCountPerBerryHelp*own.berryEnergyPerItem;
+     if(help>eligibleHelps)berry+=(help-eligibleHelps)*(raw.baseYield??raw).berryCountPerBerryHelp*own.berryEnergyPerItem;
      // X02: uncollected regular items are forfeited at the night switch.
      // The full-bag berry tail above is automatic. Terminal production has
      // no in-week next tap and keeps the existing E12-02 accounting.

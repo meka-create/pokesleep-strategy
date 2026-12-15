@@ -424,6 +424,72 @@ try:
         assert not panel.evaluate('p=>p.open')
         assert page.evaluate('k=>localStorage.getItem(k)',stock_key)==saved_stock
         assert not failures,failures
+        # N08: use the same apple collectors on a normal field and both EX fields.
+        # Capture the actual F1 scores used by the open recommendation panel.
+        box=synthetic_roster()
+        lookup={t['name']:t['sourceProfile'] for t in PINNED['targets']}
+        box['items']=[]
+        for i,level in enumerate([50,50,40,42,30]):
+            name=['ライチュウ','サーナイト'][i%2]
+            box['items'].append(dict(synthetic_roster()['items'][0],pokemon=name,nickname=f'P{i}',
+                level=level,mainSkill=lookup[name]['mainSkillJa'],mint=False,ribbon=0,
+                ing1='とくせんリンゴ',ing2='とくせんリンゴ',ing3='とくせんリンゴ',
+                lv10='最大所持数アップS',lv25='最大所持数アップM',lv50='最大所持数アップL',
+                lv70='睡眠EXPボーナス',lv80='リサーチEXPボーナス'))
+        for field,types,fx in [('シアンの砂浜',None,None),('シアンの砂浜',None,{'ingredient':1}),
+                               ('シアンの砂浜',None,{'skillTrigger':1.5}),
+                               ('ワカクサ本島EX',['electric','psychic','fairy'],None),
+                               ('シアンの砂浜EX',['water','psychic','grass'],None)]:
+            owner='pokesleep-tool:synthetic:'+WEEK if fx else ID1
+            sample=records(owner,['curry'])
+            key=next(k for k in sample if k.endswith(':conditions'))
+            fields=sample[key]['confirmed']['fields']
+            fields.update(field=field,food='curry')
+            if fx:
+                fields['source']=dict(id=owner,start=WEEK,upstreamRevision='synthetic',
+                                      verifiedTarget={'type':['psychic']},verifiedEffects=fx)
+            if types:
+                sample[key.removesuffix('conditions')+'plan']=dict(version=1,weekStart=WEEK,eventId=ID1,
+                    eventInfo=dict(fields,start=WEEK,berrySetup=dict(types=types,exEffect='ingredient')))
+            sample.update({BOX:box,PLAYER:dict(data[PLAYER],pot=7)})
+            if fx:
+                # A separate preparation-week bonus must not affect the collectors either.
+                prior='2026-11-09'
+                prior_id='pokesleep-tool:synthetic:'+prior
+                prior_fields=dict(fields,source=dict(fields['source'],start=prior,id=prior_id))
+                sample[PREF+prior+':'+quote(prior_id,safe='')+':conditions']=dict(
+                    version=1,weekStart=prior,eventId=prior_id,candidate=None,editing=None,
+                    confirmed=dict(sample[key]['confirmed'],weekStart=prior,eventId=prior_id,fields=prior_fields))
+            sample['pokesleep-strategy-f3-v120:prep:'+WEEK+':'+quote(owner,safe='')]=dict(
+                kind='F3_STOCKPILE_PREF_V120',version=1,weekStart=WEEK,eventId=owner,
+                categories=['curry'],selectedRecipes={'curry':'apple_curry'},
+                targetMeals={'curry':1},allocatedMeals={'curry':1},savedAt='2026-11-13T10:00:00Z')
+            page.evaluate('''entries=>{
+              localStorage.clear();
+              for(const [k,v] of Object.entries(entries))localStorage.setItem(k,JSON.stringify(v));
+            }''',sample)
+            page.goto(url(owner))
+            page.locator('#f3-prep-status[data-state="ready"]').wait_for(state='attached',timeout=5000)
+            page.evaluate('''()=>{
+              const rates=window.PokeF1BaseRates;
+              window.scores=[];
+              window.PokeF1BaseRates={...rates,evaluate(...args){
+                const r=rates.evaluate(...args);
+                scores.push(r.ingredientCountsPerHelp.apple/r.referenceHelpSeconds);
+                return r;
+              }};
+            }''')
+            page.locator('#f3-b-production>summary').click()
+            apple=page.locator('.ingredient-picks[data-ingredient=apple] span')
+            apple.wait_for(timeout=5000)
+            assert apple.inner_text()=='P0 Lv.50 ／ P2 Lv.40 ／ P4 Lv.30',apple.inner_text()
+            scores=page.evaluate('scores')
+            assert len(scores)==5 and all(x>0 for x in scores),scores
+            if not types and not fx:
+                baseline=scores
+            assert scores==baseline
+            assert check_goals(page)==7
+        assert not failures,failures
         ctx.close()
         browser.close()
 finally:

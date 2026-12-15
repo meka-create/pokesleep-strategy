@@ -152,10 +152,10 @@ function evaluate(row,snapshot,traits,options={}){
   (1+.18*(total('Skill Trigger M')+total('Skill Trigger S'))));
  if(!Number.isFinite(seconds)||seconds<=0||ingRate<0||ingRate>1||
     skillRate<0||skillRate>1)return block('SOURCE_NUMERIC_INVALID');
- const carry=Math.ceil((t.sourceProfile.carryLimit+
+ const baseCarryLimit=t.sourceProfile.carryLimit+
   5*Math.max(0,tr.evolutionCount)+ribbonBonus[ribbon]+
-  6*(total('Inventory Up L')+total('Inventory Up M')+total('Inventory Up S')))*
-  (options.goodCamp?1.2:1));
+  6*(total('Inventory Up L')+total('Inventory Up M')+total('Inventory Up S'));
+ const carry=options.goodCamp?Math.ceil(baseCarryLimit*6/5):baseCarryLimit;
  const berry=(t.specialty==='Berries'||t.specialty==='All'?2:1)+
   Number(active.includes('Berry Finding S'));
  const slots=[],special=!!legal.SPECIAL_FOODS[t.name];
@@ -192,7 +192,7 @@ function evaluate(row,snapshot,traits,options={}){
   berryCountPerBerryHelp:berry,
   ingredientCountsPerHelp:Object.freeze({...perHelp}),
   ingredientRollsPerHelp:Object.freeze(rolls),
-  carryLimit:carry,
+  carryLimit:carry,baseCarryLimit,
   ribbonTier:ribbon,
   ...(approved?{selectedMewSkill:selected}:{}),
   selectedMainSkillLevel:approved?Math.min(row.skillLevel,skillMax(selected)):row.skillLevel,

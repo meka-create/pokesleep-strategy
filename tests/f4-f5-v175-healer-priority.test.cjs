@@ -740,7 +740,7 @@ test('v179 routes each supported skill through the actual F4 replay and F5 recei
  }
 });
 
-test('v179 EX and targeted boosts enter the caster and recipients once',()=>{
+test('v179 EX and targeted skill boosts apply once, regular berry bonuses stay out of extra helps',()=>{
  const actor=teamSupportActors[0],rows=[...A.slice(0,2),actor,...teamSupportAllies];
  const source={...v177Event({skillTrigger:1.5,skillLevel:1,berry:1}),verifiedTarget:{type:['electric']}};
  for(const [f,types] of [['ワカクサ本島EX',['electric','psychic','fairy']],
@@ -756,8 +756,10 @@ test('v179 EX and targeted boosts enter the caster and recipients once',()=>{
   assert.equal(deps.skillValues.teamHelpQuantity(raw,team),11);
   const castResult=deps.skillValues.teamHelpYield(team,[{actor:raw,count:1}]);
   const holders=team.filter(p=>p.helpingBonus).length;
-  close(castResult.berry,11*team.reduce((sum,p)=>
-   sum+p.ratesByTeammateBonus[holders-Number(p.helpingBonus)].berryEnergyPerHelp,0));
+  close(castResult.berry,11*base.slice(2).reduce((sum,p)=>{
+   const r=p.ratesByTeammateBonus[holders-Number(p.helpingBonus)];
+   return sum+(1-r.ingredientProbabilityPerHelp)*r.berryCountPerBerryHelp*p.berryEnergyPerItem;
+  },0));
  }
 });
 
@@ -1825,3 +1827,95 @@ test('18-L4: validate saved interval credit before repricing even when the Box r
 test('18-L2: mobile skills, Box updates, saved displays and atomic adoption',
  {timeout:150000},()=>require('node:child_process').execFileSync('python3',
   [require('node:path').join(__dirname,'maintenance18-lite.py')],{timeout:140000}));
+
+test('v196 regular quantities stay separate from boost, support and Heal Pulse',()=>{
+ const source=v177Event({ingredient:1,berry:1,skillTrigger:1.5,skillLevel:1});
+ for(const [i,actor] of teamSupportActors.entries()){
+  const rows=[actor,...teamSupportAllies];
+  const types=['water','fairy','electric'];
+  const original=[...profiles(rows,false,types).values()];
+  for(const exEffect of ['ingredient','berry']){
+   const c=v177Context(rows,PRE,{f:'シアンの砂浜EX',source,types});
+   c.savedBerrySetup.exEffect=exEffect;
+   const event=deps.m1Lite.event(c,deps.master);
+   const team=deps.m1Lite.withEvent(original,event,deps.skillValues).profiles;
+   const got=deps.skillValues.teamHelpYield(team,[{actor:team[0],count:1}]);
+   let berry=0;
+   const food={};
+   for(const [j,p] of original.entries()){
+    const n=[11,12/5,j===0?0:2][i];
+    const rate=p.ratesByTeammateBonus[0],regular=team[j].ratesByTeammateBonus[0];
+    const unit=exEffect==='berry'&&types.includes(p.pokemonType)?
+     Math.ceil(p.berryEnergyPerItem*1.2):p.berryEnergyPerItem;
+    const qty=(p.skillSpecialty==='Berries'?2:1)+Number(j>0);
+    assert.equal(regular.berryCountPerBerryHelp,qty+1);
+    berry+=n*(qty+Number(i===2))*(1-rate.ingredientProbabilityPerHelp)*unit;
+    for(const [key,x] of Object.entries(rate.ingredientCountsPerHelp)){
+     const rolls=rate.ingredientRollsPerHelp[key];
+     const bonus=exEffect==='ingredient'&&types.includes(p.pokemonType)&&p.skillSpecialty==='Ingredients'?1.5:1;
+     close(regular.ingredientCountsPerHelp[key],x+bonus*rolls);
+     food[key]=(food[key]||0)+n*(x+(i===2?bonus*rolls:0));
+    }
+   }
+   close(got.berry,berry);
+   for(const [key,x] of Object.entries(food))close(got.food[key]||0,x);
+   if(i===0)close(Object.values(got.food).reduce((a,b)=>a+b,0),27.838066666667);
+  }
+ }
+});
+
+test('v196 F1 pocket before camp, targeted and global additions, EX and decimal boundaries',()=>{
+ const subs=['Sleep EXP Bonus','Research EXP Bonus','Dream Shard Bonus','Inventory Up M','Inventory Up L'];
+ const rows=['オーダイル','カメックス','ライチュウ'].map(n=>row(n,60,6,'Hardy',subs));
+ rows.push({...row('カメックス',60),ribbon:500},row('オーダイル',60,6,'Hardy',subs));
+ const types=['water','fairy','psychic'];
+ for(const camp of [false,true]){
+  const base=[...profiles(rows,camp,types).values()];
+  // Two evolutions each. Last member also has S/M/L (+36) and 500 hours (+3).
+  const limits=[29,27,31,66,29];
+  for(const [j,p] of base.entries())assert.equal(p.carryLimit,Math.ceil(limits[j]*(camp?6:5)/5));
+  for(const ex of [false,true])for(const [global,add,mul] of [[0,0,100],[2,0,100],[0,3,100],[0,0,150],[2,4,125],[0,23,112]]){
+   const source={...v177Event({globalCarryLimitAdd:global,carryLimitAdd:add,carryLimitMul:mul/100}),
+    verifiedTarget:{type:['water']}};
+   const c=v177Context(rows,PRE,{f:ex?'シアンの砂浜EX':field,source,types:ex?types:null});
+   c.fields.camp=camp;
+   const event=deps.m1Lite.event(c,deps.master);
+   const result=deps.m1Lite.withEvent(base,event,deps.skillValues);
+   assert.equal(result.status,'ROSTER_READY',result.reason);
+   for(const [j,p] of result.profiles.entries()){
+    const water=j!==2;
+    const total=limits[j]+global+(water?add+(ex?5:0):0);
+    assert.equal(p.carryLimit,Math.ceil(total*(water?mul:100)*(camp?6:5)/500));
+   }
+  }
+ }
+});
+
+test('v196 F4 and F5 split normal and full-pocket berries across the morning boundary',()=>{
+ const rows=[...soloHealers,...fillers.slice(0,4)];
+ rows[5]=row('ライチュウ',60,3,'Adamant',['Berry Finding S','Helping Speed M','Helping Speed S','Inventory Up L','Sleep EXP Bonus']);
+ const base=profiles(rows),manualNights=Array.from({length:7},()=>[0,2,3,4,5]);
+ for(const mul of [1,1.5]){
+  const source={...v177Event({berry:1,carryLimitMul:mul}),verifiedTarget:{specialty:'Berries'}};
+  for(const at of [PRE,'2026-12-07T07:30:00+09:00']){
+   const c=context(rows,at,field,{autoSleep:false,eventId:source.id,fields:{field,source,camp:false,food:'curry'}});
+   const plan=at===PRE?full(c,true,{}, {manualNights}).result:remaining(c,null,undefined,true,{manualNights});
+   assertProposal(plan);
+   const morning=plan.slots[1];
+   assert(morning.team.includes('p5'));
+   let normal=0,tail=0;
+   for(const id of morning.team){
+    const p=base.get(id),r=p.ratesByTeammateBonus[0],target=p.skillSpecialty==='Berries';
+    const count=id==='p5'?3:r.berryCountPerBerryHelp;
+    const berry=(count+Number(target))*(1-r.ingredientProbabilityPerHelp);
+    const helps=4.5*3600/(.45*r.helpSeconds);
+    const items=berry+Object.values(r.ingredientCountsPerHelp).reduce((a,b)=>a+b,0);
+    const eligible=Math.min(helps,Math.ceil(p.carryLimit*(target?mul:1))/items);
+    if(id==='p5')assert(eligible>0&&eligible<helps);
+    normal+=eligible*berry*p.berryEnergyPerItem;
+    tail+=(helps-eligible)*count*p.berryEnergyPerItem;
+   }
+   close(morning.energyForecast.spread.berry,tail+(at===PRE?0:normal));
+  }
+ }
+});
