@@ -23,6 +23,8 @@
 
 ---
 
+**追加調査（2026-12-15 JST）** ヒーラー回復不足時の日中高げんき固定の妥当性を[保守21](MAINTENANCE_21_DETAILED_AUDIT_20261215.md)（#373）の21-B/C/Dで確認する。[保守19](MAINTENANCE_19_COLLECTION_MODEL_20261215.md)（#368）の19-BでA・C・C＋Dを定量比較し、19-Cでユーザーと採否を決める。調査・比較のみ承認。日中固定・N07・6大工程・モデル配分・N06の進行は維持する。
+
 ## 20-D反映・開発順（2026-12-15 JST）
 
 **保守20-A〜D完了。v194仕様整合性FAIL。修正8件・再評価2件をユーザー決定。製品未変更。** [監査結果・採否正本](MAINTENANCE_20_SPEC_ALIGNMENT_AUDIT_20261215.md) ／ [保守19計画](MAINTENANCE_19_COLLECTION_MODEL_20261215.md) ／ [#370](https://github.com/meka-create/pokesleep-strategy/issues/370)。以下を旧「20-A未着手」「次は19-A」より優先。
