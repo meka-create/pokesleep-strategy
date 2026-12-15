@@ -1,6 +1,6 @@
 # 保守21-A　v195の監査範囲と証跡（2026-12-15 JST）
 
-**管理整理完了。21-B/C/Dの独立実査は未実施。** [実行計画](MAINTENANCE_21_DETAILED_AUDIT_20261215.md)・[Issue #373](https://github.com/meka-create/pokesleep-strategy/issues/373)。製品は受入済み [v195](https://github.com/meka-create/pokesleep-strategy/commit/848f7160fec18c80cde48d6654131d6f78028e3e)、tree `740449a78c71e275a097d301b4fc908964b21cd2`。整理開始時main `c6b42b046027f583f7785179382b91b60268e0ff` は製品から管理文書5件のみ変更。実査では製品を固定し、管理文書は本台帳を含む最新版を参照する。
+**管理整理完了。21-A作成時点では21-B/C/D未実施。最新の管理判定は実行計画を参照。** [実行計画](MAINTENANCE_21_DETAILED_AUDIT_20261215.md)・[Issue #373](https://github.com/meka-create/pokesleep-strategy/issues/373)。製品は受入済み [v195](https://github.com/meka-create/pokesleep-strategy/commit/848f7160fec18c80cde48d6654131d6f78028e3e)、tree `740449a78c71e275a097d301b4fc908964b21cd2`。整理開始時main `c6b42b046027f583f7785179382b91b60268e0ff` は製品から管理文書5件のみ変更。実査では製品を固定し、管理文書は本台帳を含む最新版を参照する。
 
 中級者向け軽量版。目的は週間・残期間の実用的な作戦改善。違反提案、候補脱落、料理不成立、保存破損、逆転を伴う過大評価を優先。既存試験の合格だけで前提の妥当性を決めない。調査で製品変更や採否の上書きを行わない。
 
