@@ -3,7 +3,7 @@ const {test}=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const read=p=>fs.readFileSync(path.resolve(__dirname,'..',p),'utf8');
 function load(p){
- const box={module:{exports:{}},globalThis:{}};
+ const box={module:{exports:{}},globalThis:{...require('./collection-host.cjs'),}};
  vm.runInNewContext(read(p),box,{filename:p,timeout:15000});
  return box.module.exports;
 }
@@ -45,17 +45,17 @@ function input(extra={}){
   nightTeams:Array.from({length:7},()=>['p0','p2','p3','p4','p5']),
   previousWeekSleepTeam:['p0','p2','p3','p4','p5'],
   beamWidth:6,dayCandidateCount:6,
-  collectionScenario:'ASSUMED_AT_0730_1200_1800',
-  initialHeldScenario:'EMPTY_AT_0400_ASSUMED',
+  collectionScenario:'DAILY_EIGHT_COLLECTIONS',
+  initialHeldScenario:'EMPTY_AT_0730',
   skillScenario:'CAPPED_EXPECTED_DIRECT_ONLY',
   criticalScenario:'BASE_10_30_EXPECTATION',
   cookingSkillScenario:'EXPLICIT_TAP_EVENTS_V1',
   recipeChoicePolicy:'GREEDY_AWARE',
   initialCookingBuffs:{potExtra:0,tastyExtra:0},
   cookingSkillEvents:[
-   {atWindowIndex:1,actorId:'p2',count:1},
-   {atWindowIndex:1,actorId:'p3',count:1},
-   {atWindowIndex:1,actorId:'p4',count:1}
+   {atWindowIndex:5,actorId:'p2',count:1},
+   {atWindowIndex:5,actorId:'p3',count:1},
+   {atWindowIndex:5,actorId:'p4',count:1}
   ],unlockedIngredientCodes:['apple','milk','sausage'],...extra};
 }
 test('v102: pot stacks, Sunday doubles base only, camp applies after skill, reset on meal',()=>{
@@ -143,7 +143,7 @@ test('v102: 29-window reference integrates explicit pot, chance and magnet casts
  assert.equal(result.writesSavedData,false);
  assert.equal(result.explicitCookingSkillCasts,3);
  assert.equal(result.explicitCookingSkillCastsAreObserved,false);
- assert.equal(result.slots[1].potCapacityAtMeal,64);
+ assert.equal(result.slots[5].potCapacityAtMeal,64);
  assert.equal(result.addedIngredientMeanExpected,6);
  assert(result.evaluatedCandidates>=2);
  assert.equal(result.slots[0].source,'PREVIOUS_WEEK_SLEEP');

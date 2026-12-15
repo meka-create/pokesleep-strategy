@@ -27,7 +27,7 @@ test('v136: both actual sleep UI and handlers have zero prior-Sunday entry contr
  assert.match(html,/id="sleep-day-nav"/);
  assert.match(html,/id="sleep-copy"/);
  assert.match(html,/id="auto-sleep"/);
- assert.match(ui,/previousWeekSleepIndices:null/);
+ assert.doesNotMatch(ui,/previousWeekSleepIndices/);
  assert.match(ui,/previousCarryRevision:null/);
  assert.match(ui,/PREVIOUS_SUNDAY_INPUT_RETIRED/);
  assert.match(ui,/store\.migrateSleep\(localStorage,c,refs\)/);

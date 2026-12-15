@@ -1,5 +1,5 @@
 /* App shell and versioned offline assets for the official project root. */
-const CACHE='pokesleep-strategy-root-v196';
+const CACHE='pokesleep-strategy-root-v197';
 const IMAGE_FILES=Array.from({length:20},(_,i)=>
  'assets/ingredients/ingredient-'+String(i+1).padStart(2,'0')+'.png');
 const APP_FILES=[
@@ -14,7 +14,7 @@ const APP_FILES=[
  '../f1/f1-b-target-source-v1.json','../f1/f1-b-help-traits-v1.json',
  '../f3/f3-b-production-scenario-v1.js',
  '../f4/f4-chronological-core-v1.js','../f4/f4-f1b-roster-adapter-v1.js',
- '../f4/f4-b-game-week-v1.js','../f4/f4-b-e7-readonly-v1.js',
+ '../f4/f4-b-game-week-v1.js','../f4/f4-collection-v197.js','../f4/f4-b-e7-readonly-v1.js',
  '../f4/f4-c-healer-policy-v100.js','../f4/f4-c-diverse-candidates-v125.js','../f4/f4-c-healer-search-v100.js',
  '../f1/f1-c-skill-values-v1.js','../f4/f4-c-cooking-skills-v102.js','../f4/f4-m1-lite-energy-v128.js',
   '../f4/f4-c-item-aware-rank-v101.js',

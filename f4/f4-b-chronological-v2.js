@@ -47,8 +47,6 @@
    const byId=new Map(profiles.map(p=>[p.id,p]));
    const verifiedTeam=team=>Array.isArray(team)&&team.length===5&&
     new Set(team).size===5&&team.every(id=>typeof id==='string'&&byId.has(id));
-   if(!verifiedTeam(input.previousWeekSleepTeam))
-    return blocked('PREVIOUS_WEEK_SLEEP_TEAM_REQUIRED');
    let nights=null;
    if(!input.autoSleep){
     if(!Array.isArray(input.nightTeams)||input.nightTeams.length!==7||
@@ -143,7 +141,7 @@
    for(const window of clock.windows){
     const sleep=window.slot==='sleep';
     const carry=window.source==='PREVIOUS_WEEK_SLEEP';
-    const fixed=carry?[input.previousWeekSleepTeam]:sleep?
+    const fixed=carry?[[]]:sleep?
      (input.autoSleep?teams:[nights[window.day]]):teams;
     const pot=window.day===6?Math.round(input.potCapacity*2*(input.camp?1.5:1)):
      Math.round(input.potCapacity*(input.camp?1.5:1));
@@ -160,7 +158,7 @@
       if(dish)for(const k of food)afterMeal[k]-=dish.requirements[k];
       const mealEnergy=dish?Math.floor(dish.baseStrength*factor+1e-9):0;
       for(const team of fixed){
-       const got=produce(afterMeal,team,window.hours);
+       const got=produce(afterMeal,team,window.source==='CURRENT_WEEK'?window.hours:0);
        // Previous-week sleeping berry attribution after the 04:00 rollover
        // is unknown. Exclude it from the "current week" energy proxy.
        const countedBerry=carry?0:got.berries;

@@ -140,13 +140,13 @@
    3600/Math.max(rate.helpSeconds,1)*hours+
    (p.helpingBonus?allyGain*hours:0);
  }
- function nightScores(profiles,skillValues,hours,fieldBonus,magnetMean=null){
+ function nightScores(profiles,skillValues,hours,fieldBonus,magnetMean=null,end=hours){
   // Quick overnight screen still uses ingredient potential, but all known
   // direct-energy skill gains are priced at the *actual* main-skill level.
   const compare=(a,b)=>b.score-a.score||a.id.localeCompare(b.id);
   function value(p,otherHolders){
    const rate=p.ratesByTeammateBonus[otherHolders]||p.ratesByTeammateBonus[0];
-   const helps=hours*3600/rate.helpSeconds;
+   const helps=globalThis.PokeCollection.sleep(end-hours,end)*3600/rate.helpSeconds;
    const food=sum(Object.values(rate.ingredientCountsPerHelp),x=>x);
    const items=helps*(food+rate.berryItemsPerHelp);
    const accepted=items>0&&Number.isFinite(p.carryLimit)?Math.min(1,p.carryLimit/items):1;
@@ -225,8 +225,8 @@
   }
   return best??[];
  }
- function selectNight(profiles,skillValues,hours=7.5,fieldBonus=0,magnetMean=null){
-  return nightScores(profiles,skillValues,hours,fieldBonus,magnetMean).slice(0,5).map(p=>Number(p.id.slice(1)));
+ function selectNight(profiles,skillValues,hours=7.5,fieldBonus=0,magnetMean=null,end=hours){
+  return nightScores(profiles,skillValues,hours,fieldBonus,magnetMean,end).slice(0,5).map(p=>Number(p.id.slice(1)));
  }
  // This compares energy earned IN THE FULL DAYTIME ROSTER (berry/food/meal/
  // skill) with expected availability of sustained high-energy helping.
@@ -357,10 +357,8 @@
     const byHours=new Map();
     const order=Array.from({length:7},(_,day)=>{
      const w=ctx.clock.windows.find(w=>w.slot==='sleep'&&w.day===day);
-     const hours=w?.hours??(day===6?4:7.5);
-     // Overnight potential selects the sleep team itself, including the
-     // final night's next-week carry. The weekly ranker excludes uncollected
-     // magnet reference; this screen is not a current-week energy ledger.
+     const hours=day===6?7.5:w?.hours??7.5;
+     // Use ordinary overnight potential for display even on the unevaluated last night.
      if(!byHours.has(hours))byHours.set(hours,nightScores(pool,deps.skillValues,hours,
       player.bonuses[ctx.fields.field],magnetMean));
      return byHours.get(hours);
@@ -381,22 +379,16 @@
     nights.some(t=>!five(t)||t.some(i=>!basicByIndex.has(i))))
     return fail('SLEEP_PARTIES_NOT_CONFIGURED');
    if(nights.some(team=>!legalSpecialTeam(team)))return fail('SPECIAL_TEAM_LIMIT');
-   const unknown=options.previousWeekSleepIndices==null;
-   if(!unknown&&(!five(options.previousWeekSleepIndices)||
-    options.previousWeekSleepIndices.some(i=>!basicByIndex.has(i))))
-    return fail('PREVIOUS_SLEEP_INVALID');
+   const unknown=true;
    const copy={...ctx,autoSleep:false,hasSavedSleepSetting:true,
     fields:{...ctx.fields,source:null}};
    const prepared=deps.bridge.buildNeutralInput(copy,{
     neutralReferenceOnly:true,favoriteTypes:favorite,verifiedEX:!!event?.ex,
-    // The bridge still requires an index array for its legacy preflight;
-    // the model explicitly empties the historical carry BEFORE search.
-    previousWeekSleepIndices:unknown?nights[0]:options.previousWeekSleepIndices,
     realNightTeamIndices:nights
    },deps);
    if(prepared?.status!=='READY')return fail(prepared?.reason||'INPUT_NOT_READY');
    const input={...prepared.input,previousWeekCarryUnknown:unknown,
-    previousWeekSleepTeam:unknown?[]:prepared.input.previousWeekSleepTeam,
+
     autoSleep:false};
    if(m1){
     const adjusted=deps.m1Lite.withEvent(input.profiles,event,deps.skillValues);
@@ -407,8 +399,8 @@
     input.magnetMean=magnetMean;
     input.weeklyOptimization=options.weeklyOptimization===true;
     if(deps.extraFoodRerank===true)input.extraFoodStrength=deps.master.strength;
-    input.openingPotExtra=ctx.openingPotExtra??0;
-    input.openingTastyExtra=ctx.openingTastyExtra??0;
+    input.openingPotExtra=ctx.openingPotExtra??200;
+    input.openingTastyExtra=ctx.openingTastyExtra??70;
     input.m1Mode='M1_LIGHTWEIGHT_EVENT_V128';
     // Event potSize acts on the base pot, before Sunday and camp.
     // Fractional input is conservatively rounded downward.
@@ -426,7 +418,7 @@
    // Retain original p IDs for manual nights and carry, outside daytime selection.
    if(ctx.excludedIndices?.size){
     input.automaticProfiles=deps.roster.automatic(input.profiles,ctx.excludedIndices);
-    const fixed=new Set([...input.previousWeekSleepTeam,...input.nightTeams.flat()]);
+    const fixed=new Set(input.nightTeams.flat());
     const candidates=new Set(input.automaticProfiles);
     input.profiles=input.profiles.filter(p=>candidates.has(p)||fixed.has(p.id));
    }
@@ -442,8 +434,8 @@
      ...(solo?{soloBonusCounts:solo.eligibleBonusCounts}:{}),
      healthScenario:'HEALER_MAINTAINS_80_PLUS_REFERENCE',
      sleepScore:100,
-     collectionScenario:'ASSUMED_AT_0730_1200_1800',
-     initialHeldScenario:'EMPTY_AT_0400_ASSUMED',
+     collectionScenario:'DAILY_EIGHT_COLLECTIONS',
+     initialHeldScenario:'EMPTY_AT_0730',
      skillScenario:'CAPPED_EXPECTED_DIRECT_ONLY',
      criticalScenario:m1?'BASE_10_30_EXPECTATION':'NO_CRITICAL',
      independentStrategySearch,
@@ -547,9 +539,10 @@
     stage:'F4_C_INTEGRATED_V112',eventId:ctx.eventId,weekStart:ctx.weekStart,
     sourceCommit:prepared.sourceCommit,
     conditionRevision:ctx.conditionRevision,inventoryRevision:ctx.inventoryRevision,
-    planningBasis:JSON.stringify([ctx.fields,ctx.player,ctx.savedBerrySetup??null,ctx.autoSleep,ctx.previousCarryRevision??null,
+    planningBasis:JSON.stringify([ctx.fields,ctx.player,ctx.savedBerrySetup??null,ctx.autoSleep,null,
       ...(ctx.prepPreferenceRevision?[ctx.prepPreferenceRevision]:[]),
   ...(ctx.preparationSkillBasis?[ctx.preparationSkillBasis]:ctx.openingPotExtra?[ctx.openingPotExtra]:[])]),
+    openingSeed:[input.openingPotExtra??0,input.openingTastyExtra??0],
     selectedPrimary:win.pair[0],selectedSecondary:win.pair[1],
     candidatePairsChecked:pairGroup.length+soloGroup.length,
     ...(strategyComparison?{strategyComparison}:{}),

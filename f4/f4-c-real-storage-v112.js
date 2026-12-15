@@ -143,7 +143,7 @@
   }catch(_){return fail('PREP_SKILLS_WRITE_FAILED');}
  }
  const planningBasis=ctx=>JSON.stringify([ctx.fields,ctx.player,
-  ctx.savedBerrySetup??null,ctx.autoSleep,ctx.previousCarryRevision??null,
+  ctx.savedBerrySetup??null,ctx.autoSleep,null,
   ...(ctx.prepPreferenceRevision?[ctx.prepPreferenceRevision]:[]),
   ...(ctx.preparationSkillBasis?[ctx.preparationSkillBasis]:ctx.openingPotExtra?[ctx.openingPotExtra]:[])]);
  const potKey=ctx=>key('pot',ctx.weekStart,ctx.eventId);
@@ -593,11 +593,123 @@
    return true;
   });
  }
+ // The adoption keys share the Box lock, but the ledger, skills, inventory
+ // and sleep template are never reset. An unknown format is not a legacy plan.
+ const PARTIAL='pokesleep-strategy-f5-v119:partial:';
+ const isPlanKey=k=>k.startsWith(PREFIX+'plan:')||k.startsWith(PARTIAL);
+ function checkedPlans(records,strict=false){
+  const removed=new Set(),plans=new Map(),invalid=new Set();
+  const groups=new Map();
+  const bad=()=>{throw Error('保存された作戦の形式または所有者を確認できません。');};
+  for(const r of records){
+   if(!isPlanKey(r.key))continue;
+   const partial=r.key.startsWith(PARTIAL);
+   const suffix=r.key.slice((partial?PARTIAL:PREFIX+'plan:').length);
+   if(!groups.has(suffix))groups.set(suffix,[]);
+   groups.get(suffix).push(r.key);
+   try{
+    const p=JSON.parse(r.value);
+    if(typeof p.eventId!=='string'||!p.eventId||p.eventId.length>160||
+     suffix!==p.weekStart+':'+encodeURIComponent(p.eventId)||
+     typeof p.revision!=='string'||!p.revision||
+     typeof p.conditionRevision!=='string'||typeof p.inventoryRevision!=='string'||
+     !/^[0-9a-f]{40}$/.test(p.sourceCommit)||!idOK(p.primaryId)||
+     !(p.secondaryId===null||idOK(p.secondaryId))||p.primaryId===p.secondaryId||
+     !Array.isArray(p.slots)||p.slots.length!==29)bad();
+    const clock=globalThis.PokeF4BGameWeek.build(p.weekStart,p.weekStart+'T04:00:00+09:00');
+    const first=p.firstAnchorIndex??0,active=partial?p.anchorIndex:0;
+    if(partial){
+     if(p.kind!=='F5_PARTIAL_PLAN_V119'||p.version!==1||
+      p.pastEvidence!=='UNOBSERVED_ADOPTED_FORECAST_ONLY'||p.actualObservedCount!==0||
+      !Number.isInteger(first)||first<0||first>active||!Number.isInteger(active)||active<0||active>28||
+      (p.rootPlanRevision===null)!==Number.isInteger(p.firstAnchorIndex)||
+      Date.parse(p.inventorySavedAt)!==Date.parse(p.anchorAt))bad();
+    }else if(!baseShape(p))bad();
+    const legacy=!Object.hasOwn(p,'collectionVersion');
+    if(legacy){
+     if(['openingSeed','collectionCheck','anchorEffects'].some(k=>Object.hasOwn(p,k)))bad();
+    }else if(!globalThis.PokeCollection.validPlan(p))bad();
+    let total=0;
+    for(const [i,w] of p.slots.entries()){
+     const ref=clock.windows[i];
+     if(['day','slot','source','startsAt','endsAt'].some(k=>ref[k]!==w[k])||
+      !(five(w.teamIds)||(i===0||i<first)&&Array.isArray(w.teamIds)&&!w.teamIds.length)||
+      w.recipeId!==null&&(w.slot==='sleep'||typeof w.recipeId!=='string'))bad();
+     const e=w.energyForecast;
+     if(i<first){if(e!==undefined||w.teamIds.length||w.recipeId!==null)bad();continue;}
+     if(partial){
+      const phase=i<active?'PAST_FORECAST_ONLY':i===active?'ACTIVE_REMAINDER':'FUTURE_FORECAST';
+      if(w.windowPhase!==phase||!(w.remainingHours>=0&&w.remainingHours<=ref.hours))bad();
+     }
+     if(!legacy)continue;
+     if(e?.version!==1||!Object.keys(e).every(k=>['version','from','instant','spread','before','knownBefore'].includes(k))||
+      !(Date.parse(w.startsAt)<=Date.parse(e.from)&&Date.parse(e.from)<Date.parse(w.endsAt))||
+      i>=active&&Date.parse(e.from)!==Date.parse(partial&&i===active?p.anchorAt:w.startsAt))bad();
+     for(const key of ['berry','meal','skill']){
+      const ok=n=>Number.isFinite(n)&&n>=0;
+      if(!ok(e.instant[key])||!ok(e.spread[key])||
+       e.before!==null&&!ok(e.before[key])||e.knownBefore!==undefined&&!ok(e.knownBefore[key]))bad();
+      if(i>=active)total+=e.instant[key]+e.spread[key];
+     }
+    }
+    const expected=partial?p.expectedRemainingEnergy:p.expectedEnergy;
+    if(legacy&&(!Number.isFinite(expected)||Math.abs(total-expected)>.001))bad();
+    plans.set(r.key,{p,legacy});
+   }catch(_){invalid.add(suffix);}
+  }
+  for(const [suffix,keys] of groups){
+   const root=plans.get(PREFIX+'plan:'+suffix),part=plans.get(PARTIAL+suffix);
+   if(invalid.has(suffix)||part&&(part.p.rootPlanRevision!==(root?.p.revision??null)||
+      root&&root.legacy!==part.legacy)){
+    if(strict)bad();
+    continue;
+   }
+   if((part??root).legacy)for(const k of keys)removed.add(k);
+  }
+  for(const r of records)if(r.key===SHARED_UNDO||r.key.startsWith(PREFIX+'undo:')){
+   try{
+    const v=JSON.parse(r.value);
+    if(v?.version!==1||r.key!==SHARED_UNDO&&r.key!==key('undo',v.weekStart,v.eventId))continue;
+    const suffix=v.weekStart+':'+encodeURIComponent(v.eventId);
+    for(const k of [PREFIX+'plan:'+suffix,PARTIAL+suffix])
+     if(removed.has(k)&&plans.get(k).p.revision===v.revision)removed.add(r.key);
+   }catch(_){/* An unreadable snapshot has no proven owner. */}
+  }
+  return removed;
+ }
+ function resetOldPlans(storage){
+  if(undoPending(storage)||storage.getItem(BOX_PENDING)!==null)throw Error('RECOVERY_PENDING');
+  const records=[];
+  for(let i=0;i<storage.length;i++){
+   const k=storage.key(i);
+   if(k&&(isPlanKey(k)||k===SHARED_UNDO||k.startsWith(PREFIX+'undo:')))
+    records.push({key:k,value:storage.getItem(k)});
+  }
+  const remove=checkedPlans(records);
+  if(!remove.size)return 0;
+  const guard=[[BOX_PENDING,null],[BOX,storage.getItem(BOX)],[LEDGER,storage.getItem(LEDGER)]];
+  const writes=[];
+  for(const {key:k,value:v} of records){
+   if(remove.has(k))writes.push([k,v,null]);
+   else guard.push([k,v]);
+  }
+  // Remove snapshots before partial plans and roots so a restart can finish.
+  const order=k=>k.startsWith(PARTIAL)?1:isPlanKey(k)?2:0;
+  writes.sort(([a],[b])=>order(a)-order(b));
+  commitLocal(storage,writes,null,guard,()=>{
+   if(!matchesStorage(storage,guard)||writes.some(([k])=>storage.getItem(k)!==null))
+    throw Error('RESET_CONFLICT');
+  });
+  return writes.length;
+ }
  function validEventOmissions(keys){
   return keys===undefined||Array.isArray(keys)&&keys.length>0&&keys.length<=20&&
    new Set(keys).size===keys.length&&keys.every(k=>typeof k==='string'&&/^[a-zA-Z][a-zA-Z0-9]{0,59}$/.test(k));
  }
  function planShape(p){
+  return globalThis.PokeCollection.validPlan(p)&&baseShape(p);
+ }
+ function baseShape(p){
   if(!isObj(p)||p.kind!=='REAL_BOX_PLAN_V112'||!validEventOmissions(p.eventOmissions)||
    !weekOK(p.weekStart)||typeof p.eventId!=='string'||
    typeof p.sourceCommit!=='string'||!/^[0-9a-f]{40}$/.test(p.sourceCommit)||
@@ -678,7 +790,7 @@
   const secondaryId=proposal.selectedSecondary===null?null:translate([proposal.selectedSecondary])?.[0];
   const allIds=[primaryId,...(secondaryId===null?[]:[secondaryId]),...slots.flatMap(s=>s.teamIds)];
   if(!uniqueUsed(allIds,identity))return fail('DUPLICATE_INDIVIDUAL_IDENTITY_AMBIGUOUS');
-  const out={kind:'REAL_BOX_PLAN_V112',weekStart:ctx.weekStart,eventId:ctx.eventId,
+  const out={kind:'REAL_BOX_PLAN_V112',collectionVersion:2,openingSeed:proposal.openingSeed,weekStart:ctx.weekStart,eventId:ctx.eventId,
    conditionRevision:ctx.conditionRevision,inventoryRevision:ctx.inventoryRevision,
    planningBasis:proposal.planningBasis,
    sourceCommit:proposal.sourceCommit,primaryId,secondaryId,
@@ -697,6 +809,7 @@
     ...(s.potChance!==undefined?{potChance:s.potChance}:{}),
     ...(s.foodChance!==undefined?{foodChance:s.foodChance}:{}),
     ...(s.energyForecast?{energyForecast:s.energyForecast}:{})}))};
+  out.collectionCheck=globalThis.PokeCollection.planCheck(out);
   return planShape(out)?{status:'PLAN_READY',plan:out}:fail('PLAN_SHAPE_INVALID');
  }
  function readPlan(storage,ctx,identity,sourceCommit,recipes,clock){
@@ -773,7 +886,7 @@
    // A proposal reviewed before another tab's adoption cannot overwrite it.
    if(expectedOldPlanRaw!==undefined&&check.raw!==expectedOldPlanRaw)
     return fail('SAVED_PLAN_CHANGED_AFTER_REVIEW');
-   if(check.value&&(!planShape(check.value)||
+   if(check.value&&(!planShape(check.value)||check.value.weekStart!==ctx.weekStart||
     check.value.eventId!==ctx.eventId))return fail('FOREIGN_OR_CORRUPT_OLD_PLAN');
    if(made.plan.autoSleep!==ctx.autoSleep)return fail('PROPOSAL_CONTEXT_MISMATCH');
    const teamIssue=adoptionTeamIssue(ctx,identity,made.plan.slots,1,storage);
@@ -784,7 +897,9 @@
     return fail('CONCURRENT_PLAN_EDIT');
    const writes=[[key('plan',ctx.weekStart,ctx.eventId),check.raw,now]];
    if(ctx.undoWrites)writes.push(...ctx.undoWrites(adopted.revision));
-   commitLocal(storage,writes);
+   commitLocal(storage,writes,null,[[BOX,identity.boxRaw],[LEDGER,identity.ledgerRevision],[BOX_PENDING,null]],()=>{
+    if(writes.some(([k,,v])=>storage.getItem(k)!==v))throw Error('PLAN_WRITE_NOT_CONFIRMED');
+   });
    if(storage.getItem(key('plan',ctx.weekStart,ctx.eventId))!==now)
     return fail('PLAN_WRITE_NOT_CONFIRMED');
    return readPlan(storage,ctx,identity,sourceCommit,recipes,clock);
@@ -965,7 +1080,7 @@
     fail('PREVIOUS_SUNDAY_WRITE_FAILED');
   }catch(_){return fail('PREVIOUS_SUNDAY_SAVE_FAILED');}
  }
- return Object.freeze({PREFIX,LEDGER,SLEEP_GLOBAL,PREPARATION_SKILLS,readSkills,readSkillOrigins,saveSkills,skillMealPeriod,preparationSkillBasis,key,identities,verifyExistingIdentities,createRecord,
+ return Object.freeze({checkedPlans,resetOldPlans,PREFIX,LEDGER,SLEEP_GLOBAL,PREPARATION_SKILLS,readSkills,readSkillOrigins,saveSkills,skillMealPeriod,preparationSkillBasis,key,identities,verifyExistingIdentities,createRecord,
   readPlan,adopt,adoptionTeamIssue,readPot,savePot,readSleep,saveSleep,migrateSleep,readCarry,saveCarry,planShape,
   planSourcesReason,displaySnapshot,displayAt,historicalIdentity,protectLegacyDisplays,replaceBox,setExcluded,hasExclusions,commitLocal,boxLock,
   SHARED_UNDO,boxBasis,ability,sharedUndoGuard,recoverBox,BOX_PENDING,

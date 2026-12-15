@@ -301,7 +301,7 @@ function refusalMessage(result,action){
   FRESH_MIDWEEK_INVENTORY_REQUIRED:'現在庫の保存時刻・対象週を確認できません。'+recovery,
   F5_INVENTORY_WINDOW_CHANGED:inventory.WINDOW_CHANGED,
   F5_INVENTORY_PREDATES_ADOPTION:'前回の採用より古い在庫です。'+recovery,
-  F5_BREAKFAST_STOCK_RECONFIRM_REQUIRED:'採用済みの朝食分を在庫から差し引けません。'+recovery,
+  F5_BREAKFAST_STOCK_RECONFIRM_REQUIRED:'採用済みの食事分を在庫から差し引けません。'+recovery,
   F5_STOCK_INVALID:'食材在庫の内容を確認できません。'+recovery,
   F5_STOCK_OVER_CAPACITY:'食材在庫がバッグ容量を超えています。在庫とプレイヤー設定を確認してください。',
   F5_SPECIAL_TEAM_LIMIT:'睡眠編成の特別なポケモンを1匹までにしてください。',
@@ -312,8 +312,7 @@ function refusalMessage(result,action){
   F5_PLAYER_VALUES_REQUIRED:'プレイヤー設定の鍋・バッグ・フィールドボーナスを確認してください。',
   F5_BERRY_OR_EX_MODEL_UNVERIFIED:'好物きのみやEXの週替わり効果を確認してください。',
   F5_M2_EVENT_POT_UNVERIFIED:'イベントの鍋容量条件を確認してください。',
-  F5_SKILL_HISTORY_CONFLICT:'保存済みの経過予測が、現在の計算による回収区間全体の予測を超えています。採用済みの作戦を保護するため、再提案を停止しました。次の回収時間帯に切り替わった後、現在庫を確認・保存して、もう一度再提案してください。',
-  F5_SKILL_HISTORY_UNVERIFIED:'保存済みの経過予測と現在の計算条件・回収区間を照合できないため、再提案を停止しました。次の回収時間帯に切り替わった後、現在庫を確認・保存して、もう一度再提案してください。',
+  F5_SKILL_HISTORY_UNVERIFIED:'保存済みの経過予測を照合できないため、採用済みの作戦を保護して提案を停止しました。',
   F5_PREP_SKILL_INPUT_INVALID:'準備スキルの入力を確認してください。',
   F5_PROPOSAL_CONTEXT_CHANGED:'提案後に条件・在庫が変更されました。再提案してください。',
   F5_ADOPTION_CHANGED_SINCE_REVIEW:'提案後に採用済み作戦が変更されました。再提案してください。',
@@ -771,6 +770,7 @@ async function frozenPlan(sel,clock,history=false){
  if(!saved||saved.weekStart!==c.weekStart||saved.eventId!==c.eventId)return null;
  const recipes=history&&Array.isArray(saved.slots)?saved.slots.flatMap(w=>
   /^[a-z][a-z0-9_]{0,79}$/.test(w?.recipeId||'')?[{id:w.recipeId}]:[]):deps.recipes;
+ if(original&&!store.planShape(original))return null;
  const invalid=partial?
   (partial.rootPlanRevision!==(original?.revision??null)||mid.shape(partial,clock,recipes)):
   store.planSourcesReason(original,clock,recipes);
@@ -1084,9 +1084,19 @@ async function models(){
  })).then(([snapshot,traits])=>({snapshot,traits})).catch(e=>{modelPromise=null;throw e;});
  return modelPromise;
 }
+let resetReady;
 async function synchronize(force=false){
  if(!storageReady())return;
  const id=++readToken,sel=selected();
+ if(!resetReady){
+  resetReady=Promise.resolve().then(()=>store.boxLock(()=>store.resetOldPlans(localStorage)));
+ }
+ try{await resetReady;}catch(_){
+  resetReady=null;bound=null;plan=null;
+  flash('保存された作戦を確認できません。再読み込みしてください。',true);
+  return;
+ }
+ if(id!==readToken)return;
  const clock=sel&&deps.weekClock.build(sel.weekStart,instant());
  if(clock?.phase==='ENDED'){
   const history=await frozenPlan(sel,clock,true);
@@ -1191,7 +1201,11 @@ async function synchronize(force=false){
    adopted.status==='STALE_ADOPTED'?['legacy']:fallback&&adopted.status==='BLOCKED'?['box']:[];
   if(fallback&&adopted.status==='BLOCKED'&&!differences.length)differences=['unavailable'];
   sleep=nights.status==='SLEEP_READY'?nights.teams:Array.from({length:7},()=>null);
-  error=adopted.status==='BLOCKED'?
+  const damaged=adopted.status==='BLOCKED'&&
+   ['F5_SKILL_HISTORY_UNVERIFIED','STORED_PLAN_INVALID_OR_FOREIGN'].includes(adopted.reason);
+  if(damaged)bound=null;
+  error=damaged?refusalMessage({reason:'F5_SKILL_HISTORY_UNVERIFIED'},'propose'):
+   adopted.status==='BLOCKED'?
    '採用済み作戦の個体を照合できません。開始後は採用済み個体をボックスに戻してください。':
    nights.status==='BLOCKED'?'睡眠編成の実個体照合に失敗しました。':
    !c.autoSleep&&nights.status==='SLEEP_READY'&&nights.teams.some(team=>
@@ -1372,7 +1386,7 @@ async function propose(){
     error='手動の睡眠編成に計算対象外の個体がいます。該当する個体を入れ替えるか、睡眠編成を自動にしてください。';return;
    }
    result=await runProposal(job,{context:{...c,excludedIndices:bound.excludedIndices},
-    options:{...options,previousWeekSleepIndices:null},models:mods});
+    options,models:mods});
   }else{
    if(plan?.frozen){error='以前の作戦の個体を照合できません。ボックスを復元してから再提案してください。';return;}
    // History fixes the team and elapsed credit. Reprice the remainder

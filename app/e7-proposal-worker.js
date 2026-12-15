@@ -4,7 +4,7 @@ importScripts(
  '../f1/f1-b-legal-build-v2.js','../f1/f1-b-base-rates-v1.js','../f1/f1-c-skill-values-v1.js',
  'e7-master-v122.js','e7-recipes-v122.js',
  '../f4/f4-chronological-core-v1.js','../f4/f4-f1b-roster-adapter-v1.js',
- '../f4/f4-b-game-week-v1.js','../f4/f4-b-e7-readonly-v1.js',
+ '../f4/f4-b-game-week-v1.js','../f4/f4-collection-v197.js','../f4/f4-b-e7-readonly-v1.js',
  '../f4/f4-c-healer-policy-v100.js','../f4/f4-c-diverse-candidates-v125.js',
  '../f4/f4-c-healer-search-v100.js','../f4/f4-c-cooking-skills-v102.js',
  '../f4/f4-m1-lite-energy-v128.js','../f4/f4-c-item-aware-rank-v101.js',

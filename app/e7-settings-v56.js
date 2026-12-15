@@ -127,6 +127,11 @@ function parseBackup(text){
   typeof value.exportedAt!=='string'||!Number.isFinite(Date.parse(value.exportedAt)))
   throw Error('ポケスリ作戦室のバックアップ形式ではありません。');
  validateRecords(value.records);
+ const store=window.PokeF4CRealStoreV112;
+ if(store){
+  const old=store.checkedPlans(value.records,true);
+  value.records=value.records.filter(r=>!old.has(r.key));
+ }
  // Normalize external backup ordering for deterministic verification and rollback.
  value.records.sort((a,b)=>a.key.localeCompare(b.key));
  return value;
@@ -148,6 +153,7 @@ function build(){
  dialog.setAttribute('aria-labelledby','e7-settings-title');
  dialog.innerHTML=[
   '<div class="settings-top"><h2 id="e7-settings-title">プレイヤー情報</h2>',
+  '<span id="e7-running-version" class="settings-muted" hidden></span>',
   '<button type="button" id="e7-settings-close" class="settings-close" aria-label="閉じる">×</button></div>',
   '<div class="settings-content">',
   '<section id="e7-player-settings" class="settings-section"><div class="settings-panel">',
@@ -213,6 +219,9 @@ function build(){
   // settings index with multiple accordions.
   $('e7-settings-title').textContent=
    section==='player'?'プレイヤー情報':'バックアップ・復元';
+  const version=$('e7-running-version');
+  version.textContent=section==='backup'?document.querySelector('meta[name="application-version"]')?.content??'':'';
+  version.hidden=!version.textContent;
   $('e7-player-settings').hidden=section!=='player';
   $('e7-backup-settings').hidden=section!=='backup';
   refresh();
@@ -337,10 +346,10 @@ function build(){
   open(event.data.section==='backup'?'backup':'player');
  });
  const store=window.PokeF4CRealStoreV112;
- if(store&&(store.undoPending(localStorage)||localStorage.getItem(store.BOX_PENDING)!==null))
-  void Promise.resolve(store.boxLock(async()=>{
+ if(store)void Promise.resolve(store.boxLock(async()=>{
    await store.recoverUndo(localStorage);
    store.recoverBox(localStorage,window.PokeF4CStableBoxIDs);
+   store.resetOldPlans(localStorage);
   })).catch(()=>{});
  window.E7Settings=Object.freeze({open,parseBackup,validateRecords,readStore});
 }

@@ -3,7 +3,7 @@ const {test}=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const read=p=>fs.readFileSync(path.resolve(__dirname,'..',p),'utf8');
 function load(p){
- const box={module:{exports:{}},globalThis:{}};
+ const box={module:{exports:{}},globalThis:{...require('./collection-host.cjs'),}};
  vm.runInNewContext(read(p),box,{filename:p,timeout:15000});
  return box.module.exports;
 }
@@ -53,9 +53,9 @@ test('v100: day rosters have exactly two healers morning, only main noon and eve
  assert.equal(result.weeklyEnergyCertified,false);
  assert.equal(result.writesSavedData,false);
  assert.equal(result.energyProxy,result.mealEnergyProxy+result.berryEnergyProxy);
- assert.deepEqual([...result.slots[0].team],previous);
+ assert.deepEqual([...result.slots[0].team],[]);
  assert.equal(result.slots[0].berryEnergyProxy,0);
- assert(result.slots[0].carryBerryExcludedProxy>0);
+ assert(result.slots[0].carryBerryExcludedProxy===0);
  for(let day=0;day<7;day++){
   const four=result.slots.slice(1+day*4,5+day*4);
   assert.deepEqual(Array.from(four,w=>w.slot),['morning','noon','evening','sleep']);
@@ -105,8 +105,7 @@ test('v100: official and EX-like unverified sources, sleep score and scenario ar
   'USER_HEALER_SLEEP_SCENARIO_REQUIRED');
  assert.equal(search.plan(make({healthScenario:'OBSERVED_REAL_HEALTH'}),deps).reason,
   'USER_HEALER_SLEEP_SCENARIO_REQUIRED');
- assert.equal(search.plan(make({previousWeekSleepTeam:null}),deps).reason,
-  'REAL_MANUAL_SLEEP_TEAMS_REQUIRED');
+ assert.equal(search.plan(make({previousWeekSleepTeam:null}),deps).status,'PROVISIONAL');
 });
 test('v100: recipe cannot use future help and no bag creates ingredients from nothing',()=>{
  const rows=roster.map((p,i)=>({

@@ -126,7 +126,7 @@ with sync_playwright() as pw:
     propose()
     state=stock(adopt(),'14:00')
     inv=json.loads(state[STOCK])
-    inv['currentInventory']['values']={k:30 for k in inv['currentInventory']['values']}
+    inv['currentInventory']['values']={k:(180 if 'リンゴ' in k else 20) for k in inv['currentInventory']['values']}
     state[STOCK]=json.dumps(inv)
     load(state,'14:00')
     roster[0].update(skillLevel=6,level=55)

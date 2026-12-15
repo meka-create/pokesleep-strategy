@@ -89,7 +89,7 @@ test('F4-B JST 04:00 is a 168h week, including distinct previous-Sunday and trun
  assert.equal(x.windows[0].state,'FUTURE');
  assert.equal(x.phase,'DURING');
  assert.equal(x.windows.reduce((v,w)=>v+w.hours,0),168);
- assert.equal(x.requiresPreviousWeekSleep,true);
+ assert.equal(x.requiresPreviousWeekSleep,false);
  assert.equal(x.weeklyEnergyCertified,false);
 });
 test('04:00 phase and in-window clock edges do not use UTC date or midnight',()=>{
@@ -158,7 +158,7 @@ test('mock U3 sleep team is not interpreted as a real box selection',()=>{
  const ok=f4b.buildNeutralInput(ctx,{...options,realNightTeamIndices:rows},params);
  assert.equal(ok.status,'READY',ok.message);
  assert.equal(ok.input.nightTeams.length,7);
- assert.deepEqual([...ok.input.previousWeekSleepTeam],['p0','p1','p2','p3','p4']);
+ assert.deepEqual([...ok.input.previousWeekSleepTeam],[]);
  assert.deepEqual([...ok.input.nightTeams[0]],['p0','p1','p2','p3','p4']);
  assert.equal(ok.input.initialInventory.apple,20);
  assert.equal(ok.input.eventSource,null);assert.equal(ok.weeklyEnergyCertified,false);
@@ -258,17 +258,17 @@ test('v93 refuses accidental 28-slot old F4-A engine use',()=>{
   weeklyEnergyCertified:false,writesSavedData:false,slots:[]})};
  assert.equal(f4b.reference(store,opts,dep).reason,'EXACT_CORE_CONTRACT');
 });
-test('v93 requires prior Sunday individual team even when automatic sleep is on',()=>{
+test('v197 ignores prior Sunday with auto sleep',()=>{
  const store=fixture({auto:true}),ctx=f4b.readContext(store,deps,instant);
  const fakeRoster={adapt:()=>({status:'READY',sourceCommit:'a'.repeat(40),
   profiles:Array.from({length:6},(_,i)=>({id:'p'+i}))})};
  const data={master,roster:fakeRoster,recipes:[{id:'test'}]};
  const options={neutralReferenceOnly:true,favoriteTypes:['water','fire','grass']};
- assert.equal(f4b.buildNeutralInput(ctx,options,data).reason,'PREVIOUS_WEEK_SLEEP_REQUIRED');
+ assert.equal(f4b.buildNeutralInput(ctx,options,data).status,'READY');
  assert.equal(f4b.buildNeutralInput(ctx,{...options,previousWeekSleepIndices:[0,0,1,2,3]},
-  data).reason,'PREVIOUS_WEEK_SLEEP_REQUIRED');
+  data).status,'READY');
  assert.equal(f4b.buildNeutralInput(ctx,{...options,previousWeekSleepIndices:[0,1,2,3,99]},
-  data).reason,'PREVIOUS_WEEK_SLEEP_REQUIRED');
+  data).status,'READY');
 });
 
 test('v154 sleep-only read never needs event conditions, inventory or player and never manufactures rows',()=>{

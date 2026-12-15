@@ -2,7 +2,7 @@
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const load=p=>{
- const scope={module:{exports:{}},globalThis:{}};
+ const scope={module:{exports:{}},globalThis:{...require('./collection-host.cjs'),}};
  vm.runInNewContext(fs.readFileSync(path.resolve(__dirname,'..',p),'utf8'),
   scope,{filename:p,timeout:15000});
  return scope.module.exports;
@@ -92,7 +92,7 @@ test('v127: Amber Valley chooses strong healer pair, never Lv1 Berry Juice heale
    status:'READY',sourceCommit:'a'.repeat(40),
    input:{profiles:roster,recipes:Array.from({length:81},(_,i)=>({id:'recipe'+i})),
     nightTeams:opts.realNightTeamIndices.map(t=>t.map(i=>'p'+i)),
-    previousWeekSleepTeam:opts.previousWeekSleepIndices.map(i=>'p'+i),
+    previousWeekSleepTeam:[],
     eventSource:null,autoSleep:false}
   })},
   itemRank:{rank:inp=>{
@@ -135,7 +135,7 @@ test('v127: no sufficiently leveled healer pair fails closed rather than picking
   skillValues,
   bridge:{buildNeutralInput:(c,o)=>({status:'READY',sourceCommit:'a'.repeat(40),
    input:{profiles:roster,nightTeams:o.realNightTeamIndices.map(team=>team.map(i=>'p'+i)),
-    previousWeekSleepTeam:o.previousWeekSleepIndices.map(i=>'p'+i),
+    previousWeekSleepTeam:[],
     recipes:Array.from({length:81},(_,i)=>({id:'recipe'+i})),eventSource:null}
   })},
   itemRank:{rank:()=>{throw Error('Must not rank invalid healer')}},

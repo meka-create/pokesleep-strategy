@@ -1434,7 +1434,11 @@ def main():
         reconfirm.locator('#review-adopt').click()
         reconfirm.wait_for_function('k=>Boolean(localStorage.getItem(k))',arg=breakfast_key)
         original_f5=reconfirm.evaluate('k=>JSON.parse(localStorage.getItem(k))',breakfast_key)
-        assert original_f5['breakfastUse']['used']['とくせんリンゴ']==86
+        # +200 covers all 178 apples. Do not fill from the later recipe reserve.
+        needs=reconfirm.evaluate('''slots=>slots.map(w=>
+          PokeRecipes.find(r=>r.id===w.recipeId)?.requirements.apple??0)''',original_f5['slots'])
+        used=original_f5['breakfastUse']['used']['とくせんリンゴ']
+        assert needs[1]>0 and used in (needs[1],max(needs[1],178-sum(needs[2:]))), (needs,used)
         assert 'ACTUAL_PREP_SKILLS' not in original_f5['planningBasis']
         shell_f5=origin+'/?previewNow=2026-11-16T07:49&tab=prep'
         reconfirm.goto(shell_f5,wait_until='domcontentloaded')
@@ -1503,56 +1507,34 @@ def main():
             return saved
         confirmed_replan('11:59')
         f5view.locator('#review-cancel').click()
-        reconfirm.evaluate('''k=>{
-          const p=JSON.parse(localStorage.getItem(k));
-          p.slots[1].energyForecast.knownBefore.skill=1000000;
-          localStorage.setItem(k,JSON.stringify(p));
-        }''',breakfast_key)
-        protected_raw=protected_records()
-        reconfirm.reload(wait_until='domcontentloaded')
-        reconfirm.locator('#tab-plan').click()
-        replan.click()
-        expect(f5view.locator('#e3-warning')).to_contain_text(
-            '保存済みの経過予測が、現在の計算による回収区間全体の予測を超えています。採用済みの作戦を保護するため、再提案を停止しました。次の回収時間帯に切り替わった後、現在庫を確認・保存して、もう一度再提案してください。',timeout=30000)
-        expect(f5view.locator('#review-dialog')).to_be_hidden()
-        assert_bottom_warning(f5view)
-        assert protected_records()==protected_raw
+        good=protected_records()
+        for mutation in ('elapsed','time','missing'):
+            reconfirm.evaluate("""([k,raw,mutation])=>{
+              const p=JSON.parse(raw);
+              if(mutation==='elapsed')p.slots[1].energyForecast.knownBefore.skill=1000000;
+              if(mutation==='time')p.slots[2].energyForecast.from='invalid-origin';
+              if(mutation==='missing')for(const w of p.slots)delete w.energyForecast;
+              localStorage.setItem(k,JSON.stringify(p));
+            }""",[breakfast_key,good[0],mutation])
+            protected_raw=protected_records()
+            for stamp in ('11:59','12:00'):
+                reconfirm.goto(shell_f5.replace('07:49',stamp),wait_until='domcontentloaded')
+                reconfirm.locator('#tab-plan').click()
+                expect(f5view.locator('#e3-warning')).to_contain_text('保存済みの経過予測を照合できない',timeout=10000)
+                expect(f5view.locator('#review-dialog')).to_be_hidden()
+                expect(f5view.locator('#e3-next')).to_be_hidden()
+                assert protected_records()==protected_raw
+        reconfirm.evaluate('([k,raw])=>localStorage.setItem(k,raw)',[breakfast_key,good[0]])
         confirmed_replan('12:00')
         f5view.locator('#review-adopt').click()
         reconfirm.wait_for_function('k=>JSON.parse(localStorage.getItem(k)).anchorIndex===2',arg=breakfast_key)
         reconfirm.reload(wait_until='domcontentloaded')
         recovered=json.loads(protected_records()[0])
-        assert recovered['slots'][1]['energyForecast']==json.loads(protected_raw[0])['slots'][1]['energyForecast']
+        assert recovered['slots'][1]['energyForecast']==json.loads(good[0])['slots'][1]['energyForecast']
         assert recovered['actualObservedCount']==0
-        print('X01-R2 Chromium: control, conflict warning, unchanged storage, next collection adoption and reload PASS')
-        # X01-R3: a malformed forecast is not an old plan without a ledger.
-        reconfirm.evaluate('''k=>{
-          const p=JSON.parse(localStorage.getItem(k));
-          p.slots[2].energyForecast.from='invalid-origin';
-          localStorage.setItem(k,JSON.stringify(p));
-        }''',breakfast_key)
-        damaged_raw=confirmed_replan('17:59')
-        expect(f5view.locator('#e3-warning')).to_contain_text(
-            '保存済みの経過予測と現在の計算条件・回収区間を照合できないため、再提案を停止しました。',timeout=30000)
-        expect(f5view.locator('#review-dialog')).to_be_hidden()
-        assert protected_records()==damaged_raw
-        f5view.locator('#e161-energy-toggle').click()
-        expect(f5view.locator('#e159-adopted-energy .forecast-total')).to_have_text('—')
-        confirmed_replan('18:00')
-        f5view.locator('#review-adopt').click()
-        reconfirm.wait_for_function('k=>JSON.parse(localStorage.getItem(k)).anchorIndex===3',arg=breakfast_key)
-        reconfirm.reload(wait_until='domcontentloaded')
-        reconfirm.locator('#tab-plan').click()
-        f5view.locator('#e161-energy-toggle').click()
-        energy=f5view.locator('#e159-adopted-energy')
-        expect(energy).to_contain_text('残期間予測総エナジー')
-        expect(energy.locator('.forecast-total')).not_to_have_text('—')
-        restored=json.loads(protected_records()[0])
-        assert restored['slots'][2]['energyForecast']==json.loads(damaged_raw[0])['slots'][2]['energyForecast']
-        assert restored['actualObservedCount']==0
-        print('X01-R3 Chromium: damaged ledger blocked, protected history, remaining forecast after reload PASS')
+        print('19B2-I03 Chromium: damaged history stays blocked across lunch, verified data reloaded PASS')
         reconfirm_context.close()
-        print('F-I01 Chromium: 178 apples / 86 breakfast, same-count reconfirmation, partial undo and new F5 PASS')
+        print('F-I01 Chromium: 178 apples / protected recipe reserve, same-count reconfirmation, partial undo and new F5 PASS')
 
         # Maintenance 14: same real F4/F5 entry points, with a verified
         # independent omitted multiplier and a scoped source update.

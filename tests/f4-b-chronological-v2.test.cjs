@@ -42,7 +42,7 @@ test('F4-B exact clock calculates 29 windows, 21 meals, previous Sunday tail, fi
  assert.equal(x.slots.length,29);
  assert.equal(x.slots[0].source,'PREVIOUS_WEEK_SLEEP');
  assert.equal(x.slots[0].hours,3.5);assert.equal(x.slots[0].mealEnergy,0);
- assert.deepEqual([...x.slots[0].team],previous);
+ assert.deepEqual([...x.slots[0].team],[]);
  assert.equal(x.slots[28].source,'FINAL_NIGHT_TRUNCATED');
  assert.equal(x.slots[28].hours,4);
  assert.deepEqual([...x.slots[28].team],nights[6]);
@@ -63,7 +63,7 @@ test('carry berries explicitly excluded from new-week energy; 29 window sum acco
  const x=exact.plan(input(),deps);
  assert.equal(x.status,'PROVISIONAL');
  assert.equal(x.slots[0].berryEnergyProxy,0);
- assert(x.slots[0].carryBerryExcludedProxy>0);
+ assert(x.slots[0].carryBerryExcludedProxy===0);
  assert.equal(x.slots.slice(1).every(s=>s.carryBerryExcludedProxy===0),true);
  assert.equal(x.energyProxy,x.mealEnergyProxy+x.berryEnergyProxy);
  assert.equal(x.carryBerryExcludedProxy,Math.round(x.slots[0].carryBerryExcludedProxy));
@@ -115,15 +115,13 @@ test('Sunday pot double enables recipe that cannot fit weekday or Saturday pot',
  assert(x.slots.filter(r=>r.day<6&&r.recipeId==='large').length===0);
  assert(x.slots.filter(r=>r.day===6&&r.recipeId==='large').length>=1);
 });
-test('invalid source, invalid carry team and manual nights are BLOCKED',()=>{
+test('invalid source and manual nights are blocked, prior team ignored',()=>{
  assert.equal(exact.plan(input({eventSource:{id:'official-event'}}),deps).reason,
   'EVENT_MODEL_NOT_CONNECTED');
  assert.equal(exact.plan(input({eventMode:undefined}),deps).reason,
   'EVENT_MODEL_NOT_CONNECTED');
- assert.equal(exact.plan(input({previousWeekSleepTeam:null}),deps).reason,
-  'PREVIOUS_WEEK_SLEEP_TEAM_REQUIRED');
- assert.equal(exact.plan(input({previousWeekSleepTeam:['p0','p0','p1','p2','p3']}),deps).reason,
-  'PREVIOUS_WEEK_SLEEP_TEAM_REQUIRED');
+ assert.equal(exact.plan(input({previousWeekSleepTeam:null}),deps).status,'PROVISIONAL');
+ assert.equal(exact.plan(input({previousWeekSleepTeam:['p0','p0','p1','p2','p3']}),deps).status,'PROVISIONAL');
  assert.equal(exact.plan(input({nightTeams:[...nights.slice(0,6)]}),deps).reason,
   'VERIFIED_MANUAL_NIGHTS_REQUIRED');
  assert.equal(exact.plan(input({nightTeams:[...nights.slice(0,6),['p0','p0','p1','p2','p3']]}),deps).reason,
