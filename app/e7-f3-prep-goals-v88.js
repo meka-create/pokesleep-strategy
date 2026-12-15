@@ -101,28 +101,9 @@ async function refreshProduction(ctx,base,token){
    lastRequestedToken=0;
    productionBody.textContent='ボックスが変更されました。候補を開き直してください。';return;
   }
-  let result;
-  if(ctx.event.ex||ctx.event.official){
-   const lite=window.PokeM1LiteEnergyV128,master=window.PokeMaster,event=ctx.event;
-   const roster=window.PokeF4F1RosterAdapter.adapt({items:box.items,camp:ctx.camp,
-    fieldBonus:0,favoriteTypes:event.favoriteTypes,forIngredientRecommendations:true},{...deps,master});
-   const adjusted=roster.status==='READY'?
-    lite.withEvent(window.PokeF4F1RosterAdapter.automatic(roster.profiles,excludedIndices),
-     event,window.PokeF1SkillValues):roster;
-   if(adjusted.status!=='ROSTER_READY'){
-    productionBody.textContent='イベント条件で食材生産候補を照合できません。';return;
-   }
-   const byIngredient={};
-   for(const [food,needed] of Object.entries(base.demand)){
-    if(!needed)continue;
-    byIngredient[food]=adjusted.profiles.map(p=>{
-     const rate=p.ratesByTeammateBonus[0];
-     return {index:Number(p.id.slice(1)),yield:(rate.ingredientCountsPerHelp[food]||0)/rate.helpSeconds};
-    }).filter(p=>p.yield>0).sort((a,b)=>b.yield-a.yield||a.index-b.index)
-     .slice(0,3).map(p=>p.index);
-   }
-   result={status:'PROVISIONAL',byIngredient};
-  }else result=bridge.recommend({items:box.items,excludedIndices,camp:ctx.camp,
+  // Stock goals belong to the target event. Collectors always use
+  // ordinary-week production with the user's camp setting.
+  const result=bridge.recommend({items:box.items,excludedIndices,camp:ctx.camp,
    targetIngredients:base.demand},deps);
   if(token!==renderToken)return;
   showRecommendations(result,box.items);

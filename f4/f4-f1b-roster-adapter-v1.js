@@ -97,7 +97,7 @@
        // state replay. F4-A/B normalizeProfiles ignores these extra fields.
        berryItemsPerHelp:rate.berryProbabilityPerHelp*rate.berryCountPerBerryHelp,
        berryCountPerBerryHelp:rate.berryCountPerBerryHelp,
-       carryLimit:rate.carryLimit,
+       carryLimit:rate.carryLimit,baseCarryLimit:rate.baseCarryLimit,
        skillProbabilityPerEligibleHelp:rate.mainSkillProbabilityPerEligibleHelp,
        selectedMainSkillLevel:rate.selectedMainSkillLevel
       });
@@ -124,6 +124,7 @@
      ...(drawPool?.every(key=>FOOD.has(key))&&new Set(drawPool).size===3?
       {ingredientDrawPool:drawPool}:{}),
      carryLimit:ratesByTeammateBonus[0].carryLimit,
+     baseCarryLimit:ratesByTeammateBonus[0].baseCarryLimit,goodCamp:input.camp,
      // Skill probability is not a trigger or an automatically applied effect.
      skillProbabilityPerEligibleHelp:ratesByTeammateBonus[0].skillProbabilityPerEligibleHelp,
      selectedMainSkillLevel:ratesByTeammateBonus[0].selectedMainSkillLevel});

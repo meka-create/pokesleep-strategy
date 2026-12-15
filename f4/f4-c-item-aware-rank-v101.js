@@ -373,7 +373,7 @@
       // not as collectable ingredients or eligible skill procs.
       const berryUnit=r.berryItemsPerHelp?
        r.berryEnergyPerHelp/r.berryItemsPerHelp:0;
-      const sneakyEnergy=(1-accepted)*n*r.berryCountPerBerryHelp*berryUnit;
+      const sneakyEnergy=(1-accepted)*n*(r.baseYield??r).berryCountPerBerryHelp*berryUnit;
       if(w.source==='PREVIOUS_WEEK_SLEEP')carry+=sneakyEnergy;
       else {sneaky+=sneakyEnergy;windowSneaky+=sneakyEnergy;}
       h.skillStock=r.skillProbabilityPerEligibleHelp===null?null:

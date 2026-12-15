@@ -185,7 +185,7 @@
       const raw=p.ratesByTeammateBonus[bonus];
       const items=raw.berryItemsPerHelp+foods.reduce((n,k)=>n+r.ingredientCountsPerHelp[k],0);
       if(items>0)collected=Math.min(helps,p.carryLimit/items);
-      berries+=(helps-collected)*raw.berryCountPerBerryHelp*p.berryEnergyPerItem;
+      berries+=(helps-collected)*(raw.baseYield??raw).berryCountPerBerryHelp*p.berryEnergyPerItem;
      }
      berries+=collected*r.berryEnergyPerHelp;
      for(const k of foods)expected[k]+=collected*r.ingredientCountsPerHelp[k];

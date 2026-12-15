@@ -104,7 +104,8 @@ test('M3 UI / M15-G: event-aligned recipe goals and protected asynchronous recom
  assert(html.indexOf('f3-m3-event-v131.js')<html.indexOf('e7-prep-settings-v120.js'));
  assert.match(settings,/PokeF3M3EventV131\?\.resolve/);
  assert.match(goals,/PokeF3M3EventV131\?\.resolveSaved/);
- assert.match(goals,/lite\.withEvent\(window\.PokeF4F1RosterAdapter\.automatic\(roster\.profiles,excludedIndices\)/);
+ assert.match(goals,/bridge\.recommend\(\{items:box\.items,excludedIndices,camp:ctx\.camp,\s*targetIngredients:base\.demand\},deps\)/);
+ assert.doesNotMatch(goals,/\.withEvent\(/);
  assert.match(goals,/if\(token!==renderToken\)return/);
  assert.match(goals,/verifiedLedger!==undefined/);
  assert.doesNotMatch(goals,/applyAdoptedOpening|PokeF3AdoptedOpeningV124/);

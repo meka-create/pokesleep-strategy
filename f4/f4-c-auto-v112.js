@@ -153,7 +153,7 @@
    const casts=skillValues?.windowStock?.(p,rate,helps)?.mean;
    const berryUnit=rate.berryItemsPerHelp>0?rate.berryEnergyPerHelp/rate.berryItemsPerHelp:0;
    const berries=helps*(accepted*rate.berryEnergyPerHelp+
-    (accepted<1?(1-accepted)*rate.berryCountPerBerryHelp*berryUnit:0));
+    (accepted<1?(1-accepted)*(rate.baseYield??rate).berryCountPerBerryHelp*berryUnit:0));
    const effect=skillValues?.skillValue?.(p.skillCode,p.selectedMainSkillLevel,
     {fieldBonusPercent:fieldBonus});
    const direct=['Charge Strength S','Charge Strength M',

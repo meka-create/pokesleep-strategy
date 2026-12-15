@@ -244,6 +244,15 @@
  function skillLevelBonus(p,event){
   return (applies(p,event)?event.skillLevel:0)+Number(event.ex?.types[0]===p.pokemonType&&!!event.ex);
  }
+ // Multiply the verified decimal multiplier as a fraction so an exact
+ // integer (e.g. 25 * 1.12) is never rounded up twice.
+ function adjustedCarry(base,add,mul,camp){
+  const n=(base+add)*(camp?6:1),d=camp?5:1;
+  if(mul===1)return Math.ceil(n/d);
+  const [whole,part='']=String(mul).split('.');
+  const divisor=BigInt(d)*10n**BigInt(part.length);
+  return Number((BigInt(n)*BigInt(whole+part)+divisor-1n)/divisor);
+ }
  function withEvent(profiles,event,skillValues){
   if(event?.status!=='EVENT_READY'||!Array.isArray(profiles))
    return fail('M1_EVENT_ROSTER_MISSING');
@@ -340,12 +349,22 @@
      next.berryEnergyPerHelp=r.berryEnergyPerHelp*ratio;
     }
     if(berryMultiplier!==2)next.berryEnergyPerHelp=next.berryItemsPerHelp*unit;
+    // Only regular helps receive quantity bonuses. Keep the original
+    // rolls and counts, but price them at the applicable berry unit.
+    if(ingredientBonus>0||(affected&&event.berry>0)){
+     next.baseYield={berryCountPerBerryHelp:r.berryCountPerBerryHelp,
+      berryItemsPerHelp:r.berryItemsPerHelp,ingredientCountsPerHelp:r.ingredientCountsPerHelp,
+      berryEnergyPerHelp:berryMultiplier===2?r.berryEnergyPerHelp:r.berryItemsPerHelp*unit};
+    }
     rates.push(next);
    }
    let carry=p.carryLimit;
    if(Number.isSafeInteger(carry)){
     const add=event.globalCarryLimitAdd+(affected?event.carryLimitAdd:0)+(main?ex.mainCarry:0);
-    carry=Math.min(2000,Math.ceil((carry+add)*(affected?event.carryLimitMul:1)));
+    const base=p.baseCarryLimit??carry;
+    if(!Number.isSafeInteger(base)||base<1||(p.goodCamp&&p.baseCarryLimit==null))
+     return fail('M1_CARRY_SOURCE_UNVERIFIED');
+    carry=Math.min(2000,adjustedCarry(base,add,affected?event.carryLimitMul:1,p.goodCamp));
    }
    list.push({...p,selectedMainSkillLevel:nextLevel,
     berryEnergyPerItem:unit,carryLimit:carry,ratesByTeammateBonus:rates,

@@ -275,15 +275,24 @@
   const helpers=team.filter(p=>p.helpingBonus).length;
   const food={};
   let berry=0;
-  for(const member of team){
-   const rate=member.ratesByTeammateBonus[helpers-Number(Boolean(member.helpingBonus))];
-   const items=(rate.berryItemsPerHelp||0)+Object.values(rate.ingredientCountsPerHelp).reduce((a,b)=>a+b,0);
-   // Extra items have their own 999-item allowance. Normal pocket contents
-   // and next-proc probability remain independent of these bonus helps.
-   const count=Math.min(everyone+totalPulse-(excluded.get(member.id)||0),items>0?999/items:Infinity);
+  function itemsPerHelp(rate){
+   return (rate.berryItemsPerHelp||0)+Object.values(rate.ingredientCountsPerHelp).reduce((a,b)=>a+b,0);
+  }
+  function add(rate,count){
    berry+=count*rate.berryEnergyPerHelp;
    for(const [key,n] of Object.entries(rate.ingredientCountsPerHelp))
     if(n>0)food[key]=(food[key]||0)+count*n;
+  }
+  for(const member of team){
+   const rate=member.ratesByTeammateBonus[helpers-Number(Boolean(member.helpingBonus))];
+   // Heal Pulse keeps its existing regular-help yield. Share the 999
+   // extra-item limit proportionally even when both kinds are present.
+   const pulse=totalPulse-(excluded.get(member.id)||0);
+   const extra=rate.baseYield??rate;
+   const items=everyone*itemsPerHelp(extra)+pulse*itemsPerHelp(rate);
+   const scale=items>999?999/items:1;
+   if(everyone)add(extra,everyone*scale);
+   if(pulse)add(rate,pulse*scale);
   }
   return {berry,food};
  }
