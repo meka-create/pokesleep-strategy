@@ -1,5 +1,24 @@
 # ポケスリ作戦室・正式ロードマップ（2026-11-20更新／中級者向け軽量版）
 
+## 20-D反映・開発順（2026-12-15 JST）
+
+**保守20-A〜D完了。v194仕様整合性FAIL。修正8件・再評価2件をユーザー決定。製品未変更。** [監査結果・採否正本](MAINTENANCE_20_SPEC_ALIGNMENT_AUDIT_20261215.md) ／ [保守19計画](MAINTENANCE_19_COLLECTION_MODEL_20261215.md) ／ [#370](https://github.com/meka-create/pokesleep-strategy/issues/370)。以下を旧「20-A未着手」「次は19-A」より優先。
+
+### 実施順・担当・公開単位（管理案、製品実行・公開承認は別）
+
+| 順 | 作業と担当案 | 独立確認・完了条件 |
+|---|---|---|
+| 1 | N06 最優先・単独PR/先行公開候補。Local Astra 6.3 High | 別Local Astra Highで生成・手動・差替え・採用・旧保存境界と合法対照 |
+| 2 | N01＋N10 同一PR。Local Astra 6.3 High | 別Local Astra Highで通常/追加/いつ育の個数・単価、イベント/EX、所持上限前後を独立計算 |
+| 3 | N08 推薦限定・別PR。Local Sol Medium | 別Local Astra Mediumで推薦不変・除外・備蓄維持。2・3は独立検証後の同時公開候補。遅延時は分離し19を妨げない |
+| 4 | 保守19 A〜F。N07/B・N09/B・N02/B・N03/Cを含む。管理Chat、Local Astra 6.3 High | 19-C仕様承認→D1/D2→E横断・数値別担当→F単独公開・実機受入。N01/N10の影響も再確認 |
+| 5 | 管理Chat＋Local Astra Highで19後の限定再評価 | N04必須、N05長時間満杯時のみ詳細、S08-B必要性から。自動実装なし。S02/03/04/05/08-A/11/12は回収依存分だけ |
+| 6 | 保守17第6〜8工程へ復帰。Local Sol Medium、計算・保存はAstra High候補 | S01/S10準備と作戦分離、S07旧鍋0/1/2表示のみ完全撤去、S09 A/B/C/E/F/G採用・D維持。独立検証後に19と別公開。S06不採用、15-G控除廃止を維持 |
+
+S08-Bは有益な場合だけ追加1体/複数体の有限比較。旧モデル改善率を外挿しない。各公開候補で変更影響を独立照合し、最終候補で全採用項目の証跡を集約、未確認の組合せだけ追加検証。実装と独立担当を分け、修正後は元監査担当が限定再検証。製品公開は承認・固定候補CI・main CI・公開入力・Pages・実配信・Pixel 7a受入を区別。文書のみ簡易CI。次の製品工程候補はN06、未着手。
+
+---
+
 ## 最新管理確定：保守20全面整合性監査を先行（2026-12-15 JST）
 
 **正式製品v194は不変。保守19の確定回収仕様を維持し、保守20-A〜Dの全面整合性監査を先行する。** [保守20 Issue #370](https://github.com/meka-create/pokesleep-strategy/issues/370) ／ [具体監査計画](MAINTENANCE_20_SPEC_ALIGNMENT_AUDIT_20261215.md) ／ [保守19 Issue #368](https://github.com/meka-create/pokesleep-strategy/issues/368)。ユーザーは20-A実行直前までの準備を承認し、その直前に管理Chatを引継ぐ。20-A以降の実作業は未着手。
