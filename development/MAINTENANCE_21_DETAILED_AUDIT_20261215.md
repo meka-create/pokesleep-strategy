@@ -1,5 +1,7 @@
 # 6大工程の実行計画・保守21 詳細整合性監査（2026-12-15 JST）
 
+**第4工程の現在地（2026-12-15 JST）**　[19-C正式確定仕様](MAINTENANCE_19_C_APPROVED_SPEC_20261215.md)が旧計画・監査時の案・試作条件に優先。19-A管理PASS、19-B条件付きPASS、19-B2管理PASS、19-C管理PASS（5グループ22項目・追加3件承認、未決0）。v196維持。次は19-D1/D2一括実装（未着手）。 監査時のFAILを維持。ヒーラー比較は完了しA維持、C・D不採用。
+
 [正式ロードマップ](ROADMAP_CURRENT.md) ／ [保守21 #373](https://github.com/meka-create/pokesleep-strategy/issues/373) ／ [保守20台帳](MAINTENANCE_20_SPEC_ALIGNMENT_AUDIT_20261215.md) ／ [保守19計画](MAINTENANCE_19_COLLECTION_MODEL_20261215.md)
 
 本ツールは中級者向けにベター〜ベストな作戦を提案する軽量ツールである。
@@ -8,7 +10,7 @@
 
 計画登録時の管理main 1479927928dc41bc0bc4fe587b9e7a509916d84d（#372）、製品v194。登録後の更新（2026-12-15 JST）　第1工程完了。[v195完了記録](MAINTENANCE_20_SPEC_ALIGNMENT_AUDIT_20261215.md#n06-v195)。21-Aの基準製品は受入済みv195（848f7160fec18c80cde48d6654131d6f78028e3e）。各工程開始時に最新管理mainと対象製品を区別し、変更分と再利用可能な証跡を確認する。21の実査はN06の受入後の製品を基準にする。
 
-第3工程はv196で完了。[第3工程の完了記録](ROADMAP_CURRENT.md#v196)を参照。次は第4工程（保守19）。
+第3工程はv196で完了。[第3工程の完了記録](ROADMAP_CURRENT.md#v196)を参照。第4工程の進捗は冒頭参照。
 
 ## 実施単位と担当
 
