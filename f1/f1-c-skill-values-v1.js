@@ -136,12 +136,12 @@
  const HEAL_PULSE_HELPS=Object.freeze([1,2,2,3,4,4]);
  const TEAM_HELPS=new Set(['Helper Boost','Extra Helpful S','Energizing Cheer S (Heal Pulse)']);
  const usesTeamHelps=p=>TEAM_HELPS.has(p?.skillCode);
- // Preserve legacy non-support sleep lineups (including shard Mew).
- // The newly eligible Mew choices all have an estimated numeric rate.
+ // The roster adapter derives membership solely from the pinned Pokedex ID.
+ // Latios is not supported. Only the exact Latias/Latios pair is exempt.
  function legalSpecialTeam(team){
   const special=team.filter(p=>p?.specialTeamMember===true);
-  return special.length<=1||!special.some(p=>usesTeamHelps(p)||
-   (p.speciesId===151&&Number.isFinite(p.skillProbabilityPerEligibleHelp)));
+  return special.length<=1||special.length===2&&
+   special.some(p=>p.speciesId===380)&&special.some(p=>p.speciesId===381);
  }
  function teamHelpQuantity(actor,team){
   if(!usesTeamHelps(actor))return 0;
