@@ -1,5 +1,9 @@
 # 保守20：設計方針・実運用・仕様・実装・試験の全面整合性監査（2026-12-15 JST）
 
+## 第3工程反映（2026-12-15 JST）
+
+N01 B・N10 B・N08 Aはv196で実装・独立検証・公開・実機受入完了。[第3工程の完了記録](ROADMAP_CURRENT.md#v196)を参照。保守20の修正採用8件中、N06を含む4件が完了。第4工程にN02・N03・N07・N09、第5工程にN04・条件付きN05の再評価を残す。M21-I01は保守21で集計する。
+
 ## N06 v195
 
 **2026-12-15 JST　第1工程完了・安定版確定。** [PR #376](https://github.com/meka-create/pokesleep-strategy/pull/376) でスキル依存例外を廃止し、種族に基づく生成・採用時の制限と未来の違反手動枠の修正案内を反映。BOX・既存履歴・引継ぎACTIVEを保護。製品commit `848f7160fec18c80cde48d6654131d6f78028e3e`、独立検証済み候補と同一tree `740449a78c71e275a097d301b4fc908964b21cd2`。
@@ -7,7 +11,7 @@
 - 1-A 限定回帰155件合格。1-B 独立比較39件、8構成344枠で違反なし、直接拒否13件で保存書込みなし。実ブラウザーでコピー・置換・復旧を確認。指摘0件で1-C省略。
 - 1-D [PR回帰](https://github.com/meka-create/pokesleep-strategy/actions/runs/49507679307)・[main回帰](https://github.com/meka-create/pokesleep-strategy/actions/runs/49508691798) 各832/832、[公開入力](https://github.com/meka-create/pokesleep-strategy/actions/runs/49508691840) 5/5・96資産、[Pages](https://github.com/meka-create/pokesleep-strategy/actions/runs/49508688648) 成功。
 - 1-E Local実配信照合報告で通常96・キャッシュ回避96・別枠10の計202/202一致。1-F ユーザー報告でPixel 7a（Android 17、PWA）の代表受入5/5合格。更新・保存維持、BOX、手動睡眠制限、作戦提案・週間表示、オフライン起動を受入。
-- 修正採用8件中N06の1件完了。第3工程にN01・N10・N08、第4工程にN02・N03・N07・N09、第5工程にN04・条件付きN05の再評価を残す。次は保守21-A。以下の実装0件と仕様整合性FAILはv194監査終了時点の記録。
+- v195時点で修正採用8件中N06の1件完了。第3工程にN01・N10・N08、第4工程にN02・N03・N07・N09、第5工程にN04・条件付きN05の再評価を残す。その後、保守21-A〜Eを完了。以下の実装0件と仕様整合性FAILはv194監査終了時点の記録。
 
 ## 20-A〜D 完了記録（2026-12-15 JST）
 
