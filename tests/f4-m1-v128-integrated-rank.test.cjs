@@ -3,7 +3,7 @@ const oracle=require('./f13-oracle.cjs');
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 function load(p){
- const mod={module:{exports:{}},globalThis:{}};
+ const mod={module:{exports:{}},globalThis:{...require('./collection-host.cjs'),}};
  vm.runInNewContext(fs.readFileSync(path.resolve(__dirname,'..',p),'utf8'),mod,
   {filename:p,timeout:15000});return mod.module.exports;
 }
@@ -43,8 +43,8 @@ function fixture(dish){
   nightTeams:Array.from({length:7},()=>['p0','p2','p3','p4','p5']),
   previousWeekSleepTeam:['p0','p2','p3','p4','p5'],
   beamWidth:4,dayCandidateCount:4,
-  collectionScenario:'ASSUMED_AT_0730_1200_1800',
-  initialHeldScenario:'EMPTY_AT_0400_ASSUMED',
+  collectionScenario:'DAILY_EIGHT_COLLECTIONS',
+  initialHeldScenario:'EMPTY_AT_0730',
   skillScenario:'CAPPED_EXPECTED_DIRECT_ONLY',
   criticalScenario:'BASE_10_30_EXPECTATION',
   m1Mode:'M1_LIGHTWEIGHT_EVENT_V128',
@@ -275,9 +275,9 @@ test('C13-03-01 F4: collected magnet reference is separate from forecast, bag an
   const run=mean=>ranker.rank({...input,magnetMean:mean},{...deps,search:fixed});
   const unpriced=run(null),priced=run(143.15);
   for(const result of [unpriced,priced])assert.equal(result.status,'PROVISIONAL',result.reason);
-  // Seven lunches, seven dinners and six following breakfasts.
-  const casts=7*(oracle(10,.1,1).mean+oracle(6/.45,.1,1).mean)+6*oracle(6/.45+7.5,.1,1).mean;
-  // Monday's prior-week carry and the uncollected final night are excluded.
+  // Each stock saturates independently. Six full nights are collected.
+  const casts=7*[2.5,2,3,3,2,2,2].reduce((n,h)=>n+oracle(h/.45,.1,1).mean,0)+
+   6*oracle((200/.45+200/.52+50/.58)/60,.1,1).mean;
   assert(Math.abs(priced.ingredientMagnetReferenceExpected-casts*amount*143.15)<.001);
   assert(Math.abs(unpriced.ingredientMagnetUnpricedExpected-casts)<.001);
   assert.equal(priced.ingredientMagnetUnpricedExpected,0);
@@ -308,7 +308,7 @@ test('C13-03-01 F4: real search, withoutExtras and auto sleep use magnet referen
  for(const result of [old,priced])assert.equal(result.status,'PROVISIONAL',result.reason);
  const count=result=>result.slots.filter(w=>w.slot!=='sleep'&&w.team.includes('p7')).length;
  assert(count(priced)>count(old));
- assert(!priced.slots[27].team.includes('p7'),'uncollected terminal magnet must not displace stronger berry producer');
+ assert(priced.slots[27].team.includes('p7'),'Sunday evening is collected through midnight');
  assert(priced.slots.slice(1,27).some(w=>w.slot!=='sleep'&&w.team.includes('p7')));
  assert(priced.ingredientMagnetReferenceExpected>0);
  assert(priced.withoutExtras.ingredientMagnetReferenceExpected>0);
@@ -352,7 +352,7 @@ test('C13-03-01: regular and both EX use already-adjusted skill level/rate, no f
 
 test('I01/I02: actual game-week collection boundaries distinguish current production from carry',()=>{
  const t=clock.build('2026-11-16','2026-11-22T18:00:00+09:00');
- const expected=Array.from({length:29},(_,i)=>i>=1&&i<=26);
+ const expected=Array.from({length:29},(_,i)=>i>=1&&i<=27);
  assert.deepEqual(Array.from(t.windows,(_,i)=>clock.hasCurrentWeekCollection(t,i)),expected);
  assert.equal(t.windows[26].endsAt,'2026-11-22T09:00:00.000Z');
  assert.equal(t.windows[27].startsAt,t.windows[26].endsAt);
@@ -362,7 +362,7 @@ test('I01/I02: actual game-week collection boundaries distinguish current produc
  assert.equal(clock.hasCurrentWeekCollection(t,29),false);
 });
 
-test('I02: real F4 beam and final replay exclude final evening/night, keep normal collection',()=>{
+test('I02: real F4 beam and final replay include final evening and exclude final night, keep normal collection',()=>{
  const input=fixture(1),diversity=load('f4/f4-c-diverse-candidates-v125.js');
  Object.assign(input,{previousWeekCarryUnknown:true,previousWeekSleepTeam:[],
   initialInventory:{},potCapacity:7,beamWidth:4,dayCandidateCount:4,
@@ -394,8 +394,8 @@ test('I02: real F4 beam and final replay exclude final evening/night, keep norma
     const result=search.plan(i,d);captured.push(result);return result;
    }}});
   assert.equal(run.status,'PROVISIONAL',run.reason);
-  assert(seen.some(([s,m])=>s==='evening'&&m===null));
-  assert(run.slots[27].team.includes('p7')&&run.slots[28].team.includes('p7'));
+  assert(seen.every(([,m])=>m===143.15));
+  assert(!run.slots[27].team.includes('p7')&&run.slots[28].team.includes('p7'));
   assert.equal(run.ingredientMagnetReferenceExpected,0);
   assert.equal(captured[0].magnetReferenceProxy,0);
   assert(captured[0].finalists.every(s=>s.magnetReferenceProxy===0));
@@ -405,12 +405,12 @@ test('I02: real F4 beam and final replay exclude final evening/night, keep norma
   const nights=input.nightTeams.map((t,i)=>i===5?input.nightTeams[6]:t);
   const normal=ranker.rank({...input,nightTeams:nights,independentStrategySearch:enhanced},{...deps,diversity:screening});
   assert.equal(normal.status,'PROVISIONAL',normal.reason);
-  assert(Math.abs(normal.ingredientMagnetReferenceExpected-oracle(7.5,.5).mean*24*143.15)<.001);
+  assert(Math.abs(normal.ingredientMagnetReferenceExpected-oracle((200/.45+200/.52+50/.58)/60,.5).mean*24*143.15)<.001);
   assert.equal(normal.directSkillEnergyExpected,0);
  }
 });
 
-test('F13 F4 direct skill uses one distribution through midnight and resets on departure',()=>{
+test('F13 F4 direct skill resets at every tap including midnight',()=>{
  const input=fixture(1);
  Object.assign(input,{previousWeekCarryUnknown:true,previousWeekSleepTeam:[],initialInventory:{},
   candidateStrategy:'V125_DIVERSE',weeklyOptimization:true,potCapacity:7});
@@ -427,10 +427,118 @@ test('F13 F4 direct skill uses one distribution through midnight and resets on d
  })};
  const result=ranker.rank(input,{...deps,diversity});
  assert.equal(result.status,'PROVISIONAL',result.reason);
- const actual=i=>result.slots[i].energyForecast.instant.skill;
- assert(Math.abs(actual(2)-400*.9152226308)<1e-9);
- assert(Math.abs(actual(5)-400*oracle(6/.45+7.5,.1).mean)<1e-9);
- assert.equal(actual(9),0);
- const total=7*(oracle(10,.1).mean+oracle(6/.45,.1).mean)+5*oracle(6/.45+7.5,.1).mean;
+ const actual=i=>result.slots[i].energyForecast.spread.skill;
+ const night=oracle((200/.45+200/.52+50/.58)/60,.1).mean;
+ assert(Math.abs(actual(1)-400*(oracle(2.5/.45,.1).mean+oracle(2/.45,.1).mean))<1e-9);
+ assert(Math.abs(actual(4)-400*night)<1e-9);
+ assert.equal(actual(8),0);
+ const total=7*[2.5,2,3,3,2,2,2].reduce((n,h)=>n+oracle(h/.45,.1).mean,0)+5*night;
  assert(Math.abs(result.directSkillEnergyExpected-total*400)<.001);
+});
+
+// Small shared F4/F5 roster. One base help per hour, no Helping Bonus,
+// no carry saturation. Change only the opportunity cost under test.
+function eightTapCase(count=6){
+ const input=fixture(1),auto=load('f4/f4-c-auto-v112.js'),mid=load('f5/f5-midweek-v119.js');
+ const store=load('f4/f4-c-real-storage-v112.js'),sourceCommit='b'.repeat(40);
+ input.profiles.length=count;
+ for(const [i,p] of input.profiles.entries()){
+  Object.assign(p,{helpingBonus:false,carryLimit:1000,berryEnergyPerItem:125,
+   speciesId:i+1,pokemonType:'water',selectedMainSkillLevel:i<2?6:1});
+  if(i>=2)p.skillCode='Charge Strength S';
+  for(const rate of p.ratesByTeammateBonus)Object.assign(rate,{helpSeconds:3600,berryItemsPerHelp:1,
+   berryEnergyPerHelp:125,ingredientCountsPerHelp:{},skillProbabilityPerEligibleHelp:i<2?.12:0});
+ }
+ input.recipes=Array.from({length:81},(_,i)=>({id:'recipe_'+i,type:i?'salad':'curry',
+  baseStrength:500,strength70:1000,requirements:{milk:7}}));
+ Object.assign(input,{weeklyOptimization:true,beamWidth:8,dayCandidateCount:8,maxFinalists:8,initialInventory:{},previousWeekSleepTeam:[],previousWeekCarryUnknown:true,
+  extraFoodStrength:Object.fromEntries(base.FOOD.map(k=>[k,k==='honey'?30:84]))});
+ const ids=input.profiles.map((p,i)=>'f4c_'+String(i).padStart(8,'0')+'-0000-4000-8000-000000000000');
+ const refs={status:'IDENTITIES_READY',ids,byId:new Map(ids.map((id,i)=>[id,i])),
+  digests:ids.map((_,i)=>String(i).padStart(64,'0')),boxRaw:'synthetic',ledgerRevision:'synthetic'};
+ const db=new Map([[store.LEDGER,refs.ledgerRevision],['pokesleep-strategy-e7-box-v1',refs.boxRaw]]);
+ const storage={getItem:k=>db.get(k)??null,setItem:(k,v)=>db.set(k,v)};
+ const ingredients=Object.fromEntries(base.FOOD.map(k=>[k,k]));
+ const d={...deps,auto,store,storage,weekClock:clock,manualNights:input.nightTeams.map(()=>[0,2,3,4,5]),
+  master:{ingredients,strength:input.extraFoodStrength},recipes:input.recipes,weeklyOptimization:true,
+  extraFoodRerank:true,snapshot:{upstream:{commit:sourceCommit}},
+  roster:{adapt:()=>({status:'READY',profiles:input.profiles,sourceCommit})}};
+ function context(at){
+  const stamp=at+':00+09:00',weekStart=input.weekStart;
+  return {status:'CONTEXT_READY',teamModel:d,weekStart,eventId:'manual:'+weekStart,autoSleep:false,
+   fields:{field:'シアンの砂浜',food:'curry',camp:false,source:null},savedBerrySetup:{types:['water','fairy','flying']},
+   player:{pot:input.potCapacity,bag:input.bagCapacity,bonuses:{'シアンの砂浜':0}},
+   inventorySavedAt:stamp,clock:clock.build(weekStart,stamp),conditionRevision:'c',inventoryRevision:stamp,
+   inventoryValues:{...Object.fromEntries(base.FOOD.map(k=>[k,0])),...input.initialInventory},
+   privateBoxRows:ids.map(pokemon=>({pokemon}))};
+ }
+ return {input,auto,context,
+  propose:(ctx,prior=null)=>mid.reference(ctx,prior,refs,{...d,initial:!prior}),
+  adopt:(ctx,p)=>mid.adopt(storage,ctx,p,refs,sourceCommit,input.recipes,ctx.clock,store,ingredients),
+  full:()=>auto.propose(context('2026-11-15T21:00'),{weeklyOptimization:true,manualNights:d.manualNights},
+   {...d,baseCore:base,healerSearch:search,healerPolicy:policy,itemRank:ranker,
+    bridge:{buildNeutralInput:()=>({status:'READY',input,sourceCommit})}})};
+}
+test('19E2-I01 fixed F4 path spends six apples after two receipts',()=>{
+ const {input}=eightTapCase();
+ input.initialInventory={apple:3,milk:7};
+ input.profiles[2].ratesByTeammateBonus[0].ingredientCountsPerHelp={apple:.3};
+ const path=search.plan(input,deps);
+ assert.equal(path.status,'PROVISIONAL',path.reason);
+ const slots=path.slots.map((s,i)=>({...s,recipeId:i===2?'recipe_0':null}));
+ const ranked=ranker.rank(input,{...deps,search:{plan:()=>({...path,finalists:[{slots}]})}});
+ // 3 + .3*(150+120)/27 = 6, base 1000, each extra 84.
+ assert(Math.abs(ranked.slots[2].energyForecast.instant.meal-1654.4)<1e-8);
+});
+test('19E2-I01 F5 proportional sale leaves one whole honey at the last dinner',()=>{
+ const {input,context,propose}=eightTapCase();
+ input.bagCapacity=7;input.initialInventory={milk:4,honey:3};
+ input.recipes[0].requirements={apple:2,milk:4};
+ input.profiles[2].ratesByTeammateBonus[0].ingredientCountsPerHelp={apple:2.25,honey:.45};
+ const plan=propose(context('2026-11-22T17:00'));
+ assert.equal(plan.status,'PROVISIONAL',plan.reason);
+ // Sell 2.4, collect .4. Sunday 1.6 times (1000 + 30).
+ assert.equal(plan.slots[27].energyForecast.instant.meal,1648);
+});
+test('19E2-I02 a qualifying partner distinguishes individual and combined recovery on both paths',()=>{
+ for(const [chance,qualified] of [[.0274,false],[.0275,true],[.0276,true]]){
+  const {input,auto,full,context,propose}=eightTapCase();
+  const h=input.profiles[1];
+  for(const rate of h.ratesByTeammateBonus)Object.assign(rate,{helpSeconds:3168,skillProbabilityPerEligibleHelp:chance});
+  assert.equal(auto.assessHealer(h,skillValues).qualified,qualified);
+  for(const p of [full(),propose(context('2026-11-16T07:30'))]){
+   assert.equal(p.status==='PROVISIONAL',qualified,p.reason);
+   if(qualified)assert.deepEqual([p.selectedPrimary,p.selectedSecondary],['p0','p1']);
+   else assert.match(p.reason,/HEALER/);
+  }
+ }
+});
+test('19E2-I03 stock saturation beats 124 per help in morning and evening only',()=>{
+ const {input,context,propose}=eightTapCase(7);
+ const p=input.profiles[6];p.berryEnergyPerItem=1;
+ for(const r of p.ratesByTeammateBonus)Object.assign(r,{berryEnergyPerHelp:1,skillProbabilityPerEligibleHelp:.5});
+ // At 400 per cast, cap two, 27 min/help, the independent net advantages
+ // for 150+120, 180+180 and 120+120+120 min are +171.111, -124.167, +380.
+ for(const plan of [search.plan(input,deps),ranker.rank(input,deps),propose(context('2026-11-16T07:30'))]){
+  assert.equal(plan.status,'PROVISIONAL',plan.reason);
+  assert.deepEqual([1,2,3].map(i=>plan.slots[i].team.includes('p6')),[true,false,true]);
+ }
+});
+test('19E2-I03 genuine conditional dinner, expected energy and remaining effects after adoption',()=>{
+ const {input,context,propose,adopt}=eightTapCase();
+ input.bagCapacity=19;input.potCapacity=7;input.initialInventory={milk:14};
+ input.recipes[0].requirements={milk:14,apple:5};
+ input.profiles[2].skillCode='Cooking Power-Up S';
+ Object.assign(input.profiles[4],{skillCode:'Ingredient Draw S',ingredientDrawPool:['apple','apple','honey']});
+ for(const i of [2,4])input.profiles[i].ratesByTeammateBonus[0].skillProbabilityPerEligibleHelp=.5;
+ const ctx={...context('2026-11-22T17:06'),openingTastyExtra:20};
+ const plan=propose(ctx),meal=plan.slots[27];
+ // Two independent helps per actor. Only one draw fits. Apple chance
+ // (1-.5^2)*2/3, pot chance (1-.5^2). Sunday with 20 extra points.
+ assert(Math.abs(meal.foodChance-.5)<1e-12);assert(Math.abs(meal.potChance-.75)<1e-12);
+ assert(Math.abs(meal.energyForecast.instant.meal-750)<1e-8);
+ const saved=adopt(ctx,plan);assert.equal(saved.status,'ADOPTED',saved.reason);
+ const next=propose(context('2026-11-22T18:00'),saved);
+ assert(Math.abs(next.openingSkills.pot.expected-3.5)<1e-8);
+ assert(Math.abs(next.openingSkills.tasty.expected-16.25)<1e-8);
 });

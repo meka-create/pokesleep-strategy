@@ -2,7 +2,7 @@
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const load=p=>{
- const scope={module:{exports:{}},globalThis:{}};
+ const scope={module:{exports:{}},globalThis:{...require('./collection-host.cjs'),}};
  vm.runInNewContext(fs.readFileSync(path.resolve(__dirname,'..',p),'utf8'),
   scope,{filename:p,timeout:15000});
  return scope.module.exports;
@@ -92,7 +92,7 @@ test('v127: Amber Valley chooses strong healer pair, never Lv1 Berry Juice heale
    status:'READY',sourceCommit:'a'.repeat(40),
    input:{profiles:roster,recipes:Array.from({length:81},(_,i)=>({id:'recipe'+i})),
     nightTeams:opts.realNightTeamIndices.map(t=>t.map(i=>'p'+i)),
-    previousWeekSleepTeam:opts.previousWeekSleepIndices.map(i=>'p'+i),
+    previousWeekSleepTeam:[],
     eventSource:null,autoSleep:false}
   })},
   itemRank:{rank:inp=>{
@@ -135,7 +135,7 @@ test('v127: no sufficiently leveled healer pair fails closed rather than picking
   skillValues,
   bridge:{buildNeutralInput:(c,o)=>({status:'READY',sourceCommit:'a'.repeat(40),
    input:{profiles:roster,nightTeams:o.realNightTeamIndices.map(team=>team.map(i=>'p'+i)),
-    previousWeekSleepTeam:o.previousWeekSleepIndices.map(i=>'p'+i),
+    previousWeekSleepTeam:[],
     recipes:Array.from({length:81},(_,i)=>({id:'recipe'+i})),eventSource:null}
   })},
   itemRank:{rank:()=>{throw Error('Must not rank invalid healer')}},
@@ -165,4 +165,20 @@ test('v127: F5 and UI consume the same fail-closed healer gate',()=>{
  assert.match(f5,/deps\.auto\.healerPairQuality\(/);
  assert.match(ui,/TWO_QUALIFIED_HEALERS_REQUIRED/);
  assert.match(ui,/F5_TWO_QUALIFIED_HEALERS_REQUIRED/);
+});
+
+test('19E2-I02 recovery margins stay inclusive without bypassing individual gates',()=>{
+ const healer=(id,daily)=>({...simple(id,6,'Energy for Everyone S',daily/960),eventAddsSkillChance:true});
+ for(const delta of [-1e-9,0,1e-9]){
+  const pair=(x,y)=>auto.healerPairQuality(['a','b'],new Map([['a',healer('a',x)],['b',healer('b',y)]]),skillValues);
+  // At the two role minima, daily 30 is independently binding.
+  const limits=pair((20+delta)*24/16.5,(5+delta)*24/4.5);
+  assert(Math.abs(limits.primary.expectedPrimary-20-delta)<1e-12);
+  assert(Math.abs(limits.secondary.expectedSecondary-5-delta)<1e-12);
+  assert(!limits.primary.qualified&&!limits.secondary.qualified);
+  assert.equal(pair(30,50+delta).qualified,delta>=0);
+  assert.equal(pair(30,30).qualified,false);
+  const solo=auto.soloHealerCandidates([healer('a',144+delta)],skillValues);
+  assert.equal(solo.length,Number(delta>=0));
+ }
 });

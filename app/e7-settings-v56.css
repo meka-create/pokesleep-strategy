@@ -24,3 +24,7 @@
 #e7-settings-dialog .settings-status{font-size:12px;min-height:18px;color:#c9edcc;margin:0;overflow-wrap:anywhere}
 #e7-settings-dialog .settings-status[data-error=true]{color:#ffb7a8}
 @media(max-width:350px){#e7-settings-dialog .settings-grid{grid-template-columns:1fr}#e7-settings-dialog .settings-content{padding:10px}}
+
+#e7-settings-dialog .settings-top h2{min-width:0;overflow-wrap:anywhere}
+#e7-settings-dialog #e7-running-version{flex:none;margin-inline-end:auto;white-space:nowrap}
+#e7-settings-dialog .settings-close{flex:none}

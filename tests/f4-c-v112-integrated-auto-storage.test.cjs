@@ -2,19 +2,14 @@
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const crypto=require('node:crypto').webcrypto;
-const load=p=>{const sandbox={module:{exports:{}},globalThis:{crypto},TextEncoder};
+const load=p=>{const sandbox={module:{exports:{}},globalThis:{...require('./collection-host.cjs'),crypto},TextEncoder};
  vm.runInNewContext(fs.readFileSync(path.resolve(__dirname,'..',p),'utf8'),sandbox,{filename:p,timeout:15000});
  return sandbox.module.exports;};
 const auto=load('f4/f4-c-auto-v112.js');
 const safe=load('f4/f4-c-real-storage-v112.js');
 const ids=load('f4/f4-c-stable-box-ids-v1.js');
-const records=Array.from({length:29},(_,i)=>{
- const d=i===0?-1:Math.floor((i-1)/4),
-  k=i===0?'sleep':['morning','noon','evening','sleep'][(i-1)%4];
- return {day:d,slot:k,source:i===0?'PREVIOUS_WEEK_SLEEP':
-  i===28?'FINAL_NIGHT_TRUNCATED':'WEEK',
-  startsAt:'win-'+i,endsAt:'end-'+i};
-});
+const host=require('./collection-host.cjs');
+const records=host.PokeF4BGameWeek.build('2026-11-16','2026-11-15T12:00:00Z').windows;
 const player={pot:57,bag:600,bonuses:{'シアンの砂浜':60}};
 test('12-D shares identical display snapshots across windows and F4/F5, preserving an updated future individual',()=>{
  const old=Array.from({length:5},(_,i)=>({
@@ -206,7 +201,7 @@ function fake(probability=.06){
     autoSleep:false,eventSource:null,recipes:Array.from({length:78},
      (_,i)=>({id:'recipe'+i})),profiles:active,
     weekStart:ctx.weekStart,nightTeams:opt.realNightTeamIndices.map(t=>t.map(i=>'p'+i)),
-    previousWeekSleepTeam:opt.previousWeekSleepIndices.map(i=>'p'+i)
+    previousWeekSleepTeam:[]
    }};
   }},
   itemRank:{rank:(inp)=>{
@@ -221,6 +216,7 @@ function fake(probability=.06){
     ['p2','p3','p4',secondary,p]:['p2','p3','p4','p5',p],
     cookedRecipeId:r.slot==='sleep'?null:'recipe1',recipeId:r.slot==='sleep'?null:'recipe1'
    }));
+   host.seedForecast(slots,energy);
    return {status:'PROVISIONAL',slots,energyExpected:energy,
     weeklyEnergyCertified:false,slotCount:29};
   }},
@@ -311,7 +307,7 @@ test('adoption replaces pN refs with stable opaque IDs and validates owner/revis
   Array.from({length:78},(_,i)=>({id:'recipe'+i})),c.clock).status,'STALE_ADOPTED');
 });
 
-test('explicit user-confirmed Sunday lineup is pinned to real Box IDs and changes adopted-plan revision',()=>{
+test('stored Sunday data cannot affect adoption or production',()=>{
  const c=getCtx(),{deps}=fake(),p=auto.propose(c,{},deps);
  const map=new Map(Array.from({length:6},(_,i)=>[opaque(i),i]));
  const identity={status:'IDENTITIES_READY',ids:[...map.keys()],byId:map,
@@ -331,14 +327,14 @@ test('explicit user-confirmed Sunday lineup is pinned to real Box IDs and change
    '2026-11-15');
  const changed={...c,previousCarryRevision:confirmed.revision};
  assert.equal(safe.readPlan(storage,changed,identity,'a'.repeat(40),recipes,c.clock).status,
-  'STALE_ADOPTED');
+  'ADOPTED');
  const newProposal=auto.propose(changed,{previousWeekSleepIndices:confirmed.team},deps);
  assert.equal(newProposal.status,'PROVISIONAL',newProposal.reason);
- assert.equal(newProposal.previousWeekCarryUnknown,false);
- assert.deepEqual(Array.from(newProposal.slots[0].team),['p0','p2','p3','p4','p5']);
+ assert.equal(newProposal.previousWeekCarryUnknown,true);
+ assert.deepEqual(Array.from(newProposal.slots[0].team),[]);
  const next=safe.adopt(storage,changed,newProposal,identity,'a'.repeat(40),recipes,c.clock);
  assert.equal(next.status,'ADOPTED',next.reason);
- assert.equal(next.slots[0].teamIds.length,5);
+ assert.equal(next.slots[0].teamIds.length,0);
  const other={...changed,eventId:'manual:2026-11-23'};
  assert.equal(safe.readCarry(storage,other,identity).status,'EMPTY','event-owned data does not leak');
  const corruptedRaw=JSON.parse(storage.getItem(safe.key('carry',c.weekStart,c.eventId)));
@@ -354,7 +350,7 @@ test('real Strategy modal loads the same F1-B numerical source as Box, not place
  assert(ui.includes('eligibleIndices.has(i)'));
  assert(!ui.includes("store.readCarry(localStorage,c,refs)"),
    'lightweight UI must never read legacy Sunday registrations');
- assert(ui.includes('previousWeekSleepIndices:null'),
+ assert(!ui.includes('previousWeekSleepIndices'),
    'every new plan treats prior-Sunday carry as unobserved');
 });
 
@@ -404,13 +400,13 @@ test('v118 independent audit: malformed proposals are rejected BEFORE writing ev
   n===i?fn({...slot,team:[...slot.team]}):slot)});
  const incorrect=[
   ['CLOCK',alter(1,s=>({...s,startsAt:'tampered'})),
-   'PROPOSED_SAVED_PLAN_TIMELINE_CHANGED'],
+   'PLAN_SHAPE_INVALID'],
   ['HEALER',alter(1,s=>({...s,team:[...s.team.slice(0,3),
      s.team[4],s.team[3]]})),'PROPOSED_SAVED_HEALER_POSITIONS_CHANGED'],
   ['RECIPE',alter(2,s=>({...s,recipeId:'recipe_not_in_catalog'})),
-   'PROPOSED_SAVED_RECIPE_SOURCE_CHANGED'],
+   'PLAN_SHAPE_INVALID'],
   ['SLEEP_RECIPE',alter(4,s=>({...s,recipeId:'recipe1'})),
-   'PROPOSED_SLEEP_WINDOW_RECIPE_NOT_ALLOWED']
+   'PLAN_SHAPE_INVALID']
  ];
  for(const [label,p,expected] of incorrect){
   const got=safe.adopt(storage,c,p,identity,'a'.repeat(40),recipes,c.clock,null);
@@ -584,7 +580,9 @@ test('S7-I02 empty exclusions match absent settings across empty, populated and 
    await replace(rows,rows.map((_,i)=>i<initial.length?i:null));
    const first=await safe.identities(storage,rows,deps);
    assert.equal(first.status,'IDENTITIES_READY');
-   seed(rows);
+   // Only the optional exclusions field changes. Keep the Box sync marker.
+   const current=JSON.parse(storage.getItem(box));
+   storage.setItem(box,JSON.stringify({...current,...fields}));
    const updated=rows.map(r=>({...r,level:r.level+1})).reverse();
    await replace(updated,rows.map((_,i)=>i).reverse());
    const next=await safe.verifyExistingIdentities(storage,updated,deps);
@@ -592,7 +590,7 @@ test('S7-I02 empty exclusions match absent settings across empty, populated and 
    assert.equal(next.excludedIndices.size,0);
    await replace([],[]);
    assert.equal(JSON.parse(storage.getItem(safe.LEDGER)).ledger.entries.length,0);
-   seed([]);
+   storage.setItem(box,JSON.stringify({...JSON.parse(storage.getItem(box)),...fields}));
    await replace(rows,rows.map(()=>null));
    const readded=await safe.verifyExistingIdentities(storage,rows,deps);
    assert(readded.ids.every(id=>!first.ids.includes(id)));
@@ -669,4 +667,53 @@ test('M15-E: JST meal expiry is read-only; midnight is not expiry; fresh stock a
  assert.equal(safe.saveSkills(storage,before,{potExtra:30,tastyExtra:20}).status,'SAVED');
  assert.deepEqual(pair({...before,clock:week.build(base.weekStart,'2026-11-16T03:59:59+09:00')}),[30,20]);
  assert.deepEqual(pair({...before,clock:week.build(base.weekStart,'2026-11-16T04:00:00+09:00')}),[null,null]);
+});
+
+test('19E3B1-I01 preserve the adopted ledger across edits, reject missing and crossed identities',async()=>{
+ const {storage,storageKeys:{box,ledger,plan},deps,refs}=await undoFixture(false);
+ const data=JSON.parse(storage.getItem(box)),items=data.items;
+ const record=JSON.parse(storage.getItem(ledger));
+ const link={collectionVersion:2,slots:[{teamIds:refs.ids.slice(0,5)}],inputBasis:{ledger:refs.ledgerBasis}};
+ storage.setItem(plan,JSON.stringify(link));
+ const check=()=>safe.verifyExistingIdentities(storage,items,deps);
+ assert.equal((await check()).status,'IDENTITIES_READY');
+ const other=await undoFixture(false);
+ for(const mutation of ['missing','other','swap','digest','revision','downgrade']){
+  const bad=JSON.parse(JSON.stringify(record)),rows=bad.ledger.entries;
+  if(mutation==='swap')[rows[2].id,rows[5].id]=[rows[5].id,rows[2].id];
+  if(mutation==='digest')rows[2].digest='a'.repeat(64);
+  if(mutation==='revision')bad.syncRevision='unknown';
+  if(mutation==='downgrade'){bad.version=1;delete bad.check;}
+  if(mutation==='missing')storage.removeItem(ledger);
+  else if(mutation==='other'){
+   storage.setItem(ledger,other.storage.getItem(ledger));
+   storage.setItem(box,other.storage.getItem(box));
+  }else storage.setItem(ledger,JSON.stringify(bad));
+  const before=[...storage.values];
+  assert.equal((await check()).status,'BLOCKED',mutation);
+  assert.equal((await safe.identities(storage,items,deps)).status,'BLOCKED',mutation);
+  await assert.rejects(safe.replaceBox(storage,storage.getItem(box),data,items.map((_,i)=>i),deps,()=>true));
+  assert.deepEqual([...storage.values],before,mutation);
+  storage.setItem(box,JSON.stringify(data));
+ }
+ storage.setItem(ledger,JSON.stringify(record));
+ assert.equal((await check()).status,'IDENTITIES_READY');
+});
+
+test('19E3B1-I01 shared undo cannot install crossed Box rows or a damaged captured ledger',async()=>{
+ for(const target of ['box','ledger']){
+  const {storage,storageKeys,owner,writes}=await undoFixture(false);
+  const shared=JSON.parse(storage.getItem(safe.SHARED_UNDO)),data=JSON.parse(shared[target]);
+  if(target==='box')data.items[1].level++;
+  else{
+   const rows=data.ledger.entries;
+   [rows[1].id,rows[2].id]=[rows[2].id,rows[1].id];
+  }
+  shared[target]=JSON.stringify(data);
+  writes.find(([k])=>k===storageKeys[target])[2]=shared[target];
+  storage.setItem(safe.SHARED_UNDO,JSON.stringify(shared));
+  const raw=[...storage.values];
+  await assert.rejects(safe.commitUndo(storage,owner,writes),/UNDO_BOX_MISMATCH/);
+  assert.deepEqual([...storage.values],raw);
+ }
 });

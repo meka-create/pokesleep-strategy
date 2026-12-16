@@ -5,6 +5,16 @@
 (function(root){'use strict';
 const doc=root.document,q=id=>doc.getElementById(id);
 const store=root.PokeF4CRealStoreV112,mid=root.PokeF5MidweekV119;
+const generation='v197/2',reloadMessage='更新を確認できません。すべての作戦室を閉じてから開き直してください。';
+if(![store,mid,root.PokeCollection,root.PokeF4CAutoV112,root.PokeM1LiteEnergyV128]
+ .every(api=>api?.generation===generation)||
+ root.frameElement?.id==='view-plan'&&root.parent.strategyGeneration!==generation){
+ // Keep the earlier scripts' DOM references alive while disabling actions.
+ for(const node of doc.body.children)node.hidden=true;
+ doc.body.inert=true;
+ doc.body.prepend(Object.assign(doc.createElement('p'),{textContent:reloadMessage}));
+ return;
+}
 if(!store.guardUndoScreen(root))return;
 const bridge=root.PokeF4BE7ReadOnly, DAYS=['月','火','水','木','金','土','日'];
 const deps={scope:root.PokeE7InventoryScope,e1:root.PokeE7E1,
@@ -301,7 +311,7 @@ function refusalMessage(result,action){
   FRESH_MIDWEEK_INVENTORY_REQUIRED:'現在庫の保存時刻・対象週を確認できません。'+recovery,
   F5_INVENTORY_WINDOW_CHANGED:inventory.WINDOW_CHANGED,
   F5_INVENTORY_PREDATES_ADOPTION:'前回の採用より古い在庫です。'+recovery,
-  F5_BREAKFAST_STOCK_RECONFIRM_REQUIRED:'採用済みの朝食分を在庫から差し引けません。'+recovery,
+  F5_BREAKFAST_STOCK_RECONFIRM_REQUIRED:'採用済みの食事分を在庫から差し引けません。'+recovery,
   F5_STOCK_INVALID:'食材在庫の内容を確認できません。'+recovery,
   F5_STOCK_OVER_CAPACITY:'食材在庫がバッグ容量を超えています。在庫とプレイヤー設定を確認してください。',
   F5_SPECIAL_TEAM_LIMIT:'睡眠編成の特別なポケモンを1匹までにしてください。',
@@ -312,8 +322,7 @@ function refusalMessage(result,action){
   F5_PLAYER_VALUES_REQUIRED:'プレイヤー設定の鍋・バッグ・フィールドボーナスを確認してください。',
   F5_BERRY_OR_EX_MODEL_UNVERIFIED:'好物きのみやEXの週替わり効果を確認してください。',
   F5_M2_EVENT_POT_UNVERIFIED:'イベントの鍋容量条件を確認してください。',
-  F5_SKILL_HISTORY_CONFLICT:'保存済みの経過予測が、現在の計算による回収区間全体の予測を超えています。採用済みの作戦を保護するため、再提案を停止しました。次の回収時間帯に切り替わった後、現在庫を確認・保存して、もう一度再提案してください。',
-  F5_SKILL_HISTORY_UNVERIFIED:'保存済みの経過予測と現在の計算条件・回収区間を照合できないため、再提案を停止しました。次の回収時間帯に切り替わった後、現在庫を確認・保存して、もう一度再提案してください。',
+  F5_SKILL_HISTORY_UNVERIFIED:'保存済みの経過予測を照合できないため、採用済みの作戦を保護して提案を停止しました。',
   F5_PREP_SKILL_INPUT_INVALID:'準備スキルの入力を確認してください。',
   F5_PROPOSAL_CONTEXT_CHANGED:'提案後に条件・在庫が変更されました。再提案してください。',
   F5_ADOPTION_CHANGED_SINCE_REVIEW:'提案後に採用済み作戦が変更されました。再提案してください。',
@@ -771,8 +780,9 @@ async function frozenPlan(sel,clock,history=false){
  if(!saved||saved.weekStart!==c.weekStart||saved.eventId!==c.eventId)return null;
  const recipes=history&&Array.isArray(saved.slots)?saved.slots.flatMap(w=>
   /^[a-z][a-z0-9_]{0,79}$/.test(w?.recipeId||'')?[{id:w.recipeId}]:[]):deps.recipes;
+ if(original&&!store.planShape(original))return null;
  const invalid=partial?
-  (partial.rootPlanRevision!==(original?.revision??null)||mid.shape(partial,clock,recipes)):
+  (partial.rootPlanRevision!==(original?.revision??null)||mid.shape(partial,clock,recipes,false,original)):
   store.planSourcesReason(original,clock,recipes);
  if(invalid)return null;
  if(history&&!Object.hasOwn(saved,'displayTeams')){
@@ -1084,9 +1094,19 @@ async function models(){
  })).then(([snapshot,traits])=>({snapshot,traits})).catch(e=>{modelPromise=null;throw e;});
  return modelPromise;
 }
+let resetReady;
 async function synchronize(force=false){
  if(!storageReady())return;
  const id=++readToken,sel=selected();
+ if(!resetReady){
+  resetReady=Promise.resolve().then(()=>store.boxLock(()=>store.resetOldPlans(localStorage)));
+ }
+ try{await resetReady;}catch(_){
+  resetReady=null;bound=null;plan=null;
+  flash('保存された作戦を確認できません。再読み込みしてください。',true);
+  return;
+ }
+ if(id!==readToken)return;
  const clock=sel&&deps.weekClock.build(sel.weekStart,instant());
  if(clock?.phase==='ENDED'){
   const history=await frozenPlan(sel,clock,true);
@@ -1191,7 +1211,11 @@ async function synchronize(force=false){
    adopted.status==='STALE_ADOPTED'?['legacy']:fallback&&adopted.status==='BLOCKED'?['box']:[];
   if(fallback&&adopted.status==='BLOCKED'&&!differences.length)differences=['unavailable'];
   sleep=nights.status==='SLEEP_READY'?nights.teams:Array.from({length:7},()=>null);
-  error=adopted.status==='BLOCKED'?
+  const damaged=adopted.status==='BLOCKED'&&
+   ['F5_SKILL_HISTORY_UNVERIFIED','STORED_PLAN_INVALID_OR_FOREIGN'].includes(adopted.reason);
+  if(damaged)bound=null;
+  error=damaged?refusalMessage({reason:'F5_SKILL_HISTORY_UNVERIFIED'},'propose'):
+   adopted.status==='BLOCKED'?
    '採用済み作戦の個体を照合できません。開始後は採用済み個体をボックスに戻してください。':
    nights.status==='BLOCKED'?'睡眠編成の実個体照合に失敗しました。':
    !c.autoSleep&&nights.status==='SLEEP_READY'&&nights.teams.some(team=>
@@ -1299,7 +1323,7 @@ async function runProposal(job,input){
   worker.onmessage=event=>{
    if(activeProposal===job)resolve(event.data);
   };
-  worker.postMessage({id:job.id,...input});
+  worker.postMessage({id:job.id,...input,generation});
  });
  // Validate inside the async chain so even malformed replies reach cleanup.
  const {id,result}=data||{},c=input.context;
@@ -1308,6 +1332,8 @@ async function runProposal(job,input){
  const first=input.previous?input.previous.plan.firstAnchorIndex:input.plans?anchorIndex:undefined;
  const validMember=id=>typeof id==='string'&&/^p(?:0|[1-9]\d*)$/.test(id)&&
   Boolean(c.privateBoxRows[Number(id.slice(1))]);
+ if(data?.generation!==generation||result?.reason==='RELEASE_MISMATCH'||
+  result?.status==='PROVISIONAL'&&result.generation!==generation)throw Error(reloadMessage);
  if(id!==job.id)throw Error('Unexpected proposal id');
  if(result?.status==='BLOCKED'&&typeof result.reason==='string')return result;
  if(result?.status!=='PROVISIONAL'||result.stage!==(input.plans?'F5_REMAINING_V119':'F4_C_INTEGRATED_V112')||
@@ -1372,7 +1398,7 @@ async function propose(){
     error='手動の睡眠編成に計算対象外の個体がいます。該当する個体を入れ替えるか、睡眠編成を自動にしてください。';return;
    }
    result=await runProposal(job,{context:{...c,excludedIndices:bound.excludedIndices},
-    options:{...options,previousWeekSleepIndices:null},models:mods});
+    options,models:mods});
   }else{
    if(plan?.frozen){error='以前の作戦の個体を照合できません。ボックスを復元してから再提案してください。';return;}
    // History fixes the team and elapsed credit. Reprice the remainder
@@ -1382,10 +1408,10 @@ async function propose(){
    const boxUpdated=/^[0-9a-f]{64}$/.test(savedBox)&&savedBox!==live?.box;
    if(activeProposal!==job||!storageReady())return;
    if(changed()){error=stale;return;}
-   const {status,ids,byId,excludedIndices}=bound;
+   const {status,ids,byId,excludedIndices,ledgerBasis}=bound;
    const plans=new Map([store.key('plan',c.weekStart,c.eventId),mid.key(c)].map(k=>[k,inputs.get(k)]));
    result=await runProposal(job,{context:live?{...c,inputBasis:{box:live.box},boxUpdated}:c,options,models:mods,
-    previous:plan,identity:{status,ids,byId,excludedIndices},plans});
+    previous:plan,identity:{status,ids,byId,excludedIndices,ledgerBasis},plans});
   }
   if(activeProposal!==job||!storageReady())return;
   if(changed()){error=stale;return;}
@@ -1419,10 +1445,10 @@ async function propose(){
   if(!storageReady())return;
   job.dialog.close();
   q('review-dialog').showModal();
- }catch(_){
+ }catch(issue){
   if(activeProposal!==job||!storageReady())return;
   draft=null;
-  error='作戦を計算できませんでした。通信状態と保存内容を確認して、もう一度提案してください。';
+  error=issue?.message===reloadMessage?reloadMessage:'作戦を計算できませんでした。通信状態と保存内容を確認して、もう一度提案してください。';
  }finally{
   if(activeProposal===job){
    releaseProposal(job);
@@ -1437,6 +1463,7 @@ async function adopt(){
  const current=()=>storageReady()&&draft===requested;
  pending=true;error='';reviewError();q('review-adopt').disabled=true;
  try{
+  if(draft.generation!==generation){error=reloadMessage;return;}
   const partial=draft.stage==='F5_REMAINING_V119';
   let c=await preflight(partial);
   if(!current()||!c)return;

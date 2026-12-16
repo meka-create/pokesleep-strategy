@@ -3,7 +3,7 @@ const oracle=require('./f13-oracle.cjs');
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const load=p=>{
- const env={module:{exports:{}},globalThis:{}};
+ const env={module:{exports:{}},globalThis:{...require('./collection-host.cjs'),}};
  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'..',p),'utf8'),
   env,{filename:p,timeout:20000});
  return env.module.exports;
@@ -68,11 +68,24 @@ function make(){
    teamIndices:team,recipeId:w.slot==='sleep'?null:'recipe_1'};
  });
  const full={kind:'REAL_BOX_PLAN_V112',revision:'root-rev',previousWeekCarryUnknown:true,weekStart:W,
-  eventId:ID,slots};
+  eventId:ID,slots,collectionVersion:2,openingSeed:[0,0],expectedEnergy:0,
+  primaryId:opaque(0),secondaryId:opaque(1),conditionRevision:'cond-1',inventoryRevision:'inv-old',
+  sourceCommit:COMMIT,planningBasis:'[]'};
+ const host=require('./collection-host.cjs');
+ host.seedForecast(slots);
+ full.collectionCheck=host.PokeCollection.planCheck(full);
  const rootRaw=JSON.stringify(full);
  storage.setItem(store.key('plan',W,ID),rootRaw);
  const previous={status:'STALE_ADOPTED',plan:full,slots,revision:rootRaw};
  return {storage,ctx,previous};
+}
+function sealRoot(f,plan=f.previous.plan){
+ const c=require('./collection-host.cjs').PokeCollection;
+ c.seal(plan.slots);
+ plan.collectionCheck=c.planCheck(plan);
+ const raw=JSON.stringify(plan);
+ f.storage.setItem(store.key('plan',W,plan.eventId),raw);
+ return raw;
 }
 const build=(f)=>mid.reference(f.ctx,f.previous,identity,{...deps,storage:f.storage});
 test('F5: 29 windows use only the fresh stock snapshot, never turn prior forecast into observed history',()=>{
@@ -172,7 +185,7 @@ test('F5: an inventory saved exactly at lunch preserves the started slot and can
  const old=JSON.parse(taken.revision);
  old.slots[p.anchorIndex].windowPhase='FUTURE_FORECAST';
  f.storage.setItem(mid.key(f.ctx),JSON.stringify(old));
- assert.equal(mid.read(f.storage,f.ctx,identity,COMMIT,recipes,f.ctx.clock,store).status,'ADOPTED');
+ assert.equal(mid.read(f.storage,f.ctx,identity,COMMIT,recipes,f.ctx.clock,store).status,'BLOCKED');
 });
 test('F5: a review left open across the noon switch or freshness limit cannot rewrite history',()=>{
  const f=make();
@@ -202,7 +215,10 @@ test('F5: preview load, SW cache and event deletion include the exact-owner part
  assert(ui.includes('PAST_FORECAST_ONLY'));
  assert(sw.includes('../f5/f5-midweek-v119.js'));
  assert(del.includes("F5+week+':'+encoded"));
- assert(!read('index.html').includes('f5-midweek-v119'));
+ // Backup preflight uses the same timeline validator and catalogue as F5.
+ const shell=read('index.html');
+ for(const script of ['f4-collection-v197','e7-recipes-v122','f5-midweek-v119'])
+  assert(shell.indexOf(script)>0&&shell.indexOf(script)<shell.indexOf('e7-settings-v56.js'));
 });
 test('F5 v127: insufficient skill-level healers block future plan while past adoption remains untouched',()=>{
  const f=make(),initial=f.storage.getItem(store.key('plan',W,ID));
@@ -292,25 +308,25 @@ test('M4 v133 F5: 3 stored prep categories with single curry week remain re-plan
  assert.equal(unfiltered.reason,'F5_PREFERRED_RECIPES_INVALID');
 });
 
-test('v159: legacy has no invented weekly forecast; remaining breakdown matches ranking energy',()=>{
+test('v159: full ledger preserves the weekly forecast; remaining breakdown matches ranking energy',()=>{
  const f=make(),p=build(f);assert.equal(p.status,'PROVISIONAL',p.reason);
- const s=mid.energySummary(p.slots);assert.equal(s.weekly,null);assert(s.remaining);
+ const s=mid.energySummary(p.slots);assert(s.weekly);assert(s.remaining);
  assert(Math.abs(Object.values(s.remaining).reduce((a,b)=>a+b,0)-p.expectedRemainingEnergy)<0.001);
 });
 test('v159: elapsed predictions survive consecutive replans without double counting',()=>{
  const f=make(),zero={berry:0,meal:0,skill:0};
- for(const [i,w] of f.previous.slots.entries())w.energyForecast={
-  version:1,from:w.startsAt,before:{...zero},
-  instant:{berry:i?10:0,meal:w.recipeId?100:0,skill:i?5:0},
-  spread:{berry:i?60:0,meal:0,skill:0}};
- const root=JSON.stringify(f.previous.plan);f.previous.revision=root;
- f.storage.setItem(store.key('plan',W,ID),root);
+ const row=f.previous.slots[10].energyForecast;
+ row.instant.meal=100;
+ row.spread.berry=60;
+ row.taps[0][1]=row.taps[1][1]=30;
+ f.previous.plan.expectedEnergy=160;
+ f.previous.revision=sealRoot(f);
  const p=build(f);assert.equal(p.status,'PROVISIONAL',p.reason);
  const ix=p.anchorIndex,a=p.slots[ix],before=a.energyForecast.before;
- assert.equal(before.meal,100);assert.equal(before.skill,5);
+ assert.equal(before.meal,100);assert.equal(before.skill,0);
  const prior=f.previous.slots[ix],fraction=(Date.parse(p.anchorAt)-Date.parse(prior.startsAt))/
   (Date.parse(prior.endsAt)-Date.parse(prior.startsAt));
- assert(Math.abs(before.berry-(10+60*fraction))<1e-8);
+ assert(Math.abs(before.berry-(60*fraction))<1e-8);
  const summary=mid.energySummary(p.slots);assert(summary.weekly&&summary.remaining);
  const past=p.slots.slice(0,ix).map(w=>JSON.stringify(w.energyForecast));
  const saved=mid.adopt(f.storage,f.ctx,p,identity,COMMIT,recipes,f.ctx.clock,store);
@@ -346,19 +362,19 @@ test('M5: F5 counts Burst in skill energy and retains the previously adopted ela
   assert.equal(result.status,'PROVISIONAL',result.reason);
   return result;
  }
- const historical={version:1,from:f.previous.slots[1].startsAt,
-  before:{berry:0,meal:0,skill:0},instant:{berry:100,meal:200,skill:300},
-  spread:{berry:400,meal:0,skill:0}};
- f.previous.slots[1].energyForecast=historical;
+ const historical=f.previous.slots[1].energyForecast;
+ historical.instant.meal=200;
+ f.previous.plan.expectedEnergy=200;
+ f.previous.revision=sealRoot(f);
  const zero=run(0),burst=run(.10);
  assert.equal(zero.slots[zero.anchorIndex].energyForecast.spread.skill,0);
  const active=burst.slots[burst.anchorIndex];
  assert.equal(active.slot,'noon');
  // From 13:35 to 18:00, 1 help/h at zero energy, then the model's .45 multiplier.
  // Actor berry 120, allies 130 + 140 + 150 + 100.
- const activeExpected=oracle((53/12)/.45,.10).mean*(30*120+5*520);
+ const activeExpected=(oracle((17/12)/.45,.10).mean+oracle(3/.45,.10).mean)*(30*120+5*520);
  assert(Math.abs(active.energyForecast.spread.skill-activeExpected)<1e-6);
- assert.deepEqual(JSON.parse(JSON.stringify(burst.slots[1].energyForecast)),historical);
+ assert.deepEqual(JSON.parse(JSON.stringify(burst.slots[1].energyForecast)),JSON.parse(JSON.stringify(historical)));
  assert(burst.expectedRemainingEnergy>zero.expectedRemainingEnergy);
  const forecast=mid.energySummary(burst.slots);
  assert(forecast.remaining.skill>0);
@@ -396,7 +412,7 @@ test('M5 v165: first midweek adoption leaves history empty and remains the ancho
   inventorySavedAt:'2026-11-19T08:00:00+09:00',inventoryRevision:'next'};
  const replan=mid.reference(next,sameSaved,identity,{...d,initial:false});
  assert.equal(replan.status,'PROVISIONAL',replan.reason);
- assert.deepEqual(replan.slots[a].energyForecast,sameWindow.slots[a].energyForecast);
+ assert.equal(JSON.stringify(replan.slots[a].energyForecast),JSON.stringify(sameWindow.slots[a].energyForecast));
  const saved=mid.adopt(f.storage,next,replan,identity,COMMIT,recipes,next.clock,store);
  assert.equal(saved.status,'ADOPTED',saved.reason);
  assert.equal(saved.plan.firstAnchorIndex,a);
@@ -523,14 +539,10 @@ test('12-J: initial Monday breakfast is enabled by default and uses stock and pr
   const raw=JSON.stringify({...current.plan,breakfastUse:broken});
   f.storage.setItem(planKey,raw);
   const legacy=mid.read(f.storage,same,identity,COMMIT,catalog,same.clock,store);
-  assert.equal(legacy.status,'ADOPTED',legacy.reason);
-  assert.equal(confirm(same,legacy).reason,'F5_BREAKFAST_STOCK_RECONFIRM_REQUIRED');
+  assert.equal(legacy.status,'BLOCKED');
   const poisoned={...reviewed,expectedPartialRaw:raw,baseRaw:raw};
-  assert.equal(mid.adopt(f.storage,same,poisoned,identity,COMMIT,catalog,same.clock,store,dict).reason,
-   'F5_BREAKFAST_STOCK_RECONFIRM_REQUIRED');
+  assert.equal(mid.adopt(f.storage,same,poisoned,identity,COMMIT,catalog,same.clock,store,dict).status,'BLOCKED');
   assert.equal(f.storage.getItem(planKey),raw);
-  const recovered=confirm(newReal,legacy);
-  assert.equal(recovered.status,'PROVISIONAL',recovered.reason);
  }
 
  // The extra-food replay chooses its final fillers once. Include them in
@@ -571,31 +583,16 @@ test('12-J: initial Monday breakfast is enabled by default and uses stock and pr
   const raw=JSON.stringify({...reloaded.plan,breakfastUse:damaged});
   f.storage.setItem(planKey,raw);
   const preserved=mid.read(f.storage,fullPot,identity,COMMIT,catalog,c.clock,store);
-  assert.equal(preserved.status,'ADOPTED',preserved.reason);
-  assert.deepEqual(preserved.slots[1].teamIds,reloaded.slots[1].teamIds);
-  assert.equal(confirm(fullPot,preserved,extraDeps).reason,'F5_BREAKFAST_STOCK_RECONFIRM_REQUIRED');
+  assert.equal(preserved.status,'BLOCKED');
   const staleReview={...review,expectedPartialRaw:raw,baseRaw:raw};
-  assert.equal(mid.adopt(f.storage,fullPot,staleReview,identity,COMMIT,catalog,c.clock,store,dict).reason,
-   'F5_BREAKFAST_STOCK_RECONFIRM_REQUIRED');
+  assert.equal(mid.adopt(f.storage,fullPot,staleReview,identity,COMMIT,catalog,same.clock,store,dict).status,'BLOCKED');
   assert.equal(f.storage.getItem(planKey),raw);
-  const recovered=confirm(fresh,preserved,extraDeps);
-  assert.equal(recovered.status,'PROVISIONAL',recovered.reason);
-  assert.equal(recovered.expectedRemainingEnergy,freshIntact.expectedRemainingEnergy);
-  assert.equal(mid.adopt(f.storage,fresh,recovered,identity,COMMIT,catalog,fresh.clock,store,dict).status,'ADOPTED');
   assert.equal(fullPot.inventoryValues[dict.milk],3);
  }
-
- // A restored conditional breakfast retains the original meal odds. Stock
- // follows the existing conservative ingredient reservation for the path.
  const conditional={...adopted.plan,slots:adopted.plan.slots.map((w,i)=>i===1?
   {...w,potChance:.5,foodChance:.8}:w)};
  f.storage.setItem(planKey,JSON.stringify(conditional));
- const uncertain=mid.read(f.storage,same,identity,COMMIT,catalog,same.clock,store);
- const conditionalReplay=confirm(same,uncertain);
- assert.equal(conditionalReplay.status,'PROVISIONAL',conditionalReplay.reason);
- assert(Math.abs(conditionalReplay.openingSkills.pot.expected-(1-.5*.8))<1e-8);
- assert(Math.abs(conditionalReplay.openingSkills.tasty.expected-(20*(1-.5*.8*.3)))<1e-8);
- assert.equal(conditionalReplay.slots[2].energyForecast.instant.meal,0);
+ assert.equal(mid.read(f.storage,same,identity,COMMIT,catalog,same.clock,store).status,'BLOCKED');
 });
 
 test('E12-02: 40 helps, carry room through sleep, and stock for the next meal',()=>{
@@ -617,23 +614,23 @@ test('E12-02: 40 helps, carry room through sleep, and stock for the next meal',(
   return plan.slots.slice(plan.anchorIndex);
  }
  const [evening,sleep]=run('2026-11-22T18:00:00+09:00');
- assert.equal(evening.energyForecast.spread.berry,7000);
- assert.equal(evening.energyForecast.spread.skill,0,'no remaining tap this week');
- assert.equal(sleep.energyForecast.spread.berry,2400);
+ assert.equal(evening.energyForecast.spread.berry,6000);
+ assert(Math.abs(evening.energyForecast.spread.skill-300*oracle(40/3,.04).mean)<1e-9);
+ assert.equal(sleep.energyForecast.spread.berry,0);
  assert.equal(sleep.energyForecast.spread.skill,0);
  const [exact]=run('2026-11-22T21:00:00+09:00');
  assert.equal(exact.energyForecast.spread.berry,3000);
- assert.equal(exact.energyForecast.spread.skill,0);
+ assert(Math.abs(exact.energyForecast.spread.skill-100*(oracle(20/3,.04).mean+oracle(40/3,.04).mean))<1e-9);
  const [before]=run('2026-11-22T21:09:00+09:00');
  assert(Math.abs(before.energyForecast.spread.berry-2850)<1e-8);
- assert.equal(before.energyForecast.spread.skill,0);
+ assert(Math.abs(before.energyForecast.spread.skill-100*(oracle(17/3,.04).mean+oracle(40/3,.04).mean))<1e-9);
  const [sat,night,morning]=run('2026-11-21T18:00:00+09:00');
- assert.equal(sat.energyForecast.spread.skill,0);
+ assert(Math.abs(sat.energyForecast.spread.skill-100*(3*oracle(40/3,.04).mean))<1e-9);
  assert(Math.abs(night.energyForecast.spread.skill-100*oracle(20,.04).mean)<1e-9);
  assert(morning.recipeId);
  assert(morning.energyForecast.spread.skill>0,'the morning collection clears the capacity');
  const [, , tooLarge]=run('2026-11-21T18:00:00+09:00',
-  {...d,recipes:catalog.map(r=>({...r,requirements:{apple:21}}))});
+  {...d,recipes:catalog.map(r=>({...r,requirements:{apple:61}}))});
  assert.equal(tooLarge.recipeId,null);
 });
 
@@ -839,7 +836,10 @@ test('Maintenance 11: adopted casts seed each automatic field and manual values 
   m1Lite:load('f4/f4-m1-lite-energy-v128.js'),
   cookingSkills:load('f4/f4-c-cooking-skills-v102.js'),
   roster:{adapt:()=>({status:'READY',sourceCommit:COMMIT,profiles:profilesWithSupport})}};
- const before={...f.previous,plan:history};
+ // Active row has two preparation actors in its second collection interval.
+ const effects=history.slots[26].energyForecast;
+ effects.effects=[[1,[3/.45,.09,2,3/.45,7,1],[3/.45,.09,2,3/.45,0,1]]];
+ const before={...f.previous,plan:history,revision:sealRoot(f,history)};
  const near=(got,want)=>assert(Math.abs(got-want)<1e-9,String(got)+' vs '+want);
  function run(fields={},previous=before,options=d){
   const ctx={...c,...fields},p=mid.reference(ctx,previous,identity,options);
@@ -849,80 +849,84 @@ test('Maintenance 11: adopted casts seed each automatic field and manual values 
  const auto=run(),potZero=run({openingPotExtra:0}),tastyZero=run({openingTastyExtra:0});
  const both=run({openingPotExtra:7,openingTastyExtra:35});
  const potOnly=run({openingPotExtra:7}),tastyOnly=run({openingTastyExtra:35});
- const hour=oracle(1/.45,.09),bothHours=oracle(2/.45,.09);
- const odds=1-bothHours.mass[0],halfOdds=1-hour.mass[0];
- near(auto.openingSkills.pot.expected,hour.mean*7);
- near(auto.openingSkills.tasty.expected,hour.mean*4);
+ const hour=oracle(1/.45,.09),bothHours=oracle(3/.45,.09),past=oracle(2/.45,.09);
+ const odds=1-past.mass[0]*hour.mass[0],halfOdds=1-hour.mass[0];
+ near(auto.openingSkills.pot.expected,past.mean*7);
+ near(auto.openingSkills.tasty.expected,past.mean*4);
  assert.equal(auto.openingSkills.pot.mode,'AUTO_PROJECTED');
  assert.equal(auto.openingSkills.tasty.mode,'AUTO_PROJECTED');
  assert.equal(potZero.openingSkills.pot.expected,0);
  assert.equal(tastyZero.openingSkills.tasty.expected,0);
- near(potZero.openingSkills.tasty.expected,hour.mean*4);
- near(tastyZero.openingSkills.pot.expected,hour.mean*7);
+ near(potZero.openingSkills.tasty.expected,past.mean*4);
+ near(tastyZero.openingSkills.pot.expected,past.mean*7);
  assert.equal(both.openingSkills.pot.expected,7);
  assert.equal(both.openingSkills.tasty.expected,35);
- near(potOnly.openingSkills.tasty.expected,hour.mean*4);
- near(tastyOnly.openingSkills.pot.expected,hour.mean*7);
+ near(potOnly.openingSkills.tasty.expected,past.mean*4);
+ near(tastyOnly.openingSkills.pot.expected,past.mean*7);
  assert.equal(auto.planningBasis,run({openingPotExtra:null,openingTastyExtra:null}).planningBasis);
  assert.notEqual(auto.planningBasis,potZero.planningBasis);
  const meals=p=>mid.energySummary(p.slots).remaining.meal;
  assert(meals(both)>meals(potOnly));
  assert(meals(tastyOnly)>meals(tastyZero));
- // Elapsed and remaining projections share one collection.
+ // 17:00 is a temporary collection. Both independent stocks can contribute.
  near(auto.slots[auto.anchorIndex+1].potChance,odds);
  near(potZero.slots[potZero.anchorIndex+1].potChance,halfOdds);
- const roundedMeal=Math.round((3000+6000*(.3+.04*bothHours.mean))*1e6)/1e6;
+ const roundedMeal=Math.round((3000+6000*(.3+.04*(past.mean+hour.mean)))*1e6)/1e6;
  near(meals(auto),odds*roundedMeal);
  near(meals(potZero),halfOdds*roundedMeal);
  near(meals(both),3000+6000*(.65+.04*hour.mean));
  const preference={selectedRecipes:{curry:'recipe_0'},targetCounts:{curry:1}};
  const goalHistory={...before,slots:before.slots.map(w=>({...w,recipeId:null}))};
+ const overlay=base=>{
+  base.plan={...history,slots:base.slots};
+  base.revision=sealRoot(f,base.plan);
+ };
+ overlay(goalHistory);
  const goalDeps={...d,prepPreference:preference};
  const goal=run({},goalHistory,goalDeps);
  near(goal.preferredMealsExpected,odds);
  assert.equal(run({openingPotExtra:7},goalHistory,goalDeps).preferredMealsExpected,1);
  assert.equal(run({inventoryValues:{...c.inventoryValues,[dict.apple]:0}},goalHistory,goalDeps).preferredMealsExpected,0);
  assert.equal(run({},goalHistory).preferredMealsExpected,undefined);
- const drawn=run({},goalHistory,{...goalDeps,m1Lite:{...d.m1Lite,
-  collectDraws:()=>[{}],mealFoodChance:()=>.8}});
- near(drawn.preferredMealsExpected,(odds)*.8);
- const guaranteedPot=run({openingPotExtra:7},goalHistory,{...goalDeps,m1Lite:{...d.m1Lite,
-  collectDraws:()=>[{}],mealFoodChance:()=>.8}});
- near(guaranteedPot.preferredMealsExpected,.8);
+ // Draw coverage is exercised with a real draw actor in the Sandslash test.
+ sealRoot(f,history);
  const adopted=mid.adopt(f.storage,c,auto,identity,COMMIT,catalog,c.clock,store);
  assert.equal(adopted.status,'ADOPTED',adopted.reason);
  const replay=run({},adopted);
- near(replay.openingSkills.pot.expected,hour.mean*7);
- near(replay.openingSkills.tasty.expected,hour.mean*4);
+ near(replay.openingSkills.pot.expected,past.mean*7);
+ near(replay.openingSkills.tasty.expected,past.mean*4);
  const changed=run({conditionRevision:'changed'},adopted);
  assert.equal(changed.openingSkills.pot.mode,'AUTO_BASELINE');
- assert.equal(changed.openingSkills.tasty.expected,0);
+ near(changed.openingSkills.tasty.expected,past.mean*4);
  assert.deepEqual([...replay.slots[replay.anchorIndex].team],[...auto.slots[auto.anchorIndex].team]);
 
  // Fixture has the active team cook a base-pot Sunday dish right at 18:00.
- // Two hours share a capped stock. All pot stock is consumed.
+ // Three hours share a capped stock. All pot stock is consumed.
  // Retained tasty expectation is E[B*(.7-B/100)].
  f.storage.removeItem(mid.key(c));
  const next='2026-11-22T18:00:00+09:00';
  const day=auto.anchorIndex+1;
  const cooked={...before,slots:before.slots.map((w,i)=>i===day?{...w,recipeId:'recipe_0',foodChance:1}:w)};
+ overlay(cooked);
  const after=run({clock:clock.build(W,next),inventorySavedAt:next},cooked,
   {...d,recipes:catalog.map((r,i)=>i===0?{...r,requirements:{apple:7}}:r)});
  assert.equal(after.openingSkills.pot.expected,0);
  near(after.openingSkills.tasty.expected,bothHours.mean*4*.7-16*(bothHours.mass[1]+4*bothHours.mass[2])/100);
  // Independent item-specific observation times in a single adopted window.
+ sealRoot(f,history);
  const timed=run({actualSkillOrigins:{potExtra:{at:'2026-11-22T16:15:00+09:00',value:20},
   tastyExtra:{at:'2026-11-22T16:30:00+09:00',value:0}}});
- near(timed.openingSkills.pot.expected,20+1.4*.75);
- near(timed.openingSkills.tasty.expected,.8*.5);
+ near(timed.openingSkills.pot.expected,20+7*oracle(.75/.45,.09).mean);
+ near(timed.openingSkills.tasty.expected,4*oracle(.5/.45,.09).mean);
  const uncertain={...cooked,slots:cooked.slots.map((w,i)=>i===day?{...w,foodChance:.25}:w)};
+ overlay(uncertain);
  const chance=run({clock:clock.build(W,next),inventorySavedAt:next,
-  actualSkillOrigins:{potExtra:{at:instant,value:20},tastyExtra:{at:instant,value:20}}},uncertain,
+  actualSkillOrigins:{potExtra:{at:next,value:20},tastyExtra:{at:next,value:20}}},uncertain,
   {...d,recipes:catalog.map((r,i)=>i===0?{...r,requirements:{apple:7}}:r),
    roster:{adapt:()=>({status:'READY',sourceCommit:COMMIT,profiles})}});
- near(chance.openingSkills.pot.expected,15);
+ near(chance.openingSkills.pot.expected,20);
  // Sunday has 30% base critical probability plus the observed 20 points.
- near(chance.openingSkills.tasty.expected,17.5);
+ near(chance.openingSkills.tasty.expected,20);
 });
 
 test('C13-01 F5: remaining-week dinner feasibility uses corrected event yields',()=>{
@@ -931,7 +935,7 @@ test('C13-01 F5: remaining-week dinner feasibility uses corrected event yields',
  const source={id,start:W,upstreamRevision:'a'.repeat(40),verifiedEffects:{ingredient:1},
   verifiedTarget:{},unknownEffects:false};
  const original={...f.previous.plan,eventId:id};
- const root=JSON.stringify(original);
+ const root=sealRoot(f,original);
  f.storage.setItem(store.key('plan',W,id),root);
  const previous={...f.previous,plan:original,revision:root};
  const ctx={...f.ctx,eventId:id,inventorySavedAt:instant,
@@ -1011,7 +1015,7 @@ test('C13-03-01 F5: remaining reference changes rank, not forecast or saved past
  }
  const future=result=>result.slots.slice(result.anchorIndex+1,27).filter(w=>w.slot!=='sleep'&&w.team.includes('p6')).length;
  assert(future(priced)>future(old));
- assert(!priced.slots[27].team.includes('p6'));
+ assert(priced.slots[27].team.includes('p6'));
  const adopted=mid.adopt(f.storage,ctx,priced,identity,COMMIT,d.recipes,ctx.clock,store);
  assert.equal(adopted.status,'ADOPTED',adopted.reason);
  const saved=JSON.parse(f.storage.getItem(mid.key(ctx)));
@@ -1031,7 +1035,7 @@ test('I01: F5 last tap and terminal remainder exclude priced/unpriced magnet, pr
  // Freeze the active noon/evening and night to include the magnet actor.
  const slots=f.previous.slots.map((w,i)=>i===26||i===27?{...w,
   teamIndices:[2,3,4,6,0],teamIds:[2,3,4,6,0].map(n=>identity.ids[n])}:w);
- const plan={...f.previous.plan,slots},revision=JSON.stringify(plan);
+ const plan={...f.previous.plan,slots},revision=sealRoot(f,plan);
  f.storage.setItem(store.key('plan',W,f.ctx.eventId),revision);
  const previous={...f.previous,plan,slots,revision};
  const diversity=load('f4/f4-c-diverse-candidates-v125.js');
@@ -1047,12 +1051,12 @@ test('I01: F5 last tap and terminal remainder exclude priced/unpriced magnet, pr
   roster:{adapt:()=>({status:'READY',sourceCommit:COMMIT,profiles:raw})}};
  const before=JSON.stringify([...f.storage.raw]);
  const cases=[
-  ['2026-11-22T18:00:00+09:00',27,0],
-  ['2026-11-22T23:00:00+09:00',27,0],
+  ['2026-11-22T18:00:00+09:00',27,3*oracle(2/.45,.5).mean],
+  ['2026-11-22T23:00:00+09:00',27,oracle(1/.45,.5).mean],
   ['2026-11-23T00:30:00+09:00',28,0],
   ['2026-11-22T17:30:00+09:00',26,5/9],
-  ['2026-11-22T12:00:00+09:00',26,oracle(6/.45,.5).mean],
-  ['2026-11-22T00:30:00+09:00',24,oracle(7,.5).mean]
+  ['2026-11-22T12:00:00+09:00',26,2*oracle(3/.45,.5).mean],
+  ['2026-11-22T00:30:00+09:00',24,oracle((170/.45+200/.52+50/.58)/60,.5).mean]
  ];
  for(const [instant,index,casts] of cases){
   const ctx={...f.ctx,inventorySavedAt:instant,
@@ -1089,7 +1093,7 @@ test('I01: F5 last tap and terminal remainder exclude priced/unpriced magnet, pr
  // Present, cap 1, normal collectible remainder and final night.
  raw[6].skillCode='Ingredient Magnet S (Present)';raw[6].skillSpecialty='Ingredients';
  for(const [instant,casts] of [['2026-11-22T17:30:00+09:00',oracle(.5/.45,.5,1).mean],
-  ['2026-11-22T12:00:00+09:00',oracle(6/.45,.5,1).mean],['2026-11-23T00:30:00+09:00',0]]){
+  ['2026-11-22T12:00:00+09:00',2*oracle(3/.45,.5,1).mean],['2026-11-23T00:30:00+09:00',0]]){
   const ctx={...f.ctx,inventorySavedAt:instant,
    clock:clock.build(W,new Date(Date.parse(instant)+5*60000).toISOString()),
    inventoryValues:Object.fromEntries(core.FOOD.map(k=>[dict[k],0]))};
@@ -1170,12 +1174,14 @@ test('F13 F5 Sunday active direct skill matches F4 ten-help collection and exclu
   {...deps,storage:f.storage,skillValues:load('f1/f1-c-skill-values-v1.js'),
    roster:{adapt:()=>({status:'READY',sourceCommit:COMMIT,profiles:roster})}});
  assert.equal(result.status,'PROVISIONAL',result.reason);
- assert(Math.abs(mid.energySummary(result.slots).remaining.skill-400*.9152226308)<1e-9);
- assert.equal(result.slots[27].energyForecast.spread.skill,0);
+ const noon=400*(oracle(1.5/.45,.1).mean+oracle(3/.45,.1).mean);
+ const evening=3*400*oracle(2/.45,.1).mean;
+ assert(Math.abs(mid.energySummary(result.slots).remaining.skill-noon-evening)<1e-9);
+ assert(Math.abs(result.slots[27].energyForecast.spread.skill-evening)<1e-9);
  assert.equal(result.slots[28].energyForecast.spread.skill,0);
 });
 
-test('X02 two departures lose ordinary pocket contents, not automatic berries or observed apples',()=>{
+test('X02 two departures preserve collected contents, not automatic berries or observed apples',()=>{
  const f=make(),at='2026-11-21T18:00:00+09:00';
  const roster=profiles.map((p,i)=>({...p,carryLimit:4,berryEnergyPerItem:100,
   ratesByTeammateBonus:p.ratesByTeammateBonus.map(r=>({...r,
@@ -1193,12 +1199,325 @@ test('X02 two departures lose ordinary pocket contents, not automatic berries or
   return plan.slots;
  };
  const lost=run(false,0),kept=run(true,0);
- const tail=(6/.45-2)*200*2+(6/.45-4)*200*3;
- // Three other pockets remain, all five automatic tails are credited.
- assert(Math.abs(lost[23].energyForecast.spread.berry-tail-1200)<1e-8);
- // In the control the healer leaves, so two 2-item pockets replace one 4-item pocket.
- assert(Math.abs(kept[23].energyForecast.spread.berry-tail-1200)<1e-8);
- assert.equal(lost[25].recipeId,null);
+ // Each two-hour segment settles two 2-help and three 4-help pockets.
+ const evening=3*((2/.45-2)*200*2+(2/.45-4)*200*3+1600);
+ for(const rows of [lost,kept])assert(Math.abs(rows[23].energyForecast.spread.berry-evening)<1e-8);
+ assert(lost[25].recipeId); // All twelve apples collected before departure.
  assert(kept[25].recipeId);
  assert(run(false,4)[25].recipeId);
+});
+
+test('19D inventory age includes 30 minutes, crosses only intermediate collections',()=>{
+ for(const h of [10,12,15,18,20,22,24,31.5]){
+  const end=Date.parse(W+'T00:00:00+09:00')+h*3600000;
+  const c=clock.build(W,new Date(end).toISOString());
+  assert.equal(mid.anchorIssue(c,end-1800000)?.inventoryIssue??null,
+   [10,15,20,22].includes(h)?null:'WINDOW_CHANGED');
+  assert.equal(mid.anchorIssue(c,end-1800001).inventoryIssue,'AGE_EXCEEDED');
+  assert.equal(mid.anchorIssue(c,end),null);
+ }
+});
+function initial19(at,options={},small=false){
+ const f=make();
+ f.storage.removeItem(store.key('plan',W,ID));
+ const c={...f.ctx,inventorySavedAt:at,clock:clock.build(W,at),
+  inventoryValues:{...f.ctx.inventoryValues,[dict.apple]:210},...options};
+ const catalog=recipes.map((r,i)=>small&&i>0?{...r,requirements:{apple:8},strength70:100}:
+  {...r,requirements:{apple:small?16:10},strength70:1000});
+ const limited=profiles.map(p=>({...p,ratesByTeammateBonus:p.ratesByTeammateBonus.map(rate=>
+  ({...rate,ingredientCountsPerHelp:{}}))}));
+ const d={...deps,storage:f.storage,weeklyOptimization:true,recipes:catalog,
+  auto:{...deps.auto,selectNight:()=>[2,3,4,5,6]},m1Lite:load('f4/f4-m1-lite-energy-v128.js'),
+  cookingSkills:load('f4/f4-c-cooking-skills-v102.js'),
+  roster:{adapt:()=>({status:'READY',sourceCommit:COMMIT,profiles:limited})}};
+ // Force a feasible initial meal for this accounting test. In a free
+ // search the pot can instead be saved for Sunday. Keep every later
+ // decision subject to the ordinary stock and pot checks.
+ if(small)d.diversity={selectStates:({states,count,rankEnergy})=>{
+  const forced=states.filter(s=>s.slots.length===1&&s.slots[0].breakfastUsed);
+  return {status:'FRONTIER_READY',states:(forced.length?forced:states)
+   .sort((a,b)=>rankEnergy(b)-rankEnergy(a)).slice(0,count)};
+ }};
+ const run=(ctx,prev=null)=>mid.reference(ctx,prev,identity,{...d,initial:!prev});
+ const save=(ctx,p)=>{
+  assert.equal(p.status,'PROVISIONAL',p.reason);
+  const v=mid.adopt(f.storage,ctx,p,identity,COMMIT,catalog,ctx.clock,store,dict);
+  assert.equal(v.status,'ADOPTED',v.reason);
+  const r=mid.read(f.storage,ctx,identity,COMMIT,catalog,ctx.clock,store);
+  assert.equal(r.status,'ADOPTED',r.reason);
+  return r;
+ };
+ return {c,run,save,storage:f.storage};
+}
+test('19C-M02 Monday initial seeds are per field, including zero, cooked and excluded time',()=>{
+ for(const [hour,settings,pot,tasty] of [
+  ['04:00',{},200,70],['04:10',{openingPotExtra:0},0,70],
+  ['04:20',{openingTastyExtra:0},200,0],['04:30',{},200,70],
+  ['04:30',{actualSkillOrigins:{potExtra:{at:W+'T04:30:00+09:00',value:0}}},0,70],
+  ['04:30',{openingPotExtra:0,actualSkillOrigins:{potExtra:{at:W+'T04:30:00+09:00',value:17},
+   tastyExtra:{at:W+'T04:30:00+09:00',value:9}}},0,9],['07:29',{},200,70],['07:30',{},200,70],['09:25',{openingPotExtra:0},0,70],
+  ['11:59',{openingTastyExtra:0},200,0],['10:20',{breakfastStatus:'COOKED'},0,0],
+  ['11:00',{breakfastStatus:'COOKED',openingPotExtra:20},20,0],['12:00',{},0,0]]){
+  const {c,run,save}=initial19(W+'T'+hour+':00+09:00',settings);
+  const p=run(c);
+  assert.equal(p.status,'PROVISIONAL',p.reason);
+  assert.deepEqual([...p.openingSeed],[pot,tasty]);
+  if(settings.breakfastStatus)assert.equal(p.slots[1].recipeId,null);
+  if(hour<'07:30'){
+   assert.equal(p.slots[0].team.length,0);
+   assert.equal(p.slots[0].energyForecast.taps.length,0);
+   const again=run(c,save(c,p));
+   assert.equal(again.status,'PROVISIONAL',again.reason);
+   assert.deepEqual([...again.openingSeed],[pot,tasty]);
+   save(c,again);
+  }
+ }
+});
+for(const h of ['07:30','12:00','18:00'])test('19B2-I01 initial meal at '+h+' is debited once',()=>{
+ const {c,run,save}=initial19('2026-11-21T'+h+':00+09:00');
+ const stock=JSON.stringify(c.inventoryValues);
+ const p=run(c),i=p.anchorIndex;
+ assert.equal(p.status,'PROVISIONAL',p.reason);
+ assert.equal(p.breakfastUse.used[dict.apple],10);
+ let prior=save(c,p);
+ for(let j=0;j<2;j++){
+  const q=run(c,prior);
+  assert.equal(q.status,'PROVISIONAL',q.reason);
+  assert.equal(q.slots[i].energyForecast.instant.meal,0);
+  assert.equal(q.slots[i].energyForecast.knownBefore.meal,p.slots[i].energyForecast.instant.meal);
+  assert.equal(q.slots.slice(i+1).filter(w=>w.recipeId).length,p.slots.slice(i+1).filter(w=>w.recipeId).length);
+  prior=save(c,q);
+ }
+ const values={...c.inventoryValues,[dict.apple]:10};
+ const at=new Date(Date.parse(c.inventorySavedAt)+60000).toISOString();
+ assert.equal(run({...c,inventoryValues:values},prior).reason,'F5_BREAKFAST_STOCK_RECONFIRM_REQUIRED');
+ const fresh=run({...c,clock:clock.build(W,at),inventorySavedAt:at,inventoryRevision:'new',inventoryValues:values},prior);
+ assert.equal(fresh.status,'PROVISIONAL',fresh.reason);
+ assert.equal(fresh.slots.slice(i+1).filter(w=>w.recipeId).length,1);
+ assert.equal(JSON.stringify(c.inventoryValues),stock);
+});
+test('19D final display night remains selectable with zero score, even after reload',()=>{
+ const {c,run,save}=initial19('2026-11-23T01:00:00+09:00');
+ const p=run(c);
+ assert.equal(p.status,'PROVISIONAL',p.reason);
+ assert.equal(p.expectedRemainingEnergy,0);
+ assert.equal(p.slots[28].team.length,5);
+ const q=run(c,save(c,p));
+ assert.equal(q.expectedRemainingEnergy,0);
+ assert.equal(q.slots[28].energyForecast.taps.length,0);
+});
+
+test('19D verified legacy ownership, backup filtering and reset rollback',()=>{
+ const {previous,storage:s}=make();
+ const {raw}=s;
+ Object.defineProperties(s,{length:{get:()=>raw.size},key:{value:i=>[...raw.keys()][i]}});
+ const k=store.key('plan',W,ID),undo=store.key('undo',W,ID);
+ const old=JSON.parse(previous.revision);
+ delete old.collectionVersion;delete old.openingSeed;delete old.collectionCheck;
+ for(const {energyForecast:e} of old.slots)
+  for(const key of ['taps','knots','grants','effects','curve','check'])delete e[key];
+ const records=()=>[...raw].map(([key,value])=>({key,value}));
+ const owner={version:1,eventId:ID,weekStart:W,revision:old.revision};
+ for(const key of ['player','inventory','skills','exclusions','actual','prep','event',store.SLEEP_GLOBAL])
+  s.setItem(key,'unchanged');
+ s.setItem(store.SHARED_UNDO,JSON.stringify({...owner,eventId:'other'}));
+ const keep=new Map(raw);keep.delete(k);
+ s.setItem(undo,JSON.stringify(owner));
+ assert.equal(store.resetOldPlans(s),0);
+ assert.equal(store.checkedPlans(records(),true).size,0);
+ for(const invalid of ['{',JSON.stringify({...old,eventId:'other'}),JSON.stringify({...old,collectionVersion:2}),
+  JSON.stringify({...old,expectedEnergy:20}),JSON.stringify({...old,slots:old.slots.slice(1)})]){
+  s.setItem(k,invalid);
+  assert.equal(store.resetOldPlans(s),0);
+  assert.throws(()=>store.checkedPlans(records(),true));
+  assert.equal(s.getItem(k),invalid);
+ }
+ s.setItem(k,JSON.stringify(old));
+ for(const key of [store.UNDO_PENDING,store.BOX_PENDING]){
+  s.setItem(key,'pending');
+  assert.throws(()=>store.resetOldPlans(s));
+  s.removeItem(key);
+ }
+ assert.deepEqual([...store.checkedPlans(records(),true)].sort(),[k,undo].sort());
+ const before=new Map(raw),remove=s.removeItem;
+ s.removeItem=key=>{if(key===k)throw Error('quota');remove(key);};
+ assert.throws(()=>store.resetOldPlans(s),/quota/);
+ assert.deepEqual(raw,before);
+ s.removeItem=key=>{remove(key);if(key===undo)s.setItem(k,previous.revision);};
+ assert.throws(()=>store.resetOldPlans(s));
+ assert.equal(s.getItem(k),previous.revision);
+ s.removeItem=remove;
+ s.setItem(k,JSON.stringify(old));
+ assert.equal(store.resetOldPlans(s),2);
+ assert.equal(store.resetOldPlans(s),0);
+ assert.deepEqual(raw,keep);
+});
+
+test('19B2-I01 spending the last sixteen apples leaves none until a new observation',()=>{
+ for(const h of ['07:30','12:00','18:00']){
+  // The initial +20 is the only way to fit the 16-apple recipe.
+  // Sunday pot 14 holds one 8-apple dish. There is no food production.
+  const {c,run,save}=initial19('2026-11-21T'+h+':00+09:00',{openingPotExtra:20},true);
+  c.player.pot=7;c.inventoryValues[dict.apple]=16;
+  const p=run(c),i=p.anchorIndex;
+  assert.equal(p.status,'PROVISIONAL',p.reason);
+  assert.equal(p.slots[i].recipeId,'recipe_0');
+  assert.equal(p.breakfastUse.used[dict.apple],16);
+  let prev=save(c,p);
+  for(let j=0;j<2;j++){
+   const q=run(c,prev);
+   assert.equal(q.status,'PROVISIONAL',q.reason);
+   assert.equal(q.slots.slice(i+1).filter(w=>w.recipeId).length,0);
+   prev=save(c,q);
+  }
+  const stamp=new Date(Date.parse(c.inventorySavedAt)+60000).toISOString();
+  const next=run({...c,inventoryRevision:'restocked',inventorySavedAt:stamp,
+   clock:clock.build(W,stamp),openingPotExtra:null},prev);
+  assert.equal(next.status,'PROVISIONAL',next.reason);
+  assert.equal(next.slots.slice(i+1).filter(w=>w.recipeId).length,2);
+  assert.equal(c.inventoryValues[dict.apple],16);
+ }
+});
+
+// Generated offline with the released v158 F4 and v196 F5 writers, using
+// six synthetic individuals. Only plan fields and pseudonymous IDs remain.
+test('19E1-I02 genuine unforecast weekly history and the inherited prefix reset together',()=>{
+ const [weekly,partial]=require('./fixtures/v158-v196-plans.json');
+ for(const both of [false,true]){
+  const owner=both?partial:weekly;
+  const {weekStart,eventId,revision}=owner;
+  const k=store.key('plan',weekStart,eventId),l=mid.key(owner);
+  const undo=store.key('undo',weekStart,eventId);
+  const before=new Map([[k,JSON.stringify(weekly)],[undo,JSON.stringify({version:1,weekStart,eventId,revision})],
+   [store.SHARED_UNDO,JSON.stringify({version:1,weekStart,eventId:'other',revision})]]);
+  if(both)before.set(l,JSON.stringify(partial));
+  const records=()=>[...before].map(([key,value])=>({key,value}));
+  const keys=both?[k,l,undo]:[k,undo];
+  const storage={get length(){return before.size;},key:i=>[...before.keys()][i],
+   getItem:k=>before.get(k)??null,removeItem:k=>before.delete(k)};
+  for(const invalid of [{...weekly,collectionVersion:2},{...weekly,scoreModel:null},
+    {...weekly,openingSeed:[200,70]},{...weekly,inputBasis:{}},{...weekly,revision:''}]){
+   before.set(k,JSON.stringify(invalid));
+   assert.throws(()=>store.checkedPlans(records(),true));
+   assert.equal(store.resetOldPlans(storage),0);
+  }
+  before.set(k,JSON.stringify(weekly));
+  assert.deepEqual([...store.checkedPlans(records(),true)].sort(),keys.sort());
+  assert.equal(store.resetOldPlans(storage),keys.length);
+  assert.deepEqual([...before.keys()],[store.SHARED_UNDO]);
+ }
+});
+
+test('19E1-I03/I04/I05 same rejection on read, restore, replan and adoption, including display links',()=>{
+ const f=make(),root=f.previous.plan;
+ const rows=identity.ids.map((_,i)=>({pokemon:'Test',level:50,skillLevel:5,nickname:'n'+(i===3?2:i)}));
+ const refs={...identity,rows,boxRaw:JSON.stringify({version:1,items:rows})};
+ f.storage.setItem('pokesleep-strategy-e7-box-v1',refs.boxRaw);
+ Object.assign(root,store.displaySnapshot(root.slots,refs));
+ assert.equal(root.displayTeams[2][0],root.displayTeams[2][1]); // two IDs, one display
+ f.previous.revision=sealRoot(f);
+ const proposal=build(f);
+ const adopt=p=>mid.adopt(f.storage,f.ctx,p,refs,COMMIT,recipes,f.ctx.clock,store);
+ const read=()=>mid.read(f.storage,f.ctx,refs,COMMIT,recipes,f.ctx.clock,store);
+ assert.equal(adopt({...proposal,generation:undefined}).status,'BLOCKED');
+ const undo=store.key('undo',W,ID);
+ const before=new Map(f.storage.raw);
+ for(const mismatch of [undo,store.SHARED_UNDO]){
+  f.ctx.undoWrites=revision=>[undo,store.SHARED_UNDO].map(k=>[k,null,JSON.stringify({
+   version:1,eventId:ID,weekStart:W,revision:k===mismatch?'foreign':revision,boxCaptured:false,blocked:[]
+  })]);
+  assert.equal(adopt(proposal).status,'BLOCKED');
+  assert.deepEqual(f.storage.raw,before);
+ }
+ delete f.ctx.undoWrites;
+ assert.equal(adopt(proposal).status,'ADOPTED');
+ const k=mid.key(f.ctx),raw=f.storage.getItem(k);
+ const records=()=>[...f.storage.raw].map(([key,value])=>({key,value}));
+ assert.equal(store.checkedPlans(records(),true).size,0);
+ const fresh=read();
+ const next=mid.reference(f.ctx,fresh,refs,{...deps,storage:f.storage});
+ assert.equal(next.status,'PROVISIONAL',next.reason);
+ const mutations=[
+  p=>p.slots[0].remainingHours=1,p=>p.prepForecastFrom='invalid',p=>p.boxAdjustedCredit=0,
+  p=>p.version=99,p=>delete p.revision,p=>p.revision='  ',p=>delete p.collectionVersion,
+  p=>p.rootPlanRevision='foreign',p=>p.rootCheck='bad',p=>delete p.displayTeams,
+  p=>p.slots.forEach(w=>delete w.energyForecast),
+  ...[2,next.anchorIndex,next.anchorIndex+1].flatMap(i=>[
+   p=>p.displayTeams[i][0]=p.displayTeams[i][2],p=>p.displayTeams[i][0]=-999,
+   p=>p.displayTeams[i][0]=999,p=>p.displayTeams[i].reverse()])
+ ];
+ for(const mutate of mutations){
+  const p=JSON.parse(raw);mutate(p);
+  const bad=JSON.stringify(p);assert.notEqual(bad,raw);
+  f.storage.setItem(k,bad);
+  assert.equal(read().status,'BLOCKED');
+  assert.throws(()=>store.checkedPlans(records(),true));
+  assert.equal(mid.reference(f.ctx,{...fresh,plan:p,revision:bad},refs,{...deps,storage:f.storage}).status,'BLOCKED');
+  assert.equal(adopt({...next,baseRaw:bad,expectedPartialRaw:bad}).status,'BLOCKED');
+  assert.equal(f.storage.getItem(k),bad);
+ }
+ f.storage.setItem(k,raw);
+ rows[2].level=55;
+ assert.equal(read().status,'ADOPTED');
+ assert.equal(store.displayAt(read().plan,2,0,root).level,50);
+ assert.equal(adopt(next).status,'ADOPTED');
+ root.displayIndividuals.reverse();
+ sealRoot(f);
+ assert.equal(read().status,'BLOCKED');
+ assert.throws(()=>store.checkedPlans(records(),true));
+});
+
+test('19E2-I01 only numerical dust may cross an extra-food integer boundary',()=>{
+ const m=load('f4/f4-m1-lite-energy-v128.js');
+ const policy=m.extraFoodPolicy(['apple'],{apple:84});
+ for(const keep of [0,2])for(const [free,n] of [[6-1e-9,5],[6-Number.EPSILON*4,6],[6,6],[6+1e-9,6]]){
+  const stock={apple:free+keep};
+  assert.equal(policy.consume(stock,{apple:keep},{size:0,requirements:{apple:0}},new Map([[0,1]]),7,false,false),84*n);
+  assert(stock.apple>=keep&&Math.abs(stock.apple-keep-free+n)<1e-12);
+ }
+});
+
+test('19E3B1-I03 first inventory refresh is not a new observation or a meal',()=>{
+ const stamp=time=>W+'T'+time+'+09:00';
+ const start=stamp('04:10:00');
+ for(const [time,pot,tasty,extra,want] of [
+  ['04:10:00',0,null,{},[0,70]],['04:10:00.001',10,null,{},[10,70]],
+  ['04:11:00',null,0,{},[200,0]],['04:11:00',0,0,{},[0,0]],
+  ['04:11:00',10,null,{openingTastyExtra:0},[10,0]],
+  ['04:11:00',10,null,{openingPotExtra:0},[0,70]],
+  ['04:11:00',10,null,{conditionRevision:'other'},[200,70]],
+  ['07:30:00',10,0,{breakfastStatus:'UNCOOKED'},[10,0]],
+  ['07:30:00',10,20,{breakfastStatus:'COOKED'},[0,0]],
+  ['12:00:00',10,20,{},[0,0]]
+ ]){
+  const {c,storage,run}=initial19(start);
+  assert.equal(store.saveSkills(storage,c,{potExtra:pot,tastyExtra:tasty}).status,'SAVED');
+  const at=stamp(time),next={...c,inventoryRevision:'new',inventorySavedAt:at,clock:clock.build(W,at),...extra};
+  const origins=store.readSkillOrigins(storage,next);
+  for(const v of Object.values(origins))assert.equal(v.at,start);
+  const raw=JSON.stringify(next.inventoryValues);
+  const p=run({...next,actualSkillOrigins:origins});
+  assert.equal(p.status,'PROVISIONAL',p.reason);
+  assert.deepEqual([...p.openingSeed],want,time);
+  assert.equal(JSON.stringify(next.inventoryValues),raw);
+ }
+});
+test('19E3B1-I03 blank returns to automatic, explicit discard removes only its origin',()=>{
+ const {c,run,storage}=initial19(W+'T12:03:00+09:00');
+ const blank={potExtra:null,tastyExtra:null};
+ assert.equal(store.saveSkills(storage,c,{potExtra:10,tastyExtra:0}).status,'SAVED');
+ assert.equal(store.saveSkills(storage,c,blank,['potExtra']).status,'SAVED');
+ const at=W+'T12:05:00+09:00';
+ const next={...c,inventoryRevision:'fresh',inventorySavedAt:at,clock:clock.build(W,at)};
+ const origins=store.readSkillOrigins(storage,next);
+ assert.equal(origins.potExtra.auto,true);
+ assert.equal(store.readSkills(storage,next).potExtra,null);
+ const values=actualSkillOrigins=>[...run({...next,actualSkillOrigins}).openingSeed];
+ assert.deepEqual(values(origins),[10,0]);
+ assert.deepEqual(values({potExtra:{value:10,at,legacy:true},tastyExtra:{value:50,at:W+'T12:06:00+09:00'}}),[0,0]);
+ assert.equal(store.saveSkills(storage,next,blank,['potExtra'],true).status,'SAVED');
+ const cleared=store.readSkillOrigins(storage,next);
+ assert.equal(cleared.potExtra,undefined);
+ assert.equal(cleared.tastyExtra.at,c.inventorySavedAt);
+ assert.deepEqual(values(cleared),[0,0]);
 });

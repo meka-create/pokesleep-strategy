@@ -10,6 +10,7 @@
  else if(root)root.PokeF4CItemAwareRank=api;
 })(typeof globalThis!=='undefined'?globalThis:null,function(){
  'use strict';
+ const collection=globalThis.PokeCollection;
  const fail=reason=>Object.freeze({status:'BLOCKED',reason,
   stage:'F4_C_V101_ITEM_AWARE_RERANK',
   weeklyEnergyCertified:false,writesSavedData:false,privateIndividualDataInResult:false});
@@ -21,8 +22,8 @@
  const SLOTS=['morning','noon','evening'];
  function rank(input={},deps={}){
   try{
-   if(input.collectionScenario!=='ASSUMED_AT_0730_1200_1800'||
-    input.initialHeldScenario!=='EMPTY_AT_0400_ASSUMED'||
+   if(input.collectionScenario!=='DAILY_EIGHT_COLLECTIONS'||
+    input.initialHeldScenario!=='EMPTY_AT_0730'||
     input.eventSource!==null||input.eventMode!=='NEUTRAL_REFERENCE_ONLY'||
     input.skillScenario!=='CAPPED_EXPECTED_DIRECT_ONLY'||
     !['NO_CRITICAL','BASE_10_30_EXPECTATION'].includes(input.criticalScenario))
@@ -48,7 +49,7 @@
     !deps.cookingSkills?.cook))return fail('COOKING_SKILL_KERNEL_MISSING');
    const width=input.beamWidth??12,n=Math.min(12,Math.max(2,Math.floor(width)));
    const candidate=search.plan({...input,maxFinalists:n},{base,clock,policy,
-    diversity:deps.diversity,skillValues,m1Lite:deps.m1Lite});
+    diversity:deps.diversity,skillValues,m1Lite:deps.m1Lite,cookingSkills:deps.cookingSkills});
    if(candidate.status!=='PROVISIONAL'||candidate.slotCount!==29||
     !Array.isArray(candidate.finalists)||candidate.finalists.length<1||
     candidate.weeklyEnergyCertified!==false||candidate.writesSavedData!==false)
@@ -130,9 +131,12 @@
      bag[k]=v;
     }
     if(sum(bag)>input.bagCapacity+1e-8)return fail('BAG_INITIAL_OVERFLOW');
-    const held=new Map(rows.map(p=>[p.id,{foods:empty(foods),berries:0,
-     berryEnergy:0,carryEnergy:0,count:0,skillStock:undefined,
-     skillBeforeWeek:0}]));
+    let held={};
+    const log=collection.ledger(),initial={...bag};
+    const protection=reserves??collection.reserves(foods,path.slots,recipeMap);
+    const guard=collection.guard(foods,recipes);
+    const step=collection.engine(idMap,skillValues,m1?deps.m1Lite:null,deps.cookingSkills,
+     input.bagCapacity,input.extraFoodStrength,input.fieldBonus,input.magnetMean);
     let prior=[],berries=0,carry=0,skills=0,meals=0,criticalGain=0,
      extraTastyUnpriced=0,sneaky=0,forfeited=0,foodOverflow=0,
      blockedCooking=0,skillUnpriced=0,skillExpected=0,fullWindows=0;
@@ -144,101 +148,16 @@
     let casts=0,ingredientAdded=0,potUsed=0,ingredientMissed=0,extraHelpBerry=0;
     let magnetReference=0,magnetUnpriced=0;
     let availableDraws=[];
-    function collect(sameWeek){
-     const batches=[],teamStocks=[];
-     // A tap at 07:30/12:00/18:00 collects only the CURRENT on-field
-     // party BEFORE any new team is selected.
-     const berryUnits=prior.reduce((total,id)=>total+(source.get(id).profile.berryEnergyPerItem||0),0);
-     for(const id of prior){
-      const h=held.get(id),info=source.get(id);
-      if(!h||!info)return 'UNKNOWN_COLLECTED_INDIVIDUAL';
-      const free=Math.max(0,input.bagCapacity-sum(bag));
-      const incoming=sum(h.foods);
-      const factor=incoming>0?Math.min(1,free/incoming):0;
-      for(const k of foods)bag[k]+=h.foods[k]*factor;
-      foodOverflow+=incoming*(1-factor);
-      berries+=h.berryEnergy;
-      carry+=h.carryEnergy;
-      const active=h.skillStock?.mean;
-      if(active!==undefined)skillExpected+=active;
-      if(active>0){
-       if(info.skill){
-        const effect=skillValues.skillValue(info.skill,info.level,
-         {fieldBonusPercent:input.fieldBonus});
-        // Immediate item effects are booked separately from direct skill
-        // energy and from the actor's ordinary production.
-        if(m1&&skillValues.isIngredientMagnet?.(info.skill)){
-         // Reference belongs to the collected current-week stock only.
-         // No virtual food, bag occupancy or forecast ledger entry.
-         if(sameWeek){
-          const value=skillValues.ingredientMagnetReference(info.profile,active,input.magnetMean);
-          if(value===null){magnetUnpriced+=active;skillUnpriced+=active;}
-          else magnetReference+=value;
-         }
-        }else if((effect.status==='BASE_VALUE_ONLY'||info.skill==='Charge Strength M (Bad Dreams)'&&effect?.status==='PARTIAL_SIDE_EFFECT_UNMODELED')&&
-         ['ENERGY_PER_ACTIVATION','ENERGY_PER_ACTIVATION_EXPECTED'].includes(effect.unit)&&
-         ['Charge Strength S','Charge Strength M','Charge Strength S (Random)','Charge Strength M (Bad Dreams)'].includes(info.skill)){
-         skills+=active*effect.value;
-        }else if(sameWeek&&supportsTeamHelps&&skillValues.usesTeamHelps(info.profile)){
-         teamStocks.push({actor:info.profile,count:active});
-        }else if(m1&&info.skill==='Berry Burst'&&skillValues.berryBurstEnergy){
-         const burst=skillValues.berryBurstEnergy(info.profile,
-          berryUnits-(info.profile.berryEnergyPerItem||0));
-         if(burst>0)skills+=active*burst;
-         else skillUnpriced+=active;
-        }else if(m1&&info.skill==='Tasty Chance S'&&
-         effect.status==='BASE_VALUE_ONLY'){
-         const next=deps.m1Lite.expectedTastyCast(cooking,info.level,
-          h.skillStock,info.skillCap,skillValues,deps.cookingSkills);
-         if(next.status!=='STATE_READY')return next.reason||'M1_TASTY_CAST_INVALID';
-         cooking=next;
-        }else if(optimize&&info.profile.ingredientDrawPool){
-         const batch=deps.m1Lite.forecastDraw(info.profile,h.skillStock,skillValues);
-         if(batch)batches.push(batch);
-        }else if(optimize&&effect.unit==='POT_CAPACITY_DELTA'&&effect.status==='BASE_VALUE_ONLY'){
-         potOdds=deps.m1Lite.potCast(potOdds,effect.value,h.skillStock,info.skillCap);
-        }else skillUnpriced+=active;
-       }else skillUnpriced+=active;
-      }
-      h.foods=empty(foods);h.berries=0;h.berryEnergy=0;
-      h.carryEnergy=0;h.count=0;h.skillStock=undefined;
-     }
-     if(teamStocks.length){
-      // Collect grant items at this boundary before cooking or switching.
-      // Normal held items have already used their share of the food bag.
-      const extra=skillValues.settleTeamHelp({team:prior.map(id=>source.get(id).profile),
-       stocks:teamStocks},bag,input.bagCapacity);
-      bag=extra.inventory;
-      berries+=extra.berry;
-      extraHelpBerry+=extra.berry;
-      foodOverflow+=extra.overflow;
-     }
-     if(optimize&&(availableDraws.length||batches.length))
-      availableDraws=deps.m1Lite.collectDraws(availableDraws,batches,input.bagCapacity-sum(bag));
-     return null;
-    }
-    function switchTo(ids){
-     for(const id of prior){
-      if(ids.includes(id))continue;
-      const h=held.get(id);
-      forfeited+=h.count;h.foods=empty(foods);h.berries=0;
-      h.berryEnergy=0;h.carryEnergy=0;h.count=0;h.skillStock=undefined;
-     }
-    }
+
     for(let i=0;i<timeline.windows.length;i++){
      const w=timeline.windows[i],s=path.slots[i];
      if(w.day!==s?.day||w.slot!==s?.slot||w.source!==s?.source||
       w.startsAt!==s?.startsAt||w.endsAt!==s?.endsAt||
-      !Array.isArray(s.team)||(input.previousWeekCarryUnknown===true&&w.source==='PREVIOUS_WEEK_SLEEP'&&s.team.length===0?false:s.team.length!==5)||
-      (input.previousWeekCarryUnknown===true&&w.source==='PREVIOUS_WEEK_SLEEP'&&s.team.length===0?false:new Set(s.team).size!==5)||s.team.some(id=>!source.has(id))||
+      !Array.isArray(s.team)||(i===0?s.team.length!==0:s.team.length!==5||new Set(s.team).size!==5)||
+      s.team.some(id=>!source.has(id))||
       (w.slot==='sleep'&&s.recipeId!==null))
       return fail('PATH_MISMATCH');
-     const beforeBerry=berries,beforeSkill=skills;
      const tap=SLOTS.includes(w.slot);
-     if(tap){
-      const error=collect(i>1);
-      if(error)return fail(error);
-     }
      if(cookingMode&&tap){
       for(const ev of events.values()){
        if(ev.atWindowIndex!==i)continue;
@@ -256,13 +175,13 @@
        if(applied.status!=='APPLIED')return fail(applied.reason);
        cooking=applied.state;casts+=ev.count;
        if(applied.kind==='INGREDIENT_MEAN'){
-        for(const k of foods)bag[k]=applied.bag[k];
+        for(const k of foods){log.extra[k]=(log.extra[k]||0)+applied.bag[k]-bag[k];bag[k]=applied.bag[k];}
         ingredientAdded+=applied.ingredientExpectedAdded;
         ingredientMissed+=applied.ingredientUncollectedExpected;
        }
       }
      }
-     switchTo(s.team);
+     const pre={...bag};
      let cooked=null,meal=0,missed=false;
      const potState=cookingMode?deps.cookingSkills.capacity(cooking,{
       basePot:input.potCapacity,sunday:w.day===6,camp:input.camp
@@ -346,40 +265,23 @@
       }else{blockedCooking++;missed=true;}
      }
      meals+=meal;
-     let helps=0,overflowInWindow=0,windowSneaky=0;
-     for(const id of s.team){
-      const normalProfile=rateMap.get(id),info=source.get(id);
-      const helping= s.team.reduce((n,other)=>n+
-       Number(other!==id&&rateMap.get(other).helpingBonus),0);
-      const a=normalProfile.rates[helping],r=info.rates[helping];
-      const factor=w.slot==='sleep'?1:0.45;
-      const n=w.hours*3600/(a.helpSeconds*factor);
-      helps+=n;
-      const berryItems=n*r.berryItemsPerHelp;
-      const itemCounts=empty(foods);
-      for(const k of foods)itemCounts[k]=n*a.ingredientCountsPerHelp[k];
-      const total=berryItems+sum(itemCounts),h=held.get(id);
-      const room=Math.max(0,info.carry-h.count);
-      const accepted=total?Math.min(1,room/total):0;
-      const newItems=total*accepted;
-      for(const k of foods)h.foods[k]+=itemCounts[k]*accepted;
-      h.berries+=berryItems*accepted;
-      const berryValue=n*r.berryEnergyPerHelp*accepted;
-      if(w.source==='PREVIOUS_WEEK_SLEEP')h.carryEnergy+=berryValue;
-      else h.berryEnergy+=berryValue;
-      h.count+=newItems;
-      overflowInWindow+=total-newItems;
-      // The full-capacity tail is modeled as sneaky berry helping,
-      // not as collectable ingredients or eligible skill procs.
-      const berryUnit=r.berryItemsPerHelp?
-       r.berryEnergyPerHelp/r.berryItemsPerHelp:0;
-      const sneakyEnergy=(1-accepted)*n*(r.baseYield??r).berryCountPerBerryHelp*berryUnit;
-      if(w.source==='PREVIOUS_WEEK_SLEEP')carry+=sneakyEnergy;
-      else {sneaky+=sneakyEnergy;windowSneaky+=sneakyEnergy;}
-      h.skillStock=r.skillProbabilityPerEligibleHelp===null?null:
-       skillValues.appendStock(h.skillStock,n*accepted,r.skillProbabilityPerEligibleHelp,info.skillCap);
-     }
-     if(overflowInWindow>1e-7)fullWindows++;
+     collection.add(log.eaten,pre);
+     collection.add(log.eaten,bag,-1);
+     const reserve=protection?.[i]??guard;
+     collection.post(bag,held,prior,input.bagCapacity,reserve,input.extraFoodStrength,log);
+     const planned=path.slots[i+1];
+     const next=recipeMap.get(reserves?planned?.cookedRecipeId:planned?.recipeId);
+     const feasible=odds=>next&&(optimize?deps.m1Lite.potProbability(odds,next.size,input.potCapacity,
+      timeline.windows[i+1].day===6,input.camp)>0:next.size<=pot)?next:null;
+     const z=step(s.team,w,0,bag,held,cooking,potOdds,availableDraws,reserve,log,feasible);
+     bag=z.stock;held=z.held;cooking=z.tasty;potOdds=z.potOdds;availableDraws=z.draws;
+     berries+=z.berry;skills+=z.skillEnergy;magnetReference+=z.magnetReference;
+     magnetUnpriced+=z.magnetUnpriced;
+     const windowSneaky=z.detail.taps.reduce((n,t)=>n+t[2],0);
+     sneaky+=windowSneaky;skillExpected=log.casts;
+     extraHelpBerry+=z.detail.taps.reduce((n,t)=>n+t[4],0);
+     if(windowSneaky>0)fullWindows++
+
      windows.push({day:w.day,slot:w.slot,source:w.source,
       startsAt:w.startsAt,endsAt:w.endsAt,
       team:[...s.team],recipeId:recipeMode==='REPAIR_MEAL'?cooked:s.recipeId,
@@ -388,16 +290,16 @@
       ...(m1&&cooked?{foodChance}:{}),
       ...(cookingMode?{recommendedRecipeId:cooked,
        potCapacityAtMeal:pot,unconsumedPotBonus:cooking.potExtra}:{}),
-      // Attribute collected berries/skills and cooking to the assumed tap;
-      // the sneaky tail accrues within the window.
-      energyForecast:{version:1,from:w.startsAt,before:{berry:0,meal:0,skill:0},
-       instant:{berry:Math.max(0,berries-beforeBerry),meal,skill:Math.max(0,skills-beforeSkill)},
-       spread:{berry:windowSneaky,meal:0,skill:0}},
+      energyForecast:{version:1,from:w.startsAt,before:{berry:0,meal:0,skill:0},...z.detail,
+       instant:{berry:0,meal,skill:0},spread:{berry:z.berry,meal:0,skill:z.skillEnergy}},
       mealEnergyExpected:R(meal),sneakyBerryEnergy:R(windowSneaky),
-      helpsExpected:R(helps),bagAfter:R(sum(bag)),
-      overflowItemExpectation:R(overflowInWindow)});
-     prior=[...s.team];
+      helpsExpected:R(z.helps),bagAfter:R(sum(bag)),
+      overflowItemExpectation:R(sum(log.loss)-forfeited)});
+     forfeited=sum(log.loss);prior=[...s.team];
     }
+    collection.balance(log,initial,bag,held);
+    foodOverflow=log.overflow;skillUnpriced=log.unpriced;
+    berries-=sneaky;
     return {status:'PROVISIONAL',weekStart:input.weekStart,
      startsAt:timeline.startsAt,endsAt:timeline.endsAt,
      slotCount:29,slots:windows,mealsExpected:R(meals),
@@ -452,7 +354,7 @@
       skippedRecipesDueToStock:original.skippedRecipesDueToStock,candidateIndex:i};
      let result=original;
      if(fillers){
-      const replay=simulate(original,'KEEP_CANDIDATE',fillers.reserves(original.slots,recipeMap));
+      const replay=simulate(original,'KEEP_CANDIDATE',collection.reserves(foods,original.slots,recipeMap));
       if(replay.status==='PROVISIONAL'&&comparison(replay)>comparison(original)&&
        original.slots.every((w,j)=>deps.m1Lite.keepsMeal(w,replay.slots[j],'cookedRecipeId')))result=replay;
       if(!withoutExtras||compare(baseline,withoutExtras)<0)
@@ -464,8 +366,8 @@
    }
    if(!evaluated.length)return fail(reasons[0]||'NO_FEASIBLE_CANDIDATE');
    evaluated.sort(compare);
-   const winner=evaluated[0];
-   return Object.freeze({...winner,
+   let winner=evaluated[0];
+   collection.seal(winner.slots);return Object.freeze({...winner,
     ...(withoutExtras?{withoutExtras}:{}),
     status:'PROVISIONAL',
     stage:m1?'F4_C_M1_LIGHTWEIGHT_V128':cookingMode?'F4_C_V102_COOKING_STATE_REFERENCE':
@@ -485,7 +387,7 @@
      explicitCookingSkillCastsAreObserved:false,
      greedyRecipeChoiceIsGlobalOptimum:false,
      stochasticFoodDrawsExact:false}:{}),
-    previousWeekCarryUnknown:input.previousWeekCarryUnknown===true,
+    previousWeekCarryUnknown:true,
     healthRecoveredActual:false,
     exactDiscreteProbabilityModeled:false,
     cookingBaseCriticalChanceUnverified:true,
@@ -495,13 +397,13 @@
      m1EventDishMultiplier:input.m1Event.dish,
      tastyChanceExpectedIncluded:true}:{}),
     assumptions:[
-     '料理前07:30/12:00/18:00の回収は比較用シナリオ。ユーザーの観測済み行動ではない',
-     '00:00の睡眠編成切替では回収せず、外れた個体の所持品とストックは失う',
+     '毎日8回の回収は比較用シナリオ。ユーザーの観測済み行動ではない',
+     '00:00も全員回収後に睡眠編成へ交代し、離脱時に残った食材は失う',
      '所持上限到達以降をきのみのおてつだいにし、食材生成・スキル抽選は行わない',
      '食材・きのみ・スキル抽選は連続期待値の比例近似で、個数の離散性は未検証',
      'スキルストックは1または2回上限の保守的期待値。発動保証ではない',
      m1?
-      '料理チャンスは発動時刻を追わず、1/2ストック上限と実Lv別発動期待数で近似。大成功後のリセットはv102の確率分布を適用':cookingMode?
+      '料理チャンスは回収ごとに1/2ストック上限と実Lv別発動期待数で近似。大成功後のリセットはv102の確率分布を適用':cookingMode?
       '明示した発動の鍋・料理チャンス・食材ゲットのみ参照計算。実発動は保証しない':
       '全体回復・料理チャンス・鍋拡張・食材ゲットなどの効果量はエナジーへ換算しない',
      m1?'Lv70固定の既存81レシピを使用。イベント料理倍率は該当成分に一度だけ適用':

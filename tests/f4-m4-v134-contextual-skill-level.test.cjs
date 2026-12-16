@@ -87,11 +87,11 @@ test('M4 v134: unknown skill and forged level are still rejected, neutral event 
 });
 test('M4 v134: M1 uses level cap only, does not fabricate contextual skill energy',()=>{
  const code=read('f4/f4-m1-lite-energy-v128.js');
- const f4=read('f4/f4-c-item-aware-rank-v101.js');
+ const f4=read('f4/f4-collection-v197.js');
  const f5=read('f5/f5-midweek-v119.js');
  assert.match(code,/skillValues\.maxLevel\?\.\(p\.skillCode\)/);
  assert.match(code,/M1_EVENT_SKILL_LEVEL_UNVERIFIED/);
- assert.match(f4,/effect\.status==='BASE_VALUE_ONLY'/);
+ assert.match(f4,/effect\?\.status==='BASE_VALUE_ONLY'/);
  assert.match(f5,/effect\?\.status==='BASE_VALUE_ONLY'/);
  const sw=read('e7-sw-v50.js');
  assert.match(sw,/const CACHE='pokesleep-strategy-root-v[0-9]+'/ );

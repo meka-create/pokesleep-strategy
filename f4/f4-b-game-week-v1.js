@@ -17,6 +17,9 @@
   const t=Date.parse(date+'T12:00:00Z');
   return Number.isFinite(t)&&new Date(t).toISOString().slice(0,10)===date&&new Date(t).getUTCDay()===1;
  };
+ function collectionOffsets(slot){
+  return slot==='morning'?[2.5]:slot==='noon'?[3]:slot==='evening'?[2,4]:[];
+ }
  function build(weekStart,asOf){
   if(!validWeek(weekStart))return fail('INVALID_WEEK');
   if(typeof asOf!=='string'||!OFFSET_RE.test(asOf)||!Number.isFinite(Date.parse(asOf)))
@@ -29,6 +32,9 @@
    windows.push(Object.freeze({
     day,slot,source,startsAt:new Date(from).toISOString(),
     endsAt:new Date(to).toISOString(),hours:(to-from)/HOUR,state,
+    collectionTimes:Object.freeze(source==='FINAL_NIGHT_TRUNCATED'?[]:
+     [...collectionOffsets(slot),
+      (to-from)/HOUR].map(t=>new Date(from+t*HOUR).toISOString())),
     elapsedHours:Math.max(0,Math.min((now-from)/HOUR,(to-from)/HOUR))
    }));
   }
@@ -53,7 +59,9 @@
    totalHours:hours,windowCount:windows.length,daytimeWindows:21,
    mealOpportunities:21,currentWeekSleepWindows:7,
    previousWeekCarryHours:3.5,finalNightWithinWeekHours:4,
-   requiresPreviousWeekSleep:true,weeklyEnergyCertified:false,
+   requiresPreviousWeekSleep:false,evaluationHours:160.5,
+   evaluationStartsAt:windows[1].startsAt,evaluationEndsAt:windows[28].startsAt,
+   collections:Object.freeze(windows.flatMap(w=>w.collectionTimes)),weeklyEnergyCertified:false,
    windows:Object.freeze(windows)
   });
  }
@@ -67,17 +75,10 @@
   return clock.windows.filter(w=>w.slot==='sleep'&&w.day>=0&&w.day<7&&
    now<Date.parse(w.startsAt)).map(w=>w.day);
  }
- // Ingredient Magnet reference is attributed only to production followed
- // by an in-week daytime collection. The prior week's carry is excluded,
- // and the final evening and truncated night have no later tap this week.
- // This is a boundary predicate, not a new skill-stock simulation.
+ // The first tap is empty. Midnight settles the entire evening.
  function hasCurrentWeekCollection(clock,index){
-  const w=clock?.windows?.[index];
-  if(clock?.status!=='TIMELINE_READY'||!Number.isInteger(index)||index<0||
-   !w||w.source!=='CURRENT_WEEK')return false;
-  return clock.windows.slice(index+1).some(next=>
-   ['morning','noon','evening'].includes(next.slot)&&
-   Date.parse(next.startsAt)<Date.parse(clock.endsAt));
+  return clock?.status==='TIMELINE_READY'&&Number.isInteger(index)&&
+   clock.windows[index]?.source==='CURRENT_WEEK';
  }
- return Object.freeze({build,validWeek,editableSleepDays,hasCurrentWeekCollection});
+ return Object.freeze({build,collectionOffsets,validWeek,editableSleepDays,hasCurrentWeekCollection});
 });

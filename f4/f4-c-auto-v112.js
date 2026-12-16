@@ -46,6 +46,8 @@
  const HEALER_MIN_PAIR=30; // each member's expected recovery over 21h combined
  const HEALER_SKILLS=new Set(['Energy for Everyone S',
   'Energy for Everyone S (Berry Juice)']);
+ // Preserve inclusive thresholds across the rounding of rates and durations.
+ const reaches=(value,limit)=>value>=limit||limit-value<=2*Number.EPSILON*limit;
  function assessHealer(p,skillValues,teammateBonuses=0){
   const invalid=(reason)=>Object.freeze({qualified:false,reason,
    expectedDaily:0,expectedPrimary:0,expectedSecondary:0,
@@ -66,7 +68,7 @@
   const expectedPerDay=24*3600/(rate.helpSeconds*.45)*
    rate.skillProbabilityPerEligibleHelp*skill.value;
   const qualified=skill.value>=HEALER_MIN_EFFECT_PER_CAST&&
-   expectedPerDay>=HEALER_MIN_RECOVERY_PER_DAY;
+   reaches(expectedPerDay,HEALER_MIN_RECOVERY_PER_DAY);
   return Object.freeze({qualified,
    reason:qualified?null:'HEALER_RECOVERY_TOO_LOW',
    expectedDaily:expectedPerDay,
@@ -86,9 +88,9 @@
   const later=p.expectedDaily*12/24;
   const recoveryPriority=Math.round((Math.min(4.5*DAYTIME_RECOVERY_PER_HOUR,morning)+Math.min(12*DAYTIME_RECOVERY_PER_HOUR,later))*10)/10;
   return Object.freeze({qualified:p.qualified&&s.qualified&&
-   p.expectedPrimary>=HEALER_MIN_PRIMARY&&
-   s.expectedSecondary>=HEALER_MIN_SECONDARY&&
-   expected>=HEALER_MIN_PAIR,
+   reaches(p.expectedPrimary,HEALER_MIN_PRIMARY)&&
+   reaches(s.expectedSecondary,HEALER_MIN_SECONDARY)&&
+   reaches(expected,HEALER_MIN_PAIR),
    expected,recoveryPriority,primary:p,secondary:s});
  }
  // The v175 coverage proxy saturates at 6 recovery points per daytime
@@ -103,7 +105,7 @@
    const recoveryByBonus=Array.from({length:5},(_,count)=>
     assessHealer(p,skillValues,count));
    const eligibleBonusCounts=recoveryByBonus.flatMap((q,count)=>
-    q.qualified&&count<=reachable&&q.expectedDaily/24>=DAYTIME_RECOVERY_PER_HOUR&&
+    q.qualified&&count<=reachable&&reaches(q.expectedDaily/24,DAYTIME_RECOVERY_PER_HOUR)&&
     (!screen||screen(p,null,count))?[count]:[]);
    if(!eligibleBonusCounts.length)continue;
    options.push({ids:[p.id,null],key:p.id,eligibleBonusCounts,
@@ -140,13 +142,13 @@
    3600/Math.max(rate.helpSeconds,1)*hours+
    (p.helpingBonus?allyGain*hours:0);
  }
- function nightScores(profiles,skillValues,hours,fieldBonus,magnetMean=null){
+ function nightScores(profiles,skillValues,hours,fieldBonus,magnetMean=null,end=hours){
   // Quick overnight screen still uses ingredient potential, but all known
   // direct-energy skill gains are priced at the *actual* main-skill level.
   const compare=(a,b)=>b.score-a.score||a.id.localeCompare(b.id);
   function value(p,otherHolders){
    const rate=p.ratesByTeammateBonus[otherHolders]||p.ratesByTeammateBonus[0];
-   const helps=hours*3600/rate.helpSeconds;
+   const helps=globalThis.PokeCollection.sleep(end-hours,end)*3600/rate.helpSeconds;
    const food=sum(Object.values(rate.ingredientCountsPerHelp),x=>x);
    const items=helps*(food+rate.berryItemsPerHelp);
    const accepted=items>0&&Number.isFinite(p.carryLimit)?Math.min(1,p.carryLimit/items):1;
@@ -225,8 +227,8 @@
   }
   return best??[];
  }
- function selectNight(profiles,skillValues,hours=7.5,fieldBonus=0,magnetMean=null){
-  return nightScores(profiles,skillValues,hours,fieldBonus,magnetMean).slice(0,5).map(p=>Number(p.id.slice(1)));
+ function selectNight(profiles,skillValues,hours=7.5,fieldBonus=0,magnetMean=null,end=hours){
+  return nightScores(profiles,skillValues,hours,fieldBonus,magnetMean,end).slice(0,5).map(p=>Number(p.id.slice(1)));
  }
  // This compares energy earned IN THE FULL DAYTIME ROSTER (berry/food/meal/
  // skill) with expected availability of sustained high-energy helping.
@@ -357,10 +359,8 @@
     const byHours=new Map();
     const order=Array.from({length:7},(_,day)=>{
      const w=ctx.clock.windows.find(w=>w.slot==='sleep'&&w.day===day);
-     const hours=w?.hours??(day===6?4:7.5);
-     // Overnight potential selects the sleep team itself, including the
-     // final night's next-week carry. The weekly ranker excludes uncollected
-     // magnet reference; this screen is not a current-week energy ledger.
+     const hours=day===6?7.5:w?.hours??7.5;
+     // Use ordinary overnight potential for display even on the unevaluated last night.
      if(!byHours.has(hours))byHours.set(hours,nightScores(pool,deps.skillValues,hours,
       player.bonuses[ctx.fields.field],magnetMean));
      return byHours.get(hours);
@@ -381,22 +381,16 @@
     nights.some(t=>!five(t)||t.some(i=>!basicByIndex.has(i))))
     return fail('SLEEP_PARTIES_NOT_CONFIGURED');
    if(nights.some(team=>!legalSpecialTeam(team)))return fail('SPECIAL_TEAM_LIMIT');
-   const unknown=options.previousWeekSleepIndices==null;
-   if(!unknown&&(!five(options.previousWeekSleepIndices)||
-    options.previousWeekSleepIndices.some(i=>!basicByIndex.has(i))))
-    return fail('PREVIOUS_SLEEP_INVALID');
+   const unknown=true;
    const copy={...ctx,autoSleep:false,hasSavedSleepSetting:true,
     fields:{...ctx.fields,source:null}};
    const prepared=deps.bridge.buildNeutralInput(copy,{
     neutralReferenceOnly:true,favoriteTypes:favorite,verifiedEX:!!event?.ex,
-    // The bridge still requires an index array for its legacy preflight;
-    // the model explicitly empties the historical carry BEFORE search.
-    previousWeekSleepIndices:unknown?nights[0]:options.previousWeekSleepIndices,
     realNightTeamIndices:nights
    },deps);
    if(prepared?.status!=='READY')return fail(prepared?.reason||'INPUT_NOT_READY');
    const input={...prepared.input,previousWeekCarryUnknown:unknown,
-    previousWeekSleepTeam:unknown?[]:prepared.input.previousWeekSleepTeam,
+
     autoSleep:false};
    if(m1){
     const adjusted=deps.m1Lite.withEvent(input.profiles,event,deps.skillValues);
@@ -407,8 +401,8 @@
     input.magnetMean=magnetMean;
     input.weeklyOptimization=options.weeklyOptimization===true;
     if(deps.extraFoodRerank===true)input.extraFoodStrength=deps.master.strength;
-    input.openingPotExtra=ctx.openingPotExtra??0;
-    input.openingTastyExtra=ctx.openingTastyExtra??0;
+    input.openingPotExtra=ctx.openingPotExtra??200;
+    input.openingTastyExtra=ctx.openingTastyExtra??70;
     input.m1Mode='M1_LIGHTWEIGHT_EVENT_V128';
     // Event potSize acts on the base pot, before Sunday and camp.
     // Fractional input is conservatively rounded downward.
@@ -426,7 +420,7 @@
    // Retain original p IDs for manual nights and carry, outside daytime selection.
    if(ctx.excludedIndices?.size){
     input.automaticProfiles=deps.roster.automatic(input.profiles,ctx.excludedIndices);
-    const fixed=new Set([...input.previousWeekSleepTeam,...input.nightTeams.flat()]);
+    const fixed=new Set(input.nightTeams.flat());
     const candidates=new Set(input.automaticProfiles);
     input.profiles=input.profiles.filter(p=>candidates.has(p)||fixed.has(p.id));
    }
@@ -442,8 +436,8 @@
      ...(solo?{soloBonusCounts:solo.eligibleBonusCounts}:{}),
      healthScenario:'HEALER_MAINTAINS_80_PLUS_REFERENCE',
      sleepScore:100,
-     collectionScenario:'ASSUMED_AT_0730_1200_1800',
-     initialHeldScenario:'EMPTY_AT_0400_ASSUMED',
+     collectionScenario:'DAILY_EIGHT_COLLECTIONS',
+     initialHeldScenario:'EMPTY_AT_0730',
      skillScenario:'CAPPED_EXPECTED_DIRECT_ONLY',
      criticalScenario:m1?'BASE_10_30_EXPECTATION':'NO_CRITICAL',
      independentStrategySearch,
@@ -543,13 +537,14 @@
      night.team.join('|')!==nights[day].map(i=>'p'+i).join('|'))
      return fail('DAYTIME_HEALER_OR_SLEEP_POLICY');
    }
-   return Object.freeze({status:'PROVISIONAL',
+   return Object.freeze({status:'PROVISIONAL',generation:'v197/2',
     stage:'F4_C_INTEGRATED_V112',eventId:ctx.eventId,weekStart:ctx.weekStart,
     sourceCommit:prepared.sourceCommit,
     conditionRevision:ctx.conditionRevision,inventoryRevision:ctx.inventoryRevision,
-    planningBasis:JSON.stringify([ctx.fields,ctx.player,ctx.savedBerrySetup??null,ctx.autoSleep,ctx.previousCarryRevision??null,
+    planningBasis:JSON.stringify([ctx.fields,ctx.player,ctx.savedBerrySetup??null,ctx.autoSleep,null,
       ...(ctx.prepPreferenceRevision?[ctx.prepPreferenceRevision]:[]),
   ...(ctx.preparationSkillBasis?[ctx.preparationSkillBasis]:ctx.openingPotExtra?[ctx.openingPotExtra]:[])]),
+    openingSeed:[input.openingPotExtra??0,input.openingTastyExtra??0],
     selectedPrimary:win.pair[0],selectedSecondary:win.pair[1],
     candidatePairsChecked:pairGroup.length+soloGroup.length,
     ...(strategyComparison?{strategyComparison}:{}),
@@ -582,6 +577,6 @@
      '20食材/81料理の限定探索。主副ヒーラーのきのみと回復を含む参考シナリオ'});
   }catch(_){return fail('INVALID_INTEGRATED_PROPOSAL_INPUT');}
  }
- return Object.freeze({favorites,propose,rankingScore,selectNight,
+ return Object.freeze({generation:'v197/2',favorites,propose,rankingScore,selectNight,
   assessHealer,healerPairQuality,collectPair,shortlistHealerPairs,soloHealerCandidates,plannedDaytimeRecovery});
 });

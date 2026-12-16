@@ -30,17 +30,43 @@ test('E7 publishing has a single deployment owner; preflight is read-only',()=>{
   assert.doesNotMatch(source,/playwright install --with-deps/);
  }
 });
-test('E7 offline installation precaches every local script, stylesheet and image',()=>{
+test('E7 offline installation precaches every local script, stylesheet and image',async()=>{
  const sw=read('e7-sw-v50.js');
  const icon='app/icons/icon-header-96.png';
  assert.match(sw,/new URL\(x,self\.registration\.scope\)/);
  assert.doesNotMatch(sw,/skipWaiting/);
- assert.match(sw,/caches\.open\(CACHE\)\.then\(cache=>cache\.addAll/);
- assert.match(sw,/\.then\(\(\)=>self\.clients\.claim\(\)\)/);
+ // Exercise the actual install and activation handlers, including a missing asset.
+ const listeners={},scope='https://example.org/pokesleep-strategy/';
+ let urls,proof,claims=0,missing=false;
+ const cache={
+  addAll:async requests=>{urls=requests.map(r=>r.url);},
+  match:async url=>missing&&url===scope+icon?undefined:new Response(
+   url===scope+'index.html'?read('index.html'):url),
+  put:async (url,response)=>{proof=[url,await response.json()];}
+ };
+ require('node:vm').runInNewContext(sw,{URL,Request,Response,crypto:require('node:crypto').webcrypto,
+  caches:{open:async()=>cache,keys:async()=>[]},
+  self:{registration:{scope},clients:{claim:()=>claims++},addEventListener:(k,v)=>listeners[k]=v}});
+ function invoke(type){
+  let done;
+  listeners[type]({waitUntil:p=>{done=p;}});
+  return done;
+ }
+ await invoke('install');
+ assert.equal(claims,0);
+ assert.equal(urls.length,97);
+ assert.equal(proof[0],scope+'.installed-sha256');
+ assert.deepEqual(Object.keys(proof[1].hashes).sort(),[...urls].sort());
+ await invoke('activate');
+ assert.equal(claims,1);
+ missing=true;proof=null;
+ await assert.rejects(invoke('install'),/Incomplete release/);
+ assert.equal(proof,null);
  assert.match(sw,/icons\/icon-header-96\.png/);
  assert.ok(sw.includes("'e7-inventory-scope-v78.js'"));
  const vm=require('node:vm');
  const files=new Set(vm.runInNewContext(sw.split('const allowed=')[0]+';FILES'));
+ assert.deepEqual([...files].map(f=>scope+f).sort(),[...urls].sort());
  for(const f of html){
   assert(exists(f),f);
   assert(files.has(f),'not precached: '+f);

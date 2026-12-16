@@ -208,11 +208,10 @@ try:
             # registered specimen for Strategy detail, with four teammates.
             extra=item('エーフィ','モーモーミルク','リラックスカカオ','モーモーミルク','予備個体')
             extra['level']=48
-            page.evaluate("""items=>{
-              localStorage.setItem('pokesleep-strategy-e7-box-v1',
-                JSON.stringify({version:1,source:'pokesleep-tool-header-mapped',items}));
-              localStorage.removeItem('pokesleep-strategy-u3-e3-v1:selected');
-            }""",[box['items'][0],dict(extra,nickname='合法予備'),*box['items'][2:],extra])
+            from sleep_fixture_v154 import sync_box
+            rows=[box['items'][0],dict(extra,nickname='合法予備'),*box['items'][2:],extra]
+            sync_box(page,rows,[0,None,2,3,None])
+            page.evaluate("localStorage.removeItem('pokesleep-strategy-u3-e3-v1:selected')")
             page.goto(BASE+'app/U3_Strategy_UI_20261109_v50_E7.html?previewNow=2026-11-08T12:00',wait_until='domcontentloaded')
             assert page.evaluate('()=>Boolean(window.PokeE7PokemonDetail)')
             # Date/phase gate may hide settings before an event is selected.

@@ -207,19 +207,7 @@
     rates:deps.rates,master});
   if(roster?.status!=='READY')return fail(roster?.reason||'ROSTER_BLOCKED',
    '実ボックスの合法個体と基礎速度を検証できません。');
-  // Even with sleep automation ON, the preceding Sunday's already-used
-  // sleeping team cannot be inferred from this event's mock roster.
-  const previous=options.previousWeekSleepIndices;
-  if(!Array.isArray(previous)||previous.length!==5||
-   new Set(previous).size!==5||previous.some(i=>
-    !Number.isSafeInteger(i)||i<0||i>=ctx.privateBoxRows.length))
-   return fail('PREVIOUS_WEEK_SLEEP_REQUIRED',
-    '前週日曜の睡眠に使った実個体5匹を明示してください。');
   const eligible=new Set(roster.profiles.map(p=>p.id));
-  const previousWeekSleepTeam=previous.map(i=>'p'+i);
-  if(previousWeekSleepTeam.some(id=>!eligible.has(id)))
-   return fail('UNVERIFIED_PREVIOUS_WEEK_MEMBER',
-    '前週睡眠に未検証・未対応個体が含まれています。');
   let nights=null;
   if(!ctx.autoSleep){
    // The explicit indices are ephemeral user choices. Saved E7 POOL IDs
@@ -243,7 +231,7 @@
     camp:ctx.fields.camp,fieldBonus:bonus,potCapacity:pot,
     bagCapacity:bag,initialInventory:stocks,
     profiles:roster.profiles,recipes:deps.recipes,
-    autoSleep:ctx.autoSleep,nightTeams:nights,previousWeekSleepTeam},
+    autoSleep:ctx.autoSleep,nightTeams:nights,previousWeekCarryUnknown:true,previousWeekSleepTeam:[]},
    sourceCommit:roster.sourceCommit,
    warning:'04:00ゲーム週の29時間窓のみ計算接続済み。げんき・スキル・所持・回収・週切替動作は未検証です。',
    weeklyEnergyCertified:false,writesSavedData:false

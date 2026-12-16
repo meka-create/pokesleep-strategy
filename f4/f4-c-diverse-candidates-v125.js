@@ -11,6 +11,26 @@
  else if(root)root.PokeF4CStrategyDiversityV125=api;
 })(typeof globalThis!=='undefined'?globalThis:null,function(){
  'use strict';
+ const collection=globalThis.PokeCollection;
+ // Stable partial selection using exactly the full ordering of the screen.
+ function bestEntries(entries,key,limit,eligible){
+  const best=[];
+  for(const x of entries){
+   if(!eligible(x.measure,x))continue;
+   const score=key(x.measure);
+   let i=best.length;
+   while(i){
+    const y=best[i-1];
+    if((score-y.score||x.measure.hybrid-y.measure.hybrid||y.key.localeCompare(x.key))<=0)break;
+    i--;
+   }
+   if(i<limit){
+    best.splice(i,0,{...x,score});
+    if(best.length>limit)best.pop();
+   }
+  }
+  return best;
+ }
  const DAY=new Set(['morning','noon','evening']);
  // Only skills with a verified level-dependent effect may reserve a skill lane.
  // Fixed-energy health recovery / context-unknown effects do not get a bonus.
@@ -90,8 +110,9 @@
     .sort((a,b)=>(b.berryEnergyPerItem||0)-(a.berryEnergyPerItem||0)).slice(0,5);
    function drawFor(own,rate,hourly){
     if(!collectible||!drawModel||!own?.ingredientDrawPool)return null;
-    const draw=drawModel.windowDraw(own,rate,hourly*6,skillValues);
-    return draw?.mean>0?draw:null;
+    const stock=screenStock(own,rate,hourly);
+    const batches=stock?.parts.map(t=>drawModel.forecastDraw(own,t,skillValues)).filter(Boolean);
+    return batches?.length?{...batches[0],batches,mean:batches.reduce((n,t)=>n+t.mean,0)}:null;
    }
    const dayHours=slot==='morning'?4.5:6;
    const magnetValues=new Map(rawProfiles.map(p=>[p.id,
@@ -102,7 +123,7 @@
     if(!collectible||rate?.skillProbabilityPerEligibleHelp==null)return null;
     let rates=windows.get(own);
     if(!rates)windows.set(own,rates=new Map());
-    if(!rates.has(rate))rates.set(rate,skillValues.windowStock(own,rate,dayHours*hourly/.45));
+    if(!rates.has(rate))rates.set(rate,collection.screen(skillValues,own,rate,slot));
     return rates.get(rate);
    }
    const single=id=>{
@@ -138,7 +159,7 @@
      if(p.speciesId!==actor.speciesId)distinct.push(p);
      if(distinct.length===5)break;
     }
-    return [id,skillValues.teamHelpCastCount(actor,r,dayHours*3600/(r.helpSeconds*.45))*
+    return [id,collection.screen(skillValues,actor,r,slot).mean*
      skillValues.teamHelpQuantity(actor,distinct)];
    }));
    const supportActors=helpers.sort((a,b)=>helpRank.get(b)-helpRank.get(a)||a.localeCompare(b)).slice(0,3);
@@ -194,30 +215,37 @@
      ...support.slice(0,2),...ingredients.slice(0,2),...fill]);
    }
    const seen=new Map();
+   const required=targets.map(r=>Object.entries(r.requirements).filter(([,v])=>v>0));
+   const sparse=new Map()
+   const zeroFood=Object.fromEntries(foods.map(k=>[k,0]))
    function metrics(team){
-    let berry=0,direct=0,magnet=0,support=0,tasty=0,pot=0,tastyCount=0,tastyPoints=0,potOdds=null,food=Object.fromEntries(foods.map(k=>[k,0]));
+    let berry=0,direct=0,magnet=0,support=0,tasty=0,pot=0,tastyCount=0,tastyPoints=0,potOdds=null,food={...zeroFood};
     const draws=[],teamCasts=[];
-    const berryUnits=team.reduce((total,id)=>total+(raw.get(id)?.berryEnergyPerItem||0),0);
+    const hb=team.reduce((s,k)=>all.get(k).helpingBonus?s+1:s,0);const berryUnits=team.reduce((total,id)=>total+(raw.get(id)?.berryEnergyPerItem||0),0);
     for(const id of team){
      const p=all.get(id),own=raw.get(id);
-     const bonus=team.reduce((n,other)=>n+Number(other!==id&&all.get(other).helpingBonus),0);
+     const bonus=hb-Number(!!p.helpingBonus);
      const rate=p.rates?.[bonus];
      if(!rate||!finite(rate.helpSeconds)||rate.helpSeconds<=0)
       throw Error('MISSING_TEAM_RATE');
      const hourly=3600/rate.helpSeconds;
      berry+=hourly*rate.berryEnergyPerHelp;
-     for(const k of foods)food[k]+=hourly*(rate.ingredientCountsPerHelp[k]||0);
+     {
+       let keys=sparse.get(rate)
+       if(!keys)sparse.set(rate,keys=foods.filter(k=>rate.ingredientCountsPerHelp[k]))
+       for(const k of keys)food[k]+=hourly*rate.ingredientCountsPerHelp[k]
+     }
      const baseRate=own?.ratesByTeammateBonus?.[bonus];
      const stock=screenStock(own,baseRate,hourly);
      const castsHourly=(stock?.mean??0)*.45/dayHours;
      magnet+=castsHourly*(magnetValues.get(id)||0);
      const draw=drawFor(own,baseRate,hourly);
-     if(draw)draws.push(draw);
+     if(draw)draws.push(...draw.batches);
      if(stock){
       const skill=own.skillCode;
       if(helpers.length&&skillValues.usesTeamHelps(own))
-       teamCasts.push({actor:own,count:stock.mean});
-      const burst=skillValues?.berryBurstEnergy?.(own,berryUnits-(own.berryEnergyPerItem||0))||0;
+       teamCasts.push({actor:own,parts:stock.parts});
+      const burst=skill!=="Berry Burst"?0:skillValues?.berryBurstEnergy?.(own,berryUnits-(own.berryEnergyPerItem||0))||0;
       direct+=castsHourly*((directValues.get(id)||0)+burst);
       const weight=castsHourly*supportWeight(skill,own.selectedMainSkillLevel);
       support+=weight;
@@ -227,12 +255,17 @@
        const effect=skillValues.skillValue(skill,own.selectedMainSkillLevel);
        if(effect.status==='BASE_VALUE_ONLY'&&effect.value>0){
         if(skill==='Tasty Chance S'&&stock.mean>0){tastyCount++;tastyPoints+=stock.mean*effect.value;}
-        if(skill==='Cooking Power-Up S')potOdds=drawModel.potCast(potOdds??new Map([[0,1]]),effect.value,stock,stock.cap);
+        if(skill==='Cooking Power-Up S')potOdds=stock.parts.reduce((o,t)=>drawModel.potCast(o,effect.value,t,t.cap),potOdds??new Map([[0,1]]));
        }
       }
      }
     }
-    const extra=teamCasts.length?skillValues.teamHelpYield(team.map(id=>raw.get(id)),teamCasts):null;
+    const extra=teamCasts.length?{berry:0,food:{}}:null;
+    if(extra)for(let j=0;j<teamCasts[0].parts.length;j++){
+     const part=skillValues.teamHelpYield(team.map(id=>raw.get(id)),
+      teamCasts.map(({actor,parts})=>({actor,count:parts[j].mean})));
+     if(part){extra.berry+=part.berry;collection.add(extra.food,part.food);}
+    }
     const supportBerry=extra?extra.berry*.45/dayHours:0;
     if(extra){
      berry+=supportBerry;
@@ -246,9 +279,15 @@
     let drawGain=0,cookingPlan=0,tastyGain=0,potGain=0;
     const basePot=Math.round(potCapacity*(camp?1.5:1));
     const openingCapacity=Math.ceil((potCapacity+openingPot)*(camp?1.5:1)-1e-9);
-    const recipe=targets.map(r=>{
-     const cover=Math.min(1,...Object.entries(r.requirements).map(([k,n])=>
-      ((inventory[k]||0)+food[k]*6)/n));
+    const recipe=targets.map((r,j)=>{
+     let cover=1
+     {
+      const req=required[j]
+      for(let i=0;i<req.length;i++){
+       const k=req[i][0]
+       cover=Math.min(cover,((inventory[k]||0)+food[k]*6)/req[i][1])
+      }
+     }
      const benefit=ready.length&&cover<1?drawModel.mealFoodChance(forecast,r.requirements,ready)*r.baseStrength:0;
      drawGain=Math.max(drawGain,benefit);
      if(independent){
@@ -307,10 +346,7 @@
    if(!entries.length)return fail('V125_NO_FEASIBLE_TEAMS');
    if(independent){
     const actionEnergy=m=>(m.berry+m.direct+m.magnet)*(slot==='morning'?4.5:6)/.45;
-    const top=(rank,n,eligible=()=>true)=>entries.filter(x=>eligible(x.measure))
-     .map(x=>({...x,score:rank(x.measure)}))
-     .sort((a,b)=>b.score-a.score||b.measure.hybrid-a.measure.hybrid||a.key.localeCompare(b.key))
-     .slice(0,n);
+    const top=(rank,n,eligible=()=>true)=>bestEntries(entries,rank,n,eligible);
     const cookingRank=m=>m.cookingPlan+actionEnergy(m);
     const cookingTeams=[
      ...top(m=>m.cookingPlan,2,m=>m.tastyCount===0),
@@ -330,9 +366,9 @@
    }
    const picked=[],pickedKeys=new Set(),lanes={};
    const take=(name,key,amount,positiveOnly=false)=>{
-    const order=entries.slice().filter(x=>!positiveOnly||key(x.measure)>0)
-     .sort((a,b)=>key(b.measure)-key(a.measure)||
-     b.measure.hybrid-a.measure.hybrid||a.key.localeCompare(b.key));
+    if(picked.length>=count){lanes[name]=0;return}
+    const order=bestEntries(entries,key,Math.min(count-picked.length,amount),
+     (m,x)=>!pickedKeys.has(x.key)&&(!positiveOnly||key(m)>0));
     let n=0;
     for(const p of order){
      if(picked.length>=count||n>=amount)break;

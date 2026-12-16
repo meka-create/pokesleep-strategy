@@ -2,7 +2,7 @@
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const read=p=>fs.readFileSync(path.resolve(__dirname,'..',p),'utf8');
-const load=p=>{const sandbox={module:{exports:{}},globalThis:{}};
+const load=p=>{const sandbox={module:{exports:{}},globalThis:{...require('./collection-host.cjs'),}};
  vm.runInNewContext(read(p),sandbox,{filename:p,timeout:15000});
  return sandbox.module.exports;};
 const diversity=load('f4/f4-c-diverse-candidates-v125.js');

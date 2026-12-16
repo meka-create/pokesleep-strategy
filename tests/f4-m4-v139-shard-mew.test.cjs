@@ -5,7 +5,7 @@ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const root=path.resolve(__dirname,'..');
 const browser=vm.createContext({});
 for(const file of ['f1/f1-b-legal-build-v2.js','f1/f1-b-base-rates-v1.js',
- 'f1/f1-c-skill-values-v1.js','app/e7-master-v122.js',
+ 'f1/f1-c-skill-values-v1.js','f4/f4-b-game-week-v1.js','f4/f4-collection-v197.js','app/e7-master-v122.js',
  'f4/f4-f1b-roster-adapter-v1.js','f4/f4-c-healer-policy-v100.js','f4/f4-c-auto-v112.js']){
  vm.runInContext(fs.readFileSync(path.join(root,file),'utf8'),browser,{filename:file});
 }
@@ -36,6 +36,9 @@ test('overnight direct-energy comparison uses the saved skill level and caps sto
   carryLimit:50,helpingBonus:false,skillSpecialty:'Skills',ratesByTeammateBonus:[{helpSeconds:3600,
    berryEnergyPerHelp:10,berryCountPerBerryHelp:1,berryItemsPerHelp:1,
    ingredientCountsPerHelp:{},skillProbabilityPerEligibleHelp:i===4?1:.5}]}));
+ const helps=(200/.45+200/.52+50/.58)/60;
+ assert(Math.abs(browser.PokeCollection.sleep(0,7.5)-helps)<1e-8);
+ assert.equal(skill.windowStock(candidates[4],candidates[4].ratesByTeammateBonus[0],helps).mean,2);
  const selected=browser.PokeF4CAutoV112.selectNight(candidates,skill,7.5,0);
  assert(selected.includes(5)&&!selected.includes(4));
  candidates[4].selectedMainSkillLevel=7;

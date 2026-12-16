@@ -256,7 +256,7 @@
    count+(prior?.find(p=>p.actor.id===actor.id)?.count||0))})).filter(p=>p.count>0);
   return stocks.length?{team,stocks}:null;
  }
- function teamHelpYield(team,stocks){
+ function teamHelpYield(team,stocks,detail=null){
   if(!stocks?.some(s=>s.count>0)||team.length!==5||!legalSpecialTeam(team))return null;
   let everyone=0,totalPulse=0;
   const excluded=new Map();
@@ -290,6 +290,7 @@
    const pulse=totalPulse-(excluded.get(member.id)||0);
    const extra=rate.baseYield??rate;
    const items=everyone*itemsPerHelp(extra)+pulse*itemsPerHelp(rate);
+   if(detail)detail.push([items,everyone*extra.berryEnergyPerHelp+pulse*rate.berryEnergyPerHelp]);
    const scale=items>999?999/items:1;
    if(everyone)add(extra,everyone*scale);
    if(pulse)add(rate,pulse*scale);

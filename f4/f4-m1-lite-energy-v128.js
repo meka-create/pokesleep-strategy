@@ -700,8 +700,14 @@
    let room=guaranteed-dish.size,energy=0;
    if(room<=0)return energy;
    for(const f of priority){
-    const n=Math.min(room,Math.max(0,Math.floor(stock[f]-dish.requirements[f]-reserve[f])));
-    stock[f]-=n;
+    const protectedCount=dish.requirements[f]+reserve[f];
+    const free=stock[f]-protectedCount;
+    // Proportional receipts and sales can miss an integer by a few ulps.
+    // Snap only at this discrete decision, never round the stock ledger.
+    const whole=Math.round(free);
+    const tolerance=4*Number.EPSILON*Math.max(1,stock[f],protectedCount);
+    const n=Math.min(room,Math.max(0,whole-free<=tolerance?whole:Math.floor(free)));
+    if(n>0)stock[f]=Math.max(protectedCount,stock[f]-n);
     energy+=n*strength[f];
     room-=n;
     if(room===0)break;
@@ -722,5 +728,5 @@
    successEnergy:day===6?level.sundaySuccess:level.weekdaySuccess,
    day,useCritical:true});
  }
- return Object.freeze({event,inspectEvent,pendingPrepPot,eventIssue,omissionNames,favoriteTypes,needsBerrySetup,verifiedScope,HOLIDAY_ID,HOLIDAY_EFFECTS:holiday.effects,exField,applies,skillLevelBonus,withEvent,recipeEnergy,expectedTastyCast,extraFoodPolicy,keepsMeal,nextMealCredit,strategyMealCredit,potLimit,potCast,potProbability,spendPot,mixTasty,cook,forecastDraw,drawMean,windowDraw,mergeHeldDraws,collectDraws,mealFoodChance});
+ return Object.freeze({generation:'v197/2',event,inspectEvent,pendingPrepPot,eventIssue,omissionNames,favoriteTypes,needsBerrySetup,verifiedScope,HOLIDAY_ID,HOLIDAY_EFFECTS:holiday.effects,exField,applies,skillLevelBonus,withEvent,recipeEnergy,expectedTastyCast,extraFoodPolicy,keepsMeal,nextMealCredit,strategyMealCredit,potLimit,potCast,potProbability,spendPot,mixTasty,cook,forecastDraw,drawMean,windowDraw,mergeHeldDraws,collectDraws,mealFoodChance});
 });

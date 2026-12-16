@@ -9,9 +9,9 @@ const scope='https://example.org/pokesleep-strategy/';
 
 function worker({cache,fetch}){
  const listeners={};
- vm.runInNewContext(source,{URL,Request,Response,fetch,
+ vm.runInNewContext(source,{URL,Request,Response,fetch,crypto:require('node:crypto').webcrypto,
   caches:{open:async()=>cache},
-  self:{registration:{scope},addEventListener:(type,fn)=>{listeners[type]=fn;},
+  self:{registration:{scope,update:async()=>{}},addEventListener:(type,fn)=>{listeners[type]=fn;},
    skipWaiting:async()=>{}}});
  return listeners;
 }
@@ -21,10 +21,10 @@ function shellResponse(listeners){
   respondWith(value){output=value;}});
  return output;
 }
-test('E7 recovers the online shell when the cached entry is missing',async()=>{
+test('E7 refuses an unverified shell when the installation proof is unavailable',async()=>{
  const cache={match:async()=>undefined};
  const response=await shellResponse(worker({cache,fetch:async()=>new Response('new shell')}));
- assert.equal(await response.text(),'new shell');
+ assert.equal(response.status,503);
 });
 test('E7 serves one installed generation across network outages and deployment changes',async()=>{
  const cache={match:async url=>{
@@ -41,11 +41,42 @@ test('E7 serves one installed generation across network outages and deployment c
  assert.equal(await missing.text(),'installed shell');
 });
 test('install refreshes each precached URL even when the HTTP cache holds an older deployment',async()=>{
- let requests;
- const cache={async addAll(entries){requests=entries;}};
- let install;
- worker({cache}).install({waitUntil(value){install=value;}});
+ const index=scope+'index.html',file=scope+'app/e7-proposal-worker.js';
+ const shell='<meta name="application-version" content="v197">';
+ let requests,install,content=shell;
+ const data=new Map();
+ const cache={
+  async addAll(entries){
+   requests=entries;
+   for(const {url} of entries)data.set(url,new Response(url===index?shell:url));
+  },
+  async match(url){return data.get(url)?.clone();},
+  async put(url,r){data.set(url,r);}
+ };
+ const fetch=async url=>new Response(url===index?content:url);
+ const listeners=worker({cache,fetch});
+ listeners.install({waitUntil(value){install=value;}});
  await install;
- assert(requests.some(request=>request.url===scope+'index.html'));
- assert(requests.every(request=>request.cache==='reload'));
+ assert(requests.some(request=>request.url===index));
+ assert(requests.every(request=>request.cache==='reload'&&request.redirect==='error'));
+ assert.equal(requests.length,97);
+ const getWorker=()=>{
+  let promise;
+  listeners.fetch({request:new Request(file),respondWith(p){promise=p;}});
+  return promise;
+ };
+ data.delete(index);
+ content=shell+' '; // Same version, different bytes.
+ assert.equal((await shellResponse(listeners)).status,503);
+ assert(!data.has(index));
+ assert.equal(await (await getWorker()).text(),file);
+ content=shell;
+ assert.equal(await (await shellResponse(listeners)).text(),shell);
+ data.delete(file);
+ content=shell.replace('197','198');
+ assert.equal((await getWorker()).status,503);
+ assert(!data.has(file));
+ content=shell;
+ assert.equal(await (await getWorker()).text(),file);
+ assert.equal(await data.get(file).text(),file);
 });

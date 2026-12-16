@@ -10,6 +10,7 @@
  else root.PokeF5MidweekV119=api;
 })(typeof globalThis!=='undefined'?globalThis:null,function(){
  'use strict';
+ const collection=globalThis.PokeCollection;
  const PREFIX='pokesleep-strategy-f5-v119:partial:',HOUR=3600000;
  const fail=(reason,inventoryIssue)=>Object.freeze({status:'BLOCKED',reason,weeklyEnergyCertified:false,
   ...(inventoryIssue?{inventoryIssue}:{})});
@@ -18,30 +19,13 @@
  const five=x=>Array.isArray(x)&&x.length===5&&new Set(x).size===5;
  const oldKey=(store,c)=>store.key('plan',c.weekStart,c.eventId);
  const key=c=>PREFIX+c.weekStart+':'+encodeURIComponent(c.eventId);
- const productionBasis=c=>[c.fields,c.player,c.savedBerrySetup??null,c.autoSleep,c.previousCarryRevision??null];
+ const productionBasis=c=>[c.fields,c.player,c.savedBerrySetup??null,c.autoSleep,null];
  const basis=c=>JSON.stringify([...productionBasis(c),
   ...(c.prepPreferenceRevision?[c.prepPreferenceRevision]:[]),
   ...(Object.keys(c.actualSkillOrigins??{}).length?[[
    'ACTUAL_PREP_ORIGINS',c.actualSkillOrigins.potExtra??null,c.actualSkillOrigins.tastyExtra??null]]:[]),
   ...(c.openingPotExtra!=null||c.openingTastyExtra!=null?
    [['ACTUAL_PREP_SKILLS',c.openingPotExtra??null,c.openingTastyExtra??null]]:[])]);
- function reusableHistory(plan,ctx){
-  // Inventory revisions are not production inputs. A condition re-save
-  // additionally needs the same owner and verified stable-ID/ability hash.
-  if(plan?.conditionRevision!==ctx.conditionRevision&&
-   (!plan?.conditionRevision||!ctx.conditionRevision||plan.weekStart!==ctx.weekStart||
-    plan.eventId!==ctx.eventId||!/^[0-9a-f]{64}$/.test(plan.inputBasis?.box)||
-    (plan.inputBasis.box!==ctx.inputBasis?.box&&!ctx.boxUpdated)))return false;
-  try{
-   const saved=JSON.parse(plan.planningBasis);
-   if(!Array.isArray(saved)||saved.length<5)return false;
-   // Replay uses the locked team in each saved row. The selection mode
-   // for future nights does not alter any member of those teams.
-   const current=productionBasis(ctx);
-   if(typeof saved[3]==='boolean')current[3]=saved[3];
-   return JSON.stringify(saved.slice(0,5))===JSON.stringify(current);
-  }catch(_){return false;}
- }
  const boundedInput=(value,max)=>value==null||Number.isSafeInteger(value)&&value>=0&&value<=max;
  const rev=()=>typeof crypto!=='undefined'&&crypto.randomUUID?crypto.randomUUID():String(Date.now())+Math.random();
  const clockFields=(a,b)=>a.day===b.day&&a.slot===b.slot&&a.source===b.source&&
@@ -78,7 +62,10 @@
    hash=BigInt.asUintN(64,(hash^BigInt(entries.charCodeAt(i)))*0x100000001b3n);
   return hash.toString(16).padStart(16,'0');
  }
- const breakfastSlot=plan=>plan?.firstAnchorIndex===1&&plan.slots?.[1]?.recipeId?plan.slots[1]:null;
+ const breakfastSlot=plan=>{
+  const i=plan?.firstAnchorIndex;
+  return i!=null&&plan?.firstAnchorIndex===i&&plan.slots?.[i]?.recipeId?plan.slots[i]:null
+ }
  // The original stock timestamp and contents identify the pre-meal snapshot.
  // A revision change or a later clock reading alone says nothing about stock.
  function breakfastAdjustment(plan,ctx,recipes,dict){
@@ -104,11 +91,10 @@
  const sameLine=(a,b)=>a.join('|')===b.join('|');
  // Display-only predictions, never observations. "before" freezes the
  // elapsed portion of THIS window (null if unknown). "instant" is the
- // assumed tap/meal at from; "spread" is linear within the remaining window.
+ // assumed meal at from. The interval ledger partitions the spread.
  const zero=()=>({berry:0,meal:0,skill:0});
  const validEnergy=x=>plain(x)&&['berry','meal','skill'].every(k=>finite(x[k])&&x[k]>=0);
  const plus=(a,b)=>({berry:a.berry+b.berry,meal:a.meal+b.meal,skill:a.skill+b.skill});
- const scale=(a,f)=>({berry:a.berry*f,meal:a.meal*f,skill:a.skill*f});
  const energySum=a=>a.berry+a.meal+a.skill;
  const hasForecast=w=>w!=null&&Object.hasOwn(w,'energyForecast');
  const forecastField=w=>hasForecast(w)?{energyForecast:w.energyForecast}:{};
@@ -118,7 +104,7 @@
   return e?.version===1&&Number.isFinite(start)&&Number.isFinite(end)&&
    from>=start&&from<end&&(e.before===null||validEnergy(e.before))&&
    (e.knownBefore===undefined||e.before===null&&validEnergy(e.knownBefore))&&
-   validEnergy(e.instant)&&validEnergy(e.spread);
+   validEnergy(e.instant)&&validEnergy(e.spread)&&collection.valid(w);
  }
  // A saved active row starts at the adoption instant. Future rows start
  // at the window boundary. Past rows no longer carry their former anchor.
@@ -159,7 +145,7 @@
   const prior=e.before??e.knownBefore??zero();
   // Replanning freezes the current meal and elapsed production even when
   // the first estimate for this slot started after the start of the slot.
-  return plus(plus(prior,e.instant),scale(e.spread,Math.min(1,(anchor-from)/(end-from))));
+  return plus(plus(prior,e.instant),collection.elapsed(w,anchor));
  }
  const elapsedForecast=(w,anchor)=>elapsedPart(w,anchor);
  function energySummary(slots,plan){
@@ -179,94 +165,86 @@
  }
  // Replay the adopted forecast from each supported observation. The
  // observation itself is scoped to the stock snapshot where it was entered.
- function openingSkillState({ctx,previous,initial,old,anchor,anchorIndex,recipes,
-   level70ById,m1Lite,kernel,fieldBonus,event,effectivePot,projectCasts,replayBreakfast}){
+ function openingSkillState({ctx,previous,initial,old,anchor,anchorIndex,recipes,store,
+   level70ById,m1Lite,kernel,fieldBonus,event,effectivePot}){
   const potManual=ctx.openingPotExtra!=null,tastyManual=ctx.openingTastyExtra!=null;
-  const compatible=!initial&&reusableHistory(previous?.plan,ctx);
-  let from=anchor;
-  if(compatible){
-   const first=previous.plan.firstAnchorIndex;
-   const legacyStart=Number.isInteger(first)?
-    Date.parse(old[first]?.energyForecast?.from??old[first]?.startsAt):Date.parse(old[1].startsAt);
-   const priorStart=previous.plan.prepForecastFrom?Date.parse(previous.plan.prepForecastFrom):legacyStart;
-   if(Number.isFinite(priorStart)&&priorStart<=anchor)from=priorStart;
-  }
+  // The previous anchor stores post-meal state. Replay only newly elapsed
+  // projections, in tap order, including the new temporary collection.
+  const prior=previous?.plan;
+  const from=initial?anchor:Date.parse(prior.anchorAt??old[1].startsAt);
+  // The opening sleep is outside the confirmation UI, but precedes breakfast.
+  const defaults=initial&&(anchorIndex===0||breakfastStatus(ctx)==='UNCOOKED')?[200,70]:[0,0];
   const seed=(key,max)=>{
    const v=ctx.actualSkillOrigins?.[key],at=Date.parse(v?.at);
-   return !v?.legacy&&v?.value!=null&&boundedInput(v.value,max)&&at>=from&&at<=anchor?
+   // The first inventory is a collection boundary, not an observation.
+   // Only carry a proven value through an interval without a possible meal.
+   const carry=initial&&at<anchor&&at>=Date.parse(ctx.weekStart+'T04:00:00+09:00')&&
+    (breakfastStatus(ctx)==='UNCOOKED'||breakfastStatus(ctx)===null&&
+     store.skillMealPeriod(v.at)===store.skillMealPeriod(ctx.inventorySavedAt));
+   return !v?.legacy&&v?.value!=null&&boundedInput(v.value,max)&&(at>=from||carry)&&at<=anchor?
     {at,value:v.value}:null;
   };
   const potSeed=seed('potExtra',200),tastySeed=seed('tastyExtra',70);
-  const potFrom=potManual?anchor:potSeed?.at??from,tastyFrom=tastyManual?anchor:tastySeed?.at??from;
-  const initialTasty=value=>kernel.initial({potExtra:0,tastyExtra:value});
-  let potOdds=new Map([[(potManual?ctx.openingPotExtra:potSeed?.value)??0,1]]);
-  let tasty=initialTasty((tastyManual?ctx.openingTastyExtra:tastySeed?.value)??0);
-  let potHeld=null,tastyHeld=null,pending=null;
-  if(replayBreakfast||Math.min(potFrom,tastyFrom)<anchor){
-   const byRecipe=new Map(recipes.map(r=>[r.id,r]));
-   for(let i=0;i<=anchorIndex;i++){
-    const w=old[i],start=Date.parse(w.startsAt),end=Date.parse(w.endsAt);
-    if(end<=from||!w.team.length||w.source==='PREVIOUS_WEEK_SLEEP')continue;
-    const forecast=w.energyForecast,mealAt=Date.parse(w.mealAt??w.startsAt);
-    const predictedMeal=w.slot!=='sleep'&&mealAt<=anchor&&w.recipeId&&
-     (!forecast||forecast.instant.meal>0||(forecast.before?.meal??0)>0||
-      (forecast.knownBefore?.meal??0)>0);
-    const savedBreakfast=i===1&&w.mealAt!==undefined;
-    // A new meal category filters future candidates only. The adopted first
-    // breakfast still refers to the original recipe in the pinned catalog.
-    const dish=predictedMeal?(savedBreakfast?level70ById:byRecipe).get(w.recipeId):null;
-    const usesSeed=(seed,at)=>mealAt>at||mealAt===at&&(!seed||w.mealAt!==undefined);
-    const atBreakfast=replayBreakfast&&savedBreakfast;
-    const usePot=atBreakfast||!potManual&&usesSeed(potSeed,potFrom);
-    const useTasty=atBreakfast||!tastyManual&&usesSeed(tastySeed,tastyFrom);
-    if(dish&&(usePot||useTasty)){
-     const sunday=w.day===6,camp=ctx.fields.camp;
-     // Legacy records do not distinguish a guaranteed food supply from a
-     // draw-dependent recipe. Resume conservatively with no carried bonus.
-     const foodChance=w.foodChance;
-     const chance=savedBreakfast||!usePot?w.potChance??1:
-      m1Lite.potProbability(potOdds,dish.size,effectivePot,sunday,camp);
-     if(foodChance===undefined){
-      if(usePot)potOdds=new Map([[0,1]]);
-      if(useTasty)tasty=initialTasty(0);
-     }else{
-      const mealChance=chance*foodChance;
-      if(useTasty&&mealChance>0){
-       const outcome=m1Lite.cook(tasty,level70ById.get(dish.id),fieldBonus,event.dish,w.day,kernel);
-       if(outcome.status!=='COOKED')throw Error('F5_HISTORICAL_MEAL_MODEL_INVALID');
-       tasty=m1Lite.mixTasty(tasty,outcome.state,mealChance);
-      }
-      if(usePot&&savedBreakfast){
-       // The adopted active meal keeps its forecast odds. The first stock
-       // anchor has no modeled production before that meal.
-       const retained=new Map([[0,mealChance]]);
-       for(const [extra,mass] of potOdds)if(mealChance<1)
-        retained.set(extra,(retained.get(extra)||0)+mass*(1-mealChance));
-       potOdds=retained;
-      }else if(usePot&&chance>0){
-       potOdds=m1Lite.spendPot(potOdds,dish.size,effectivePot,sunday,camp,chance,foodChance);
-      }
-     }
+  const base=prior?.openingSeed??defaults;
+  const openingSeed=initial?[ctx.openingPotExtra??potSeed?.value??base[0],
+   ctx.openingTastyExtra??tastySeed?.value??base[1]]:base;
+  const init=value=>kernel.initial({potExtra:0,tastyExtra:value});
+  const state=prior?.anchorEffects;
+  let potOdds=new Map(state?.pot??[[openingSeed[0],1]]);
+  let tasty=state?{...init(0),tastyDistribution:state.tasty}:init(openingSeed[1]);
+  // A repeated pre-meal snapshot already had its meal applied. A changed
+  // explicit value is still meaningful, including zero.
+  const observed=(manual,origin,k,i)=>{
+   const value=manual?ctx[k]:origin?.value;
+   if(value==null||state&&origin?.at===from&&!manual&&state.inputs[i]===value)return null;
+   if(state&&from===anchor&&state.inputs[i]===value)return null;
+   return value;
+  };
+  const pot=observed(potManual,potSeed,'openingPotExtra',0);
+  const previousField=prior?.planningBasis?.startsWith('[')?JSON.parse(prior.planningBasis)?.[0]?.field:null;
+  const moved=previousField&&previousField!==ctx.fields.field;
+  const chance=observed(tastyManual,tastySeed,'openingTastyExtra',1)??(moved?0:null);
+  if(pot!==null)potOdds=new Map([[pot,1]]);
+  if(chance!==null)tasty=init(chance);
+  const potFrom=pot===null?from:potManual?anchor:potSeed.at;
+  const tastyFrom=chance===null?from:tastyManual||!tastySeed?anchor:tastySeed.at;
+  if(!initial)for(let i=prior.anchorIndex??1;i<=anchorIndex;i++){
+   const w=old[i],start=Date.parse(w.startsAt);
+   if(!w.team.length)continue;
+   // The first adoption has already paid for its active meal. Other
+   // recipes consume only the odds forecast for that saved meal.
+   const dish=w.recipeId&&level70ById.get(w.recipeId);
+   const repeat=state&&i===prior.anchorIndex&&w.mealAt&&Date.parse(w.mealAt)===anchor;
+   if(dish&&(!state||i!==prior.anchorIndex||repeat)){
+    const food=w.foodChance??1,prob=w.potChance??1;
+    if(repeat?chance!==null:start>tastyFrom||start===tastyFrom&&chance===null){
+     const result=m1Lite.cook(tasty,dish,fieldBonus,event.dish,w.day,kernel);
+     tasty=m1Lite.mixTasty(tasty,result.state,food*prob);
     }
-    const stop=Math.min(end,anchor);
-    const potHours=(stop-Math.max(start,potFrom))/HOUR,tastyHours=(stop-Math.max(start,tastyFrom))/HOUR;
-    // The summary includes the elapsed projection. For continued production
-    // replay from the pre-cast state, so the same tap is capped only once.
-    if(potHours>0||tastyHours>0){
-     const base={tasty,potOdds};
-     const projected=projectCasts(w.team,potHours,tastyHours,w.slot,{tasty,potOdds,potHeld,tastyHeld});
-     ({potHeld,tastyHeld}=projected);
-     if(i===anchorIndex||w.slot==='evening'&&end===anchor&&old[anchorIndex].slot==='sleep')
-      pending={...base,held:new Map([...potHeld,...tastyHeld])};
-     if(w.slot!=='evening'||stop===anchor)({tasty,potOdds}=projected);
+    if(repeat?pot!==null:start>potFrom||start===potFrom&&pot===null){
+     const size=Object.values(dish.requirements).reduce((n,v)=>n+v,0);
+     const odds=m1Lite.potProbability(potOdds,size,effectivePot,w.day===6,ctx.fields.camp);
+     potOdds=m1Lite.spendPot(potOdds,size,effectivePot,w.day===6,ctx.fields.camp,odds,food);
     }
    }
+   collection.visit(w,anchor,(j,t,f)=>{
+    const end=Math.min(anchor,start+t[0]*HOUR);
+    for(const row of collection.rows(w.energyForecast.effects,j)){
+     if(end<=(row[4]?potFrom:tastyFrom))continue;
+     const left=j?w.energyForecast.taps[j-1][0]:(Date.parse(w.energyForecast.from)-start)/HOUR;
+     const observed=((row[4]?potFrom:tastyFrom)-start)/HOUR;
+     const priorFraction=observed>left?collection.duration(w,left,observed)/collection.duration(w,left,t[0]):0;
+     const stock=collection.exposure(row,Math.max(0,f-priorFraction));
+     if(row[4])potOdds=m1Lite.potCast(potOdds,row[4],stock,stock.cap);
+     else tasty=m1Lite.expectedTastyCast(tasty,row[5],stock,stock.cap,globalThis.PokeF1SkillValues,kernel);
+    }
+   });
   }
   if(tasty.status!=='STATE_READY')throw Error('F5_M1_INITIAL_TASTY_INVALID');
   const expectedPot=[...potOdds].reduce((n,[value,mass])=>n+value*mass,0);
   const expectedTasty=tasty.tastyDistribution.reduce((n,mass,value)=>n+value*mass,0);
   const mode=(manual,origin)=>manual?'MANUAL':origin||from<anchor?'AUTO_PROJECTED':'AUTO_BASELINE';
-  return {tasty,potOdds,pending,expectedPot,expectedTasty,from:new Date(from).toISOString(),
+  return {tasty,potOdds,openingSeed,expectedPot,expectedTasty,from:new Date(Math.min(anchor,from)).toISOString(),
    summary:{pot:{mode:mode(potManual,potSeed),expected:expectedPot},
     tasty:{mode:mode(tastyManual,tastySeed),expected:expectedTasty}}};
  }
@@ -296,6 +274,8 @@
    if(initial){
     if(rootRaw!==null||partialRaw!==null)return fail('F5_EXISTING_ADOPTION_REQUIRED');
    }else{
+    if(!deps.store.sameLedger(previous.plan,identity)||!deps.store.sameLedger(rootPlan,identity))
+     return fail('F5_PREVIOUS_PLAN_ROOT_CHANGED');
     if(!rootRaw&&!Number.isInteger(unplanned))return fail('F5_ORIGINAL_ADOPTION_MISSING');
     if(rootRaw&&(rootPlan.kind!=='REAL_BOX_PLAN_V112'||rootPlan.weekStart!==ctx.weekStart||
      rootPlan.eventId!==ctx.eventId||typeof rootPlan.revision!=='string'))
@@ -379,11 +359,7 @@
     m1?(deps.skillValues.ingredientMagnetReference?.(p,1,magnetMean)??null):null]));
    if(typeof deps.weekClock.hasCurrentWeekCollection!=='function')
     return fail('MAGNET_COLLECTION_BOUNDARY_MISSING');
-   const collected=clock.windows.map((_,i)=>deps.weekClock.hasCurrentWeekCollection(clock,i));
-   const finalEvening=clock.windows.findIndex(w=>w.day===6&&w.slot==='evening');
    const comparison=s=>s.energy+(s.magnetReference||0);
-   const usesTeamHelps=p=>m1&&deps.skillValues.usesTeamHelps?.(p);
-   const supportsTeamHelps=liveProfiles.some(usesTeamHelps);
    const rawById=new Map(liveProfiles.map(p=>[p.id,p]));
    const legalSpecialTeam=ids=>deps.skillValues.legalSpecialTeam?.(ids.map(id=>rawById.get(id)))!==false;
    const profiles=deps.base.normalizeProfiles(liveProfiles);
@@ -392,7 +368,11 @@
    const anchorIndex=clock.windows.findIndex(w=>Date.parse(w.endsAt)>anchor);
    if(anchorIndex<0)return fail('F5_NO_REMAINING_WINDOWS');
    const savedPlan=initial?null:partialRaw?JSON.parse(partialRaw):rootPlan;
-   if(damagedInterval(savedPlan,anchorIndex))return fail('F5_SKILL_HISTORY_UNVERIFIED');
+   if(!initial&&(partialRaw!==null?shape(savedPlan,clock,deps.recipes,false,rootPlan):
+    !collection.validPlan(rootPlan))||damagedInterval(savedPlan,anchorIndex))
+    return fail('F5_SKILL_HISTORY_UNVERIFIED');
+   if(savedPlan&&previous.slots.some((w,i)=>w.energyForecast?.check!==savedPlan.slots[i].energyForecast?.check||
+     hasForecast(w)&&!verifiedForecast(w,savedPlan,i)))return fail('F5_SKILL_HISTORY_UNVERIFIED');
    const unknownPrefix=lostOrigin(savedPlan,anchorIndex);
    const old=initial?clock.windows.map(w=>({...w,team:[],recipeId:null})):previous.slots.map((w,i)=>{
     if(!clockFields(w,clock.windows[i])||!Array.isArray(w.teamIndices))
@@ -419,10 +399,9 @@
     if(w.slot!=='sleep'||w.day<0)continue;
     const i=clock.windows.indexOf(w);
     if(!refreshNights&&(!ctx.autoSleep||old[i].team.every(id=>automaticIds.has(id)))&&legalSpecialTeam(old[i].team))continue;
-    // Night selection has its own overnight potential objective (including
-    // next-week carry). Only this week's path valuation uses collected[].
+    // The last night uses ordinary overnight potential only for display.
     const indices=ctx.autoSleep?deps.auto.selectNight?.(automatic,deps.skillValues,
-     Math.min(w.hours,(Date.parse(w.endsAt)-anchor)/HOUR),fieldBonus,magnetMean):deps.manualNights?.[w.day];
+     w.day===6?7.5:Math.min(w.hours,(Date.parse(w.endsAt)-anchor)/HOUR),fieldBonus,magnetMean,7.5):deps.manualNights?.[w.day];
     if(!five(indices)||indices.some(i=>!eligible.has('p'+i)))
      return fail('SLEEP_PARTIES_NOT_CONFIGURED');
     const ids=indices.map(i=>'p'+i);
@@ -434,7 +413,7 @@
    const level70ById=new Map(deps.recipes.map(r=>[r.id,r]));
    const fillers=optimize&&deps.extraFoodRerank===true?
     deps.m1Lite.extraFoodPolicy(foods,deps.master.strength):null;
-   const dishes=fillers?new Map(recipes.map(r=>[r.id,r])):null;
+   const dishes=new Map(recipes.map(r=>[r.id,r]));
    if(m1&&(deps.recipes.length!==81||deps.recipes.some(r=>
     !Number.isSafeInteger(r.strength70)||r.strength70<=0)))
     return fail('F5_M1_LV70_RECIPES_UNVERIFIED');
@@ -494,188 +473,37 @@
      ['ENERGY_PER_ACTIVATION','ENERGY_PER_ACTIVATION_EXPECTED'].includes(effect.unit)&&
      Number.isFinite(effect.value)&&effect.value>=0?effect.value:0;
    }
-   function teamValue(team,weight,collectible=true,hours=6){
+   function teamValue(team,weight,slot){
+    const hours=slot==='morning'?4.5:6;
     return team.reduce((sum,id)=>{
      const r=rate(id,team),hourly=3600/r.helpSeconds;
      const own=rawById.get(id),bonus=team.reduce((n,other)=>n+Number(other!==id&&people.get(other).helpingBonus),0);
      const raw=own?.ratesByTeammateBonus?.[bonus];
-     const value=collectible?directPerCast(id,team)+(magnetValues.get(id)||0):0;
-     const skill=value?(deps.skillValues.windowStock(own,raw,hours*hourly/.45)?.mean??0)*value*.45/hours:0;
+     const value=directPerCast(id,team)+(magnetValues.get(id)||0);
+     const skill=value?(collection.screen(deps.skillValues,own,raw,slot)?.mean??0)*value*.45/hours:0;
      return sum+skill+hourly*(r.berryEnergyPerHelp+weight*
       foods.reduce((s,f)=>s+r.ingredientCountsPerHelp[f]*demand[f]/totalDemand,0));
     },0);
    }
-   const prepEffects=new Map();
-   if(m1)for(const own of liveProfiles){
-    if(own.skillCode==='Tasty Chance S')prepEffects.set(own.id,{tasty:true});
-    if(optimize&&own.skillCode==='Cooking Power-Up S'){
-     const effect=deps.skillValues.skillValue(own.skillCode,own.selectedMainSkillLevel);
-     if(effect.status==='BASE_VALUE_ONLY'&&effect.unit==='POT_CAPACITY_DELTA')
-      prepEffects.set(own.id,{pot:effect.value});
-    }
-   }
-   function productionRates(id,team,hours,slot,held){
-    const own=rawById.get(id);
-    const bonus=team.reduce((n,other)=>n+Number(other!==id&&people.get(other)?.helpingBonus),0);
-    const r=people.get(id).rates[bonus],raw=own.ratesByTeammateBonus[bonus];
-    const help=hours*3600/(r.helpSeconds*(slot==='sleep'?1:.45));
-    const prior=held?.get(id);
-    const itemsPerHelp=raw.berryItemsPerHelp+foods.reduce((sum,f)=>sum+r.ingredientCountsPerHelp[f],0);
-    const capacityKnown=finite(itemsPerHelp)&&itemsPerHelp>=0&&Number.isSafeInteger(own.carryLimit)&&
-     own.carryLimit>0&&finite(own.berryEnergyPerItem)&&finite(raw.berryCountPerBerryHelp);
-    if(!capacityKnown&&(event?.ex||own.carryLimit!==undefined))throw Error('F5_ITEM_CAPACITY_UNVERIFIED');
-    const occupied=prior?.items??0;
-    const eligibleHelps=capacityKnown&&itemsPerHelp>0?
-     Math.min(help,Math.max(0,own.carryLimit-occupied)/itemsPerHelp):help;
-    const cap=['Skills','All'].includes(own.skillSpecialty)?2:1;
-    const chance=raw.skillProbabilityPerEligibleHelp;
-    const stock=chance==null?null:deps.skillValues.appendStock(prior?.stock,eligibleHelps,chance,cap);
-    return {own,r,raw,help,eligibleHelps,cap,stock,casts:stock?.mean,
-     held:{items:capacityKnown?Math.min(own.carryLimit,occupied+eligibleHelps*itemsPerHelp):0,stock}};
-   }
-   function applyPrepCast({own,casts,cap,stock},tasty,potOdds,carry=false){
-    const effect=prepEffects.get(own.id);
-    if(!effect||!stock||casts<=0)return {tasty,potOdds};
-    if(effect.tasty){
-     tasty=deps.m1Lite.expectedTastyCast(tasty,own.selectedMainSkillLevel,stock,cap,
-      deps.skillValues,deps.cookingSkills);
-     if(tasty.status!=='STATE_READY')throw Error('F5_M1_TASTY_INVALID');
-    }else if(!carry)potOdds=deps.m1Lite.potCast(potOdds,effect.pot,stock,cap);
-    return {tasty,potOdds};
-   }
-   function projectCasts(team,potHours,tastyHours,slot,{tasty,potOdds,potHeld,tastyHeld}){
-    const nextPot=new Map(),nextTasty=new Map();
-    for(const id of team)if(prepEffects.has(id)){
-     const isTasty=prepEffects.get(id).tasty,hours=isTasty?tastyHours:potHours;
-     if(hours<=0)continue;
-     const production=productionRates(id,team,hours,slot,slot==='sleep'?(isTasty?tastyHeld:potHeld):null);
-     ({tasty,potOdds}=applyPrepCast(production,tasty,potOdds));
-     (isTasty?nextTasty:nextPot).set(id,production.held);
-    }
-    return {tasty,potOdds,potHeld:nextPot,tastyHeld:nextTasty};
-   }
-   const opening=m1?openingSkillState({ctx,previous,initial,old,anchor,anchorIndex,recipes,
-    level70ById,m1Lite:deps.m1Lite,kernel:deps.cookingSkills,fieldBonus,event,effectivePot,projectCasts,
-    replayBreakfast:breakfastStock.same}):null;
-   // X01: reconstruct only the current collection interval. The previous
-   // forecast is evidence of modeled exposure, never of observed stock.
-   // Prep skills already have independent seeds and must not be replayed twice.
-   const active=old[anchorIndex],partial=previous?.plan?.kind==='F5_PARTIAL_PLAN_V119';
-   const continuous=!initial&&collected[anchorIndex]&&validForecast(active)&&
-    reusableHistory(previous?.plan,ctx)&&Date.parse(active.energyForecast.from)<=anchor;
-   function intervalHeld(){
-    const result=new Map(opening?.pending?.held);
-    if(!continuous)return result;
-    const origin=Date.parse(opening?.from??previous.plan.anchorAt??active.energyForecast.from);
-    const first=active.slot==='sleep'?anchorIndex-1:anchorIndex;
-    for(let i=first;i<=anchorIndex;i++){
-     const w=old[i];
-     if(!validForecast(w))continue;
-     const hours=(Math.min(anchor,Date.parse(w.endsAt))-Math.max(origin,Date.parse(w.startsAt)))/HOUR;
-     if(!(hours>0))continue;
-     for(const id of w.team){
-      if(!active.team.includes(id)||prepEffects.has(id))continue;
-      result.set(id,productionRates(id,w.team,hours,w.slot,result).held);
-     }
-    }
-    return result;
-   }
-   const activeHeld=intervalHeld();
-   // A first F5 adoption over an active F4 row folds the preceding tap
-   // into before. Once F5 has planned an earlier row, later rows start
-   // with no such credit. Compare the immutable prefix in stable-ID space.
-   const historyUnknown=()=>{throw Error('F5_SKILL_HISTORY_UNVERIFIED');};
-   function frozenDirect(){
-    if(!partial||!collected[anchorIndex]||active.slot==='evening'||!validForecast(active))return 0;
-    const e=active.energyForecast,elapsed=elapsedPart(active,anchor,true);
-    if(!elapsed||e.instant.skill!==0)return historyUnknown();
-    let preceding=0;
-    if(rootPlan&&previous.plan.anchorIndex===anchorIndex&&e.before?.skill>0){
-     const root=rootPlan.slots[anchorIndex];
-     if(!validForecast(root))return historyUnknown();
-     if(root.energyForecast.instant.skill>0&&
-        rootPlan.slots.slice(0,anchorIndex).every((w,i)=>
-         JSON.stringify(w.energyForecast)===JSON.stringify(old[i].energyForecast))){
-      if(!clockFields(root,active)||!sameLine(root.teamIds,previous.plan.slots[anchorIndex].teamIds)||
-         e.before.skill<root.energyForecast.instant.skill)return historyUnknown();
-      preceding=root.energyForecast.instant.skill;
-     }
-    }
-    // The latest anchor alone cannot identify a partial interval's
-    // original start. Do not restart from empty over an existing credit.
-    const frozen=elapsed.skill-preceding;
-    if(frozen>0&&!continuous)return historyUnknown();
-    if(frozen>0&&previous.plan.anchorIndex===anchorIndex){
-     const origin=Date.parse(previous.plan.prepForecastFrom);
-     const prior=(e.before??e.knownBefore)?.skill??0;
-     if(!Number.isFinite(origin)||origin>Date.parse(e.from)||
-        prior>preceding&&origin===Date.parse(e.from))return historyUnknown();
-    }
-    return frozen;
-   }
-   const frozen=frozenDirect();
-   // Check the saved interval before repricing, even if the new Box
-   // would cover the credit. frozenDirect already excludes the prior tap.
-   const savedCredit=partial&&previous.plan.anchorIndex===anchorIndex?
-    previous.plan.boxAdjustedCredit:undefined;
-   if(savedCredit!==undefined&&Math.abs(savedCredit-frozen)>1e-8)
-    return fail('F5_SKILL_HISTORY_CONFLICT');
-   let boxAdjustedCredit;
-   function remainingDirect(total){
-    if(frozen>total+1e-8){
-     if(!ctx.boxUpdated&&savedCredit===undefined)throw Error('F5_SKILL_HISTORY_CONFLICT');
-     boxAdjustedCredit=frozen;
-    }
-    return Math.max(0,total-frozen);
-   }
-   function produce(stock,production,carry,tasty,potOdds,collectible,night){
-    const got={...stock},items=Object.fromEntries(foods.map(f=>[f,0]));
-    let berry=0,skillEnergy=0,magnetReference=0,magnetUnpriced=0,afterTaste=tasty,afterPot=potOdds;
-    const draws=[];
-    for(const {rates,perCast} of production){
-     const {own,r,raw,help,eligibleHelps,casts}=rates;
-     if(help>eligibleHelps)berry+=(help-eligibleHelps)*(raw.baseYield??raw).berryCountPerBerryHelp*own.berryEnergyPerItem;
-     // X02: uncollected regular items are forfeited at the night switch.
-     // The full-bag berry tail above is automatic. Terminal production has
-     // no in-week next tap and keeps the existing E12-02 accounting.
-     if(night&&!night.includes(own.id))continue;
-     berry+=eligibleHelps*r.berryEnergyPerHelp;
-     if(collectible&&perCast>0&&casts>0)skillEnergy+=casts*perCast;
-     if(m1&&collectible&&deps.skillValues.isIngredientMagnet?.(own.skillCode)&&casts>0){
-      const value=magnetValues.get(own.id);
-      if(value===null)magnetUnpriced+=casts;
-      else magnetReference+=casts*value;
-     }
-     if(collectible&&prepEffects.has(own.id)){
-      const next=applyPrepCast(rates,afterTaste,afterPot,carry);
-      afterTaste=next.tasty;
-      afterPot=next.potOdds;
-     }
-     if(optimize&&collectible&&own.ingredientDrawPool){
-      const draw=deps.m1Lite.forecastDraw(own,rates.stock,deps.skillValues);
-      if(draw)draws.push(draw);
-     }
-     for(const f of foods)items[f]+=eligibleHelps*r.ingredientCountsPerHelp[f];
-    }
-    const used=Object.values(got).reduce((a,b)=>a+b,0);
-    const incoming=Object.values(items).reduce((a,b)=>a+b,0);
-    const factor=incoming?Math.min(1,Math.max(0,player.bag-used)/incoming):0;
-    for(const f of foods)got[f]+=items[f]*factor;
-    return {stock:got,berry:carry?0:berry,skillEnergy:carry?0:skillEnergy,
-     magnetReference,magnetUnpriced,tasty:afterTaste,potOdds:afterPot,draws};
-   }
+   const opening=m1?openingSkillState({ctx,previous,initial,old,anchor,anchorIndex,recipes,store:deps.store,
+    level70ById,m1Lite:deps.m1Lite,kernel:deps.cookingSkills,fieldBonus,event,effectivePot}):null;
+   const active=old[anchorIndex];
+   const step=collection.engine(rawById,deps.skillValues,m1?deps.m1Lite:null,deps.cookingSkills,
+    player.bag,deps.master.strength,fieldBonus,magnetMean);
+   const guard=collection.guard(foods,recipes);
+   const offset=(anchor-Date.parse(active.startsAt))/HOUR;
    const lookahead=m1?deps.m1Lite.nextMealCredit(recipes,effectivePot,ctx.fields.camp,clock.windows,optimize):null;
-   const rank=state=>comparison(state)+state.pendingCredit+(state.nextMealCredit||0)+Object.values(state.stock).reduce((a,b)=>a+b,0)*8;
+   const rank=state=>comparison(state)+(state.nextMealCredit||0)+Object.values(state.stock).reduce((a,b)=>a+b,0)*8;
    const preferenceOrder=(a,b)=>preferredIds.size?
     preferredTotal(b)-preferredTotal(a):0;
    const cap=healerIds.length<=5?20:18;
    const pairs=[],profileMap=rawById;
-   const primaryEnergy=new Map(healerIds.map(id=>[id,12*teamValue([id],100)]));
+   const primaryEnergy=new Map(healerIds.map(id=>[id,6*(teamValue([id],100,'noon')+teamValue([id],100,'evening'))]));
    for(const primary of healerIds)for(const secondary of healerIds){
     if(primary===secondary||!deps.auto.healerPairQuality(
      [primary,secondary],profileMap,deps.skillValues).qualified||
      screen&&!screen(profileMap.get(primary),profileMap.get(secondary)))continue;
-    const ids=[primary,secondary],energy=4.5*teamValue(ids,100)+primaryEnergy.get(primary);
+    const ids=[primary,secondary],energy=4.5*teamValue(ids,100,'morning')+primaryEnergy.get(primary);
     const recover=deps.auto.rankingScore({energyExpected:energy},ids,
      profileMap,deps.skillValues);
     if(!finite(recover?.score)||!finite(recover?.recoveryProxyPoints))
@@ -706,28 +534,24 @@
      legalSpecialTeam:deps.skillValues.legalSpecialTeam,sleepScore:100});
     if(policy.status!=='POLICY_READY')return null;
     const choices={};
-    let afternoon;
     let bad=false;
-    const separateFinal=m1&&finalEvening>=anchorIndex&&!collected[finalEvening]&&
-     (initial||finalEvening>anchorIndex);
-    for(const key of ['morning','noon','evening',...(separateFinal?['finalEvening']:[])]){
-     const terminal=key==='finalEvening',slot=terminal?'evening':key;
+    for(const key of ['morning','noon','evening']){
+     const slot=key;
      if(typeof deps.diversity?.selectTeams==='function'){
-      const chosen=key==='evening'?afternoon:deps.diversity.selectTeams({policy,slot,profiles,
+      const chosen=deps.diversity.selectTeams({policy,slot,profiles,
        rawProfiles:liveProfiles,recipes,foods,inventory,
        count:8,potCapacity:effectivePot,camp:ctx.fields.camp,expandedPot:optimize,
        skillValues:deps.skillValues,preferredRecipes:pref,fieldBonus,
        drawModel:optimize?deps.m1Lite:null,bagCapacity:player.bag,
-       collectible:!terminal,magnetMean:terminal?null:magnetMean,independent:enhanced,openingTasty:opening?.expectedTasty??0,openingPot:opening?.expectedPot??0});
+       collectible:true,magnetMean:magnetMean,independent:enhanced,openingTasty:opening?.expectedTasty??0,openingPot:opening?.expectedPot??0});
       if(chosen.status!=='CANDIDATES_READY'||!(enhanced?chosen.strategies:chosen.teams?.length))return null;
-      if(slot==='noon')afternoon=chosen;
       choices[key]=enhanced?chosen.strategies:chosen.teams;
       continue;
      }
      const candidates=new Map();
      for(const weight of [0,300,1500,5000]){
       const sorted=[...policy.fillerIds].sort((a,b)=>
-       teamValue([b],weight,!terminal,slot==='morning'?4.5:6)-teamValue([a],weight,!terminal,slot==='morning'?4.5:6)||a.localeCompare(b));
+       teamValue([b],weight,slot)-teamValue([a],weight,slot)||a.localeCompare(b));
       const teams=deps.policy.candidateTeams(policy,slot,sorted,24);
       if(teams.status!=='CANDIDATES_READY'){
        if(soloOption)continue;
@@ -737,64 +561,37 @@
      }
      if(bad)break;
      choices[key]=[...candidates.values()].sort((a,b)=>
-      teamValue(b,600,!terminal,slot==='morning'?4.5:6)-teamValue(a,600,!terminal,slot==='morning'?4.5:6)||a.join().localeCompare(b.join())).slice(0,6);
+      teamValue(b,600,slot)-teamValue(a,600,slot)||a.join().localeCompare(b.join())).slice(0,6);
      if(!choices[key].length){bad=true;break;}
     }
     if(bad)return null;
-    function search(strategy,path=null){
-    const reserves=path?fillers.reserves(path.slots,dishes):null;
+    function search(strategy,path=null,without=false){
+    const ledger=path?collection.ledger():null;
+    const reserves=path?collection.reserves(foods,path.slots,dishes):null;
     const dayTeams=slot=>strategy?choices[slot][strategy]:choices[slot];
     // A missing opening trace means forecast only the remaining exposure.
     // No observed zero count is inferred or written into the adopted plan.
     const start=opening?.pending??opening;
-    let beam=[{stock:{...inventory},heldDraws:[],draws:[],energy:0,magnetReference:0,magnetUnpriced:0,slots:[],signature:'',prefCount:{},
-     held:activeHeld,tasty:start?.tasty??null,potOdds:start?.potOdds??new Map([[0,1]])}];
+    let beam=[{stock:{...inventory},draws:[],energy:0,magnetReference:0,magnetUnpriced:0,slots:[],signature:'',prefCount:{},
+     held:{},tasty:start?.tasty??null,potOdds:start?.potOdds??new Map([[0,1]])}];
     for(let i=anchorIndex;i<29;i++){
      const w=clock.windows[i],future=i>anchorIndex;
      const remaining=Math.max(0,(Date.parse(w.endsAt)-
       Math.max(Date.parse(w.startsAt),anchor))/HOUR);
      const fixed=path?.slots[i-anchorIndex];
-     const candidateKey=separateFinal&&i===finalEvening?'finalEvening':w.slot;
+     const candidateKey=w.slot;
      const teams=fixed?[fixed.team]:initial?(w.slot==='sleep'?[nightTeams.get(w.day)??[]]:dayTeams(candidateKey)):
       !future?[old[i].team]:w.slot==='sleep'?[nightTeams.get(w.day)??old[i].team]:dayTeams(candidateKey);
      const mondayBreakfast=w.day===0&&w.slot==='morning';
      const canCook=w.slot!=='sleep'&&(future||initial&&
       (mondayBreakfast?breakfast==='UNCOOKED':anchor===Date.parse(w.startsAt)));
      const expanded=[];
-     const tap=w.slot!=='sleep',carry=w.source==='PREVIOUS_WEEK_SLEEP';
-     const collectible=collected[i]&&w.slot!=='evening';
-     // The fixed night follows without a tap. Price its combined stock
-     // before pruning the evening, then book it once in the sleep window.
-     const night=w.slot==='evening'&&collected[i]?
-      path?.slots[i+1-anchorIndex]?.team??nightTeams.get(w.day)??old[i+1].team:null;
-     function project(team,hours,slot,prior){
-      return team.map(id=>({rates:productionRates(id,team,hours,slot,prior),perCast:directPerCast(id,team)}));
-     }
-     const daytimeProduction=tap?new Map(teams.map(team=>{
-      const production=project(team,remaining,w.slot,future?null:activeHeld);
-      const held=new Map(production.map(({rates})=>[rates.own.id,rates.held]));
-      const overnight=night?project(night,clock.windows[i+1].hours,'sleep',held):null;
-      return [team,{production,overnight,held}];
-     })):null;
      for(const state of beam){
-      const extra=tap&&state.pendingTeamHelp?deps.skillValues.settleTeamHelp(
-       state.pendingTeamHelp,state.stock,player.bag):null;
-      const stock=extra?.inventory??state.stock;
-      const extraBerry=extra?.berry??0;
-      const teamProduction=teams.map(team=>{
-       const day=daytimeProduction?.get(team);
-       const production=day?.production??state.overnight??project(team,remaining,w.slot,state.held);
-       const members=production.map(({rates})=>rates.own);
-       const casts=supportsTeamHelps&&collectible?production.filter(({rates})=>usesTeamHelps(rates.own)&&rates.casts>0)
-        .map(({rates})=>({actor:rates.own,count:rates.casts})):[];
-       const pendingTeamHelp=casts.length?deps.skillValues.teamHelpPending(members,casts,null):null;
-       let pendingCredit=0;
-       for(const {rates,perCast} of day?.overnight??[]){
-        if(rates.casts>0)pendingCredit+=rates.casts*(perCast+(magnetValues.get(rates.own.id)||0));
-       }
-       if(pendingTeamHelp)pendingCredit+=deps.skillValues.teamHelpYield(members,pendingTeamHelp.stocks)?.berry??0;
-       return {team,production,pendingTeamHelp,overnight:day?.overnight,pendingCredit,held:day?.held};
-      });
+      const stock=state.stock;
+      const last=state.slots.at(-1)?.team||[]
+      const hold=collection.clone(state.held)
+      const protection=reserves?.[i-anchorIndex]
+
       const pot=Math.round(effectivePot*(w.day===6?2:1)*(ctx.fields.camp?1.5:1));
       const potChances=new Map();
       const chanceOf=size=>{
@@ -803,29 +600,32 @@
        if(!potChances.has(size))potChances.set(size,deps.m1Lite.potProbability(state.potOdds,size,effectivePot,w.day===6,ctx.fields.camp));
        return potChances.get(size);
       };
-      const availableDraws=optimize&&tap?deps.m1Lite.collectDraws(
-       state.draws,state.heldDraws,player.bag-Object.values(stock).reduce((a,b)=>a+b,0)):state.draws;
+      const availableDraws=state.draws;
       const foodChances=new Map();
       const foodChance=r=>{
        if(!availableDraws.length)return Number(foods.every(f=>stock[f]+1e-8>=r.requirements[f]));
        if(!foodChances.has(r))foodChances.set(r,deps.m1Lite.mealFoodChance(stock,r.requirements,availableDraws));
        return foodChances.get(r);
       };
-      const wanted=fixed&&canCook?dishes.get(fixed.recipeId):null;
-      if(wanted&&(!chanceOf(wanted.size)||!foodChance(wanted)))return [];
+      let wanted=fixed&&canCook?dishes.get(fixed.recipeId):null;
+      const rescue=canCook&&!fixed?collection.rescue(stock,hold,last,player.bag,deps.master.strength,recipes,[],chanceOf,{},pref):null
+      if(wanted&&(!chanceOf(wanted.size)||!foodChance(wanted))){if(!path.pressure)return [];wanted=null}
       const feasible=fixed?(wanted?[wanted]:[]):!canCook?[]:recipes.filter(r=>chanceOf(r.size)>0&&foodChance(r)>0)
        .sort((a,b)=>Number(pref[b.type]===b.id&&(state.prefCount[b.type]||0)<remainingBudget[b.type])-
          Number(pref[a.type]===a.id&&(state.prefCount[a.type]||0)<remainingBudget[a.type])||
          b.baseStrength*chanceOf(b.size)*foodChance(b)-a.baseStrength*chanceOf(a.size)*foodChance(a)).slice(0,3);
+      if(rescue&&!feasible.includes(rescue.recipe))feasible.push(rescue.recipe)
       for(const dish of wanted?feasible:[null,...feasible]){
-       const eaten={...stock};
-       const chanceFood=dish?foodChance(dish):1;
-       const extraEnergy=path&&dish&&chanceFood===1&&chanceOf(dish.size)===1?
+       const alt=rescue&&rescue.recipe===dish?rescue:null
+       const reserve=protection??guard
+       const eaten={...(alt?.stock??stock)};
+       const chanceFood=dish&&!alt?foodChance(dish):1;
+       const extraEnergy=fillers&&path&&!without&&dish&&chanceFood===1&&chanceOf(dish.size)===1?
         fillers.consume(eaten,reserves[i-anchorIndex],dish,state.potOdds,effectivePot,w.day===6,ctx.fields.camp):0;
        if(dish)for(const f of foods)eaten[f]=Math.max(0,eaten[f]-dish.requirements[f]);
        let meal=dish?Math.floor(dish.baseStrength*(1+fieldBonus/100)+1e-9):0;
        const potChance=optimize&&dish?chanceOf(dish.size):1,chanceMeal=potChance*chanceFood;
-       const breakfastUsed=initial&&!future&&mondayBreakfast&&dish?
+       const breakfastUsed=initial&&!future&&dish?
         Object.fromEntries(foods.filter(f=>stock[f]>eaten[f]).map(f=>[dict[f],stock[f]-eaten[f]])):null;
        let afterMeal=state.tasty,afterPot=state.potOdds;
        if(m1&&dish){
@@ -838,10 +638,19 @@
         meal=outcome.energyExpected*chanceMeal;
         afterMeal=optimize?deps.m1Lite.mixTasty(state.tasty,outcome.state,chanceMeal):outcome.state;
        }
-       for(const {team,production,pendingTeamHelp,held,overnight,pendingCredit} of teamProduction){
-        const estimated=produce(eaten,production,
-         w.source==='PREVIOUS_WEEK_SLEEP',afterMeal,afterPot,collectible,night);
-        if(!future&&collectible)estimated.skillEnergy=remainingDirect(estimated.skillEnergy);
+       const held0=collection.clone(alt?.held??hold)
+       if(ledger){collection.add(ledger.eaten,stock);collection.add(ledger.eaten,eaten,-1);}
+       collection.post(eaten,held0,last,player.bag,reserve,deps.master.strength,ledger)
+       for(const team of teams){
+        const estimated=step(team,w,future?0:offset,eaten,held0,afterMeal,afterPot,chanceFood<1?[]:availableDraws,reserve,ledger,odds=>{
+         const r=dishes.get(path?.slots[i+1-anchorIndex]?.recipeId);
+         if(!r)return null;
+         const sunday=clock.windows[i+1].day===6;
+         return (optimize?deps.m1Lite.potProbability(odds,r.size,effectivePot,sunday,ctx.fields.camp)>0:
+          r.size<=Math.round(effectivePot*(sunday?2:1)*(ctx.fields.camp?1.5:1)))?r:null;
+        });
+        const held=estimated.held;
+
         const row=future||initial?{...old[i],team:[...team],recipeId:dish?.id||null}:
          {...old[i]};
         if(future||initial){
@@ -857,23 +666,22 @@
         const before=future?zero():unknownPrefix?null:elapsedForecast(old[i],anchor);
         const knownBefore=before===null?elapsedPart(old[i],anchor,true):null;
         row.energyForecast={version:1,from:future?w.startsAt:clock.asOf,before,
-         ...(knownBefore?{knownBefore}:{}),
-         instant:{berry:extraBerry,meal,skill:0},
+         ...(knownBefore?{knownBefore}:{}),...estimated.detail,
+         instant:{berry:0,meal,skill:0},
          spread:{berry:estimated.berry,meal:0,skill:estimated.skillEnergy}};
-        const heldDraws=estimated.draws;
-        const retainedDraws=chanceFood<1?[]:availableDraws;
-        expanded.push({stock:estimated.stock,held,overnight,pendingCredit,heldDraws,draws:retainedDraws,
-         ...(pendingTeamHelp?{pendingTeamHelp}:{}),
+        const retainedDraws=estimated.draws;
+        expanded.push({stock:estimated.stock,pressure:state.pressure||!!alt||estimated.pressure,anchorEffects:future?state.anchorEffects:afterMeal?{
+          pot:[...afterPot],tasty:afterMeal.tastyDistribution,inputs:[ctx.openingPotExtra??ctx.actualSkillOrigins?.potExtra?.value??null,
+           ctx.openingTastyExtra??ctx.actualSkillOrigins?.tastyExtra?.value??null]}:null,held,draws:retainedDraws,
+
          ...(strategy&&strategy!=='berry'?{...futureCredit[i](estimated.stock,estimated.tasty,estimated.potOdds,
-          heldDraws.length?deps.m1Lite.collectDraws(retainedDraws,heldDraws,
-           player.bag-Object.values(estimated.stock).reduce((a,b)=>a+b,0)):retainedDraws),
+          retainedDraws),
           }:{}),
-         berryTotal:(state.berryTotal||0)+estimated.berry+extraBerry,
-         skillTotal:(state.skillTotal||0)+estimated.skillEnergy+extraBerry,
+         berryTotal:(state.berryTotal||0)+estimated.berry,
+         skillTotal:(state.skillTotal||0)+estimated.skillEnergy,
          nextMealCredit:!path&&!strategy&&lookahead?lookahead[i](estimated.stock,estimated.tasty,
-           heldDraws.length?deps.m1Lite.collectDraws(retainedDraws,heldDraws,
-            player.bag-Object.values(estimated.stock).reduce((a,b)=>a+b,0)):retainedDraws):0,
-         energy:state.energy+meal+estimated.berry+estimated.skillEnergy+extraBerry,
+           retainedDraws):0,
+         energy:state.energy+meal+estimated.berry+estimated.skillEnergy,
          magnetReference:state.magnetReference+estimated.magnetReference,
          magnetUnpriced:state.magnetUnpriced+estimated.magnetUnpriced,
          prefCount:dish&&pref[dish.type]===dish.id?
@@ -898,6 +706,7 @@
      }
      if(!beam.length)break;
     }
+    if(ledger&&beam.length)collection.balance(ledger,inventory,beam[0].stock,beam[0].held)
     return beam;
     }
     const paths=enhanced?deps.diversity.strategies.map(name=>search(name)
@@ -908,15 +717,23 @@
      a.signature.localeCompare(b.signature);
     const original=fillers?[...finalists].sort(comparePath)[0]:null;
     let withoutExtras=null;
-    const beam=fillers?finalists.map(path=>{
+    const beam=finalists.map(path=>{
+     if(!fillers&&!path.pressure)return path;
      const [replay]=search(null,path);
+     if(path.pressure){
+      const [plain]=fillers?search(null,path,true):[]
+      const valid=[replay,plain].filter(Boolean).sort(comparePath)[0]
+      if(valid&&path===original)withoutExtras={score:comparison(path),preferredAchieved:preferredTotal(path),repricedEnergy:valid.energy};
+      return valid?{...valid,strategy:path.strategy}:null
+     }
      const priced=replay&&comparison(replay)>comparison(path)&&path.slots.every((w,j)=>
       deps.m1Lite.keepsMeal(w,replay.slots[j]))?{...replay,strategy:path.strategy}:path;
      if(path===original)withoutExtras={score:comparison(path),
       preferredAchieved:preferredTotal(path),repricedEnergy:priced.energy};
      return priced;
-    }):finalists;
-    const winner=[...beam].sort(comparePath)[0];
+    }).filter(Boolean);
+    if(!beam.length)return null;
+    let winner=[...beam].sort(comparePath)[0];
     // Same bounded recovery coverage proxy as F4-C, NOT actual skill procs.
     const soloRecovery=soloOption?deps.auto.plannedDaytimeRecovery(winner.slots,profileMap,
      newlyPlannedHours,deps.skillValues,soloOption):null;
@@ -981,27 +798,27 @@
    const healerComparison=solo.length?{one:modeSummary(one),two:modeSummary(two)}:null;
    const prefix=old.slice(0,anchorIndex).map((w,i)=>({...w,...forecastField(savedPlan?.slots[i]),
     windowPhase:'PAST_FORECAST_ONLY',remainingHours:0}));
-   const slots=[...prefix,...best.winner.slots];
+   collection.seal(best.winner.slots);const slots=[...prefix,...best.winner.slots];
    if(slots.length!==29||slots.some((s,i)=>!clockFields(s,clock.windows[i])))
     return fail('F5_OUTPUT_TIMELINE_MISMATCH');
    // Only a first proposal chooses the active team.
-   if(slots.slice(anchorIndex+Number(!initial)).some(w=>!legalSpecialTeam(w.team)))
+   if(slots.slice(anchorIndex+Number(!initial)).some(w=>w.day>=0&&!legalSpecialTeam(w.team)))
     return fail('F5_SPECIAL_TEAM_LIMIT');
-   const breakfastUsed=initial?slots[1].breakfastUsed:null;
+   const breakfastUsed=initial?slots[anchorIndex].breakfastUsed:null;
    const eventOmissions=event?.unmodeled??[];
    // Conditions can change during the week. Earlier and active forecasts retain
    // the limitations reported when those forecasts were adopted.
    const priorEventOmissions=[...new Set([
     ...(previous?.plan?.priorEventOmissions??[]),...(previous?.plan?.eventOmissions??[])])];
    return Object.freeze({
-    status:'PROVISIONAL',stage:'F5_REMAINING_V119',weekStart:ctx.weekStart,
+    status:'PROVISIONAL',generation:'v197/2',stage:'F5_REMAINING_V119',weekStart:ctx.weekStart,
     eventId:ctx.eventId,sourceCommit:roster.sourceCommit,
     conditionRevision:ctx.conditionRevision,inventoryRevision:ctx.inventoryRevision,
     inventorySavedAt:ctx.inventorySavedAt,planningBasis:basis(ctx),
     ...(eventOmissions.length?{eventOmissions}:{}),
     ...(priorEventOmissions.length?{priorEventOmissions}:{}),
     anchorAt:clock.asOf,anchorIndex,rootPlanRaw:rootRaw,
-    ...(boxAdjustedCredit?{boxAdjustedCredit}:{}),
+
     ...(opening?{prepForecastFrom:opening.from,openingSkills:opening.summary}:{}),
     expectedPartialRaw:partialRaw,baseRaw:previous?.revision??null,
     ...(initial?{initial:true,firstAnchorIndex:anchorIndex,breakfastStatus:breakfast}:
@@ -1010,6 +827,7 @@
      checksum:breakfastChecksum(breakfastUsed)}}:{}),
     selectedPrimary:best.primary,selectedSecondary:best.secondary,
     ...(preferredIds.size?{preferredMealsExpected:best.preferredAchieved}:{}),
+    openingSeed:opening?.openingSeed??[0,0],anchorEffects:best.winner.anchorEffects,
     expectedRemainingEnergy:Math.round(best.winner.energy*1000)/1000,
     ingredientMagnetReferenceExpected:Math.round(best.winner.magnetReference*1000)/1000,
     ingredientMagnetUnpricedExpected:Math.round(best.winner.magnetUnpriced*1000)/1000,
@@ -1032,7 +850,8 @@
     error.message:'F5_REFERENCE_INPUT_OR_MODEL_INVALID');
   }
  }
- function shape(p,clock,recipes,initialAdoption=false){
+ function shape(p,clock,recipes,initialAdoption=false,parent){
+  if(!collection.validPlan(p,parent))return 'F5_SKILL_HISTORY_UNVERIFIED';
   const validOmissions=keys=>keys===undefined||Array.isArray(keys)&&keys.length>0&&
    keys.length<=20&&new Set(keys).size===keys.length&&
    keys.every(k=>typeof k==='string'&&/^[a-zA-Z][a-zA-Z0-9]{0,59}$/.test(k));
@@ -1051,11 +870,7 @@
    p.firstAnchorIndex<0||p.firstAnchorIndex>p.anchorIndex))
    return 'F5_INITIAL_ANCHOR_INVALID';
   const at=Date.parse(p.anchorAt),firstActive=p.anchorIndex+Number(!initialAdoption);
-  if(p.boxAdjustedCredit!==undefined){
-   const e=p.slots[p.anchorIndex]?.energyForecast;
-   if(!finite(p.boxAdjustedCredit)||p.boxAdjustedCredit<=0||e?.spread?.skill!==0||
-    !((e.before??e.knownBefore)?.skill>=p.boxAdjustedCredit))return 'F5_SKILL_HISTORY_UNVERIFIED';
-  }
+  if(p.boxAdjustedCredit!==undefined)return 'F5_SKILL_HISTORY_UNVERIFIED';
   if(p.prepForecastFrom!==undefined){
    const from=Date.parse(p.prepForecastFrom);
    if(typeof p.prepForecastFrom!=='string'||!Number.isFinite(from)||
@@ -1064,11 +879,8 @@
   const allowed=new Set(recipes.map(r=>r.id));
   for(let i=0;i<29;i++){
    const w=p.slots[i],ref=clock.windows[i];
-   // Older accepted records could label the exact start instant as future.
-   const legacyBoundary=i===p.anchorIndex&&at===Date.parse(ref.startsAt)&&
-    w?.windowPhase==='FUTURE_FORECAST';
    if(!plain(w)||!clockFields(w,ref)||
-    (w.windowPhase!==statusFor(ref,at)&&!legacyBoundary)||
+    w.windowPhase!==statusFor(ref,at)||
     !Array.isArray(w.teamIds)||
     !(five(w.teamIds)||w.teamIds.length===0&&(i===0||i<p.firstAnchorIndex))||
     (i<p.firstAnchorIndex&&(w.teamIds.length||w.recipeId!==null||w.energyForecast))||
@@ -1112,7 +924,10 @@
     original.eventId!==ctx.eventId||original.revision!==p.rootPlanRevision)||
     p.eventId!==ctx.eventId||p.weekStart!==ctx.weekStart||
     p.sourceCommit!==sourceCommit)return fail('F5_SAVED_OWNER_SOURCE_OR_ROOT_CHANGED');
-   const wrong=shape(p,clock,recipes);
+   if(storage.getItem(store.LEDGER)!==identity.ledgerRevision||
+    storage.getItem('pokesleep-strategy-e7-box-v1')!==identity.boxRaw)return fail('F5_BOX_CHANGED_SINCE_REVIEW');
+   if(!store.sameLedger(p,identity)||original&&(!store.planShape(original)||!store.sameLedger(original,identity)))return fail('F5_SKILL_HISTORY_UNVERIFIED');
+   const wrong=shape(p,clock,recipes,false,original);
    if(wrong)return fail(wrong);
    const all=[p.primaryId,...(p.secondaryId===null?[]:[p.secondaryId]),...p.slots.flatMap(w=>w.teamIds)];
    if(!idsOK(all,identity)||all.some(id=>
@@ -1143,6 +958,7 @@
     return fail('F5_PROPOSAL_CONTEXT_CHANGED');
    const freshness=anchorIssue(clock,Date.parse(proposal.inventorySavedAt));
    if(freshness)return fail(freshness.reason,freshness.inventoryIssue);
+   if(proposal.generation!=='v197/2'||store.generation!==proposal.generation)return fail('RELEASE_MISMATCH');
    if(proposal.initial===true&&breakfastStatus(ctx)!==proposal.breakfastStatus)
     return fail('F5_PROPOSAL_CONTEXT_CHANGED');
    const currentRoot=storage.getItem(oldKey(store,ctx));
@@ -1156,6 +972,8 @@
     return fail('F5_BOX_CHANGED_SINCE_REVIEW');
    const old=JSON.parse(currentRoot);
    const baseline=currentPartial?JSON.parse(currentPartial):old;
+   if(!store.sameLedger(baseline,identity)||old&&(!store.planShape(old)||!store.sameLedger(old,identity))||
+    currentPartial&&shape(baseline,clock,recipes,false,old))return fail('F5_SKILL_HISTORY_UNVERIFIED');
    if(!breakfastAdjustment(baseline,ctx,recipes,ingredients))
     return fail('F5_BREAKFAST_STOCK_RECONFIRM_REQUIRED');
    const translate=team=>team.map(id=>{
@@ -1175,16 +993,16 @@
     ...forecastField(w)
    }));
    const breakfastUse=currentPartial?baseline.breakfastUse:proposal.breakfastUse;
-   const record={kind:'F5_PARTIAL_PLAN_V119',version:1,
+   const record={kind:'F5_PARTIAL_PLAN_V119',version:1,collectionVersion:2,
+    openingSeed:proposal.openingSeed,anchorEffects:proposal.anchorEffects,
     weekStart:ctx.weekStart,eventId:ctx.eventId,
-    rootPlanRevision:old?.revision??null,
+    rootPlanRevision:old?.revision??null,rootCheck:old?.collectionCheck??null,
     ...(Number.isInteger(proposal.firstAnchorIndex)?{firstAnchorIndex:proposal.firstAnchorIndex}:{}),
     ...(breakfastUse!==undefined?{breakfastUse}:{}),
     conditionRevision:ctx.conditionRevision,
     inventoryRevision:ctx.inventoryRevision,inventorySavedAt:ctx.inventorySavedAt,
     planningBasis:proposal.planningBasis,sourceCommit,
     anchorAt:proposal.anchorAt,anchorIndex:proposal.anchorIndex,
-    ...(proposal.boxAdjustedCredit?{boxAdjustedCredit:proposal.boxAdjustedCredit}:{}),
     ...(proposal.prepForecastFrom?{prepForecastFrom:proposal.prepForecastFrom}:{}),
     primaryId:translate([proposal.selectedPrimary])[0],
     secondaryId:proposal.selectedSecondary===null?null:translate([proposal.selectedSecondary])[0],
@@ -1198,9 +1016,10 @@
     (proposal.eventSourceId?'VERIFIED_EVENT_LIGHTWEIGHT_REFERENCE':'M1_NEUTRAL_LIGHTWEIGHT'):
     proposal.officialEffectsExcluded?'UNBONUSED_EVENT_REFERENCE':'NEUTRAL',
     weeklyEnergyCertified:false,slots,revision:rev(),
-    ...(ctx.inputBasis?{inputBasis:ctx.inputBasis}:{}),
+    ...(ctx.inputBasis?{inputBasis:{...ctx.inputBasis,ledger:identity.ledgerBasis}}:{}),
     ...(identity.rows?store.displaySnapshot(slots,identity,baseline,proposal.anchorIndex,old):{})};
-   const issue=shape(record,clock,recipes,currentPartial===null&&currentRoot===null);
+   record.collectionCheck=collection.planCheck(record);
+   const issue=shape(record,clock,recipes,currentPartial===null&&currentRoot===null,old);
    if(issue)return fail('PROPOSED_'+issue);
    if(!baseline&&breakfastSlot(record)&&!breakfastAdjustment(record,ctx,recipes,ingredients)?.same)
     return fail('F5_BREAKFAST_STOCK_RECONFIRM_REQUIRED');
@@ -1257,8 +1076,8 @@
    const checked=read(preview,ctx,identity,sourceCommit,recipes,clock,store);
    if(checked.status!=='ADOPTED')return fail(checked.reason||'F5_PROPOSAL_CONTEXT_CHANGED');
    const writes=[[target,currentPartial,raw]];
-   if(ctx.undoWrites)writes.push(...ctx.undoWrites(record.revision));
-   const guard=[[rootKey,currentRoot],['pokesleep-strategy-e7-box-v1',identity.boxRaw],[store.LEDGER,identity.ledgerRevision]];
+   writes.push(...store.adoptionUndo(ctx,record));
+   const guard=[[store.BOX_PENDING,null],[rootKey,currentRoot],['pokesleep-strategy-e7-box-v1',identity.boxRaw],[store.LEDGER,identity.ledgerRevision]];
    store.commitLocal(storage,writes,null,guard,()=>{
     if(guard.some(([k,before])=>storage.getItem(k)!==before)||
      writes.some(([k,,after])=>storage.getItem(k)!==after))throw Error('F5_WRITE_NOT_CONFIRMED');
@@ -1266,5 +1085,5 @@
    return checked;
   }catch(_){return fail('F5_ADOPTION_FAILED_WITHOUT_CONFIRMED_SAVE');}
  }
- return Object.freeze({key,reference,read,adopt,shape,energySummary,elapsedForecast,canConfirmBreakfast,anchorIssue});
+ return Object.freeze({generation:'v197/2',key,reference,read,adopt,shape,energySummary,elapsedForecast,canConfirmBreakfast,anchorIssue});
 });

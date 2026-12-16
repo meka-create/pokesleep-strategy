@@ -95,15 +95,24 @@ function validateRecords(records,strictKnown=true){
 async function verifyBackupBox(records){
  const store=window.PokeF4CRealStoreV112;
  const raw=new Map(records.map(r=>[r.key,r.value]));
+ const keys=[...raw.keys()];
+ const snapshot={getItem:key=>raw.get(key)??null,key:i=>keys[i],length:keys.length};
+ const plans=store.identityPlans(snapshot);
+ const invalid=()=>{throw Error('作戦・ボックス・個体台帳の対応を確認できません。');};
+ if(plans.length&&(!raw.has(BOX)||!raw.has(store.LEDGER)))invalid();
  if(!raw.has(BOX))return;
  const box=JSON.parse(raw.get(BOX));
- if(!Object.hasOwn(box,'excludedIds'))return;
- if(Array.isArray(box.excludedIds)&&!box.excludedIds.length)return;
- const snapshot={getItem:key=>raw.get(key)??null};
- const result=await store.verifyExistingIdentities(snapshot,box.items,{
-  crypto:window.crypto,identity:window.PokeF4CStableBoxIDs});
- if(result.status!=='IDENTITIES_READY')
-  throw Error('ボックスの提案対象外設定と個体情報が一致しません。');
+ if(!raw.has(store.LEDGER)&&(!Object.hasOwn(box,'excludedIds')||
+  Array.isArray(box.excludedIds)&&!box.excludedIds.length))return;
+ const deps={crypto:window.crypto,identity:window.PokeF4CStableBoxIDs};
+ const result=await store.verifyExistingIdentities(snapshot,box.items,deps);
+ if(result.status!=='IDENTITIES_READY')invalid();
+ const undo=JSON.parse(snapshot.getItem(store.SHARED_UNDO));
+ if(undo?.boxCaptured&&plans.some(p=>p.revision===undo.revision&&p.weekStart===undo.weekStart&&p.eventId===undo.eventId)){
+  const captured={...snapshot,getItem:k=>k===BOX?undo.box:k===store.LEDGER?undo.ledger:snapshot.getItem(k)};
+  const previous=await store.verifyExistingIdentities(captured,JSON.parse(undo.box)?.items,deps);
+  if(previous.status!=='IDENTITIES_READY'||previous.ledgerBasis.scope!==result.ledgerBasis.scope)invalid();
+ }
 }
 function same(actual,records){
  const expected=new Map(records.map(r=>[r.key,r.value]));
@@ -127,6 +136,11 @@ function parseBackup(text){
   typeof value.exportedAt!=='string'||!Number.isFinite(Date.parse(value.exportedAt)))
   throw Error('ポケスリ作戦室のバックアップ形式ではありません。');
  validateRecords(value.records);
+ const store=window.PokeF4CRealStoreV112;
+ if(store?.generation!=='v197/2'||window.PokeF5MidweekV119?.generation!==store.generation||
+  !Array.isArray(window.PokeRecipes))throw Error('作戦室を開き直してください。');
+ const old=store.checkedPlans(value.records,true);
+ value.records=value.records.filter(r=>!old.has(r.key));
  // Normalize external backup ordering for deterministic verification and rollback.
  value.records.sort((a,b)=>a.key.localeCompare(b.key));
  return value;
@@ -148,6 +162,7 @@ function build(){
  dialog.setAttribute('aria-labelledby','e7-settings-title');
  dialog.innerHTML=[
   '<div class="settings-top"><h2 id="e7-settings-title">プレイヤー情報</h2>',
+  '<span id="e7-running-version" class="settings-muted" hidden></span>',
   '<button type="button" id="e7-settings-close" class="settings-close" aria-label="閉じる">×</button></div>',
   '<div class="settings-content">',
   '<section id="e7-player-settings" class="settings-section"><div class="settings-panel">',
@@ -213,6 +228,9 @@ function build(){
   // settings index with multiple accordions.
   $('e7-settings-title').textContent=
    section==='player'?'プレイヤー情報':'バックアップ・復元';
+  const version=$('e7-running-version');
+  version.textContent=section==='backup'?document.querySelector('meta[name="application-version"]')?.content??'':'';
+  version.hidden=!version.textContent;
   $('e7-player-settings').hidden=section!=='player';
   $('e7-backup-settings').hidden=section!=='backup';
   refresh();
@@ -337,13 +355,12 @@ function build(){
   open(event.data.section==='backup'?'backup':'player');
  });
  const store=window.PokeF4CRealStoreV112;
- if(store&&(store.undoPending(localStorage)||localStorage.getItem(store.BOX_PENDING)!==null))
-  void Promise.resolve(store.boxLock(async()=>{
+ if(store)void Promise.resolve(store.boxLock(async()=>{
    await store.recoverUndo(localStorage);
    store.recoverBox(localStorage,window.PokeF4CStableBoxIDs);
+   store.resetOldPlans(localStorage);
   })).catch(()=>{});
- window.E7Settings=Object.freeze({open,parseBackup,validateRecords,readStore});
+ window.E7Settings=Object.freeze({generation:'v197/2',open,parseBackup,validateRecords,readStore});
 }
-if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',build,{once:true});
-else build();
+window.E7SettingsBoot=Object.freeze({generation:'v197/2',start:build});
 })();

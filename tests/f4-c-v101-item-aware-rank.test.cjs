@@ -3,7 +3,7 @@ const {test}=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const read=p=>fs.readFileSync(path.resolve(__dirname,'..',p),'utf8');
 function load(p){
- const box={module:{exports:{}},globalThis:{}};
+ const box={module:{exports:{}},globalThis:{...require('./collection-host.cjs'),}};
  vm.runInNewContext(read(p),box,{filename:p,timeout:15000});
  return box.module.exports;
 }
@@ -45,8 +45,8 @@ function input(extra={}){
    ['p'+(i%2),'p2','p3','p4','p5']),
   previousWeekSleepTeam:['p0','p2','p3','p4','p5'],
   beamWidth:6,dayCandidateCount:6,
-  collectionScenario:'ASSUMED_AT_0730_1200_1800',
-  initialHeldScenario:'EMPTY_AT_0400_ASSUMED',
+  collectionScenario:'DAILY_EIGHT_COLLECTIONS',
+  initialHeldScenario:'EMPTY_AT_0730',
   skillScenario:'CAPPED_EXPECTED_DIRECT_ONLY',
   criticalScenario:'BASE_10_30_EXPECTATION',...extra};
 }
@@ -58,9 +58,9 @@ test('v101: independently reranks 29-window healer and cooking candidates, read-
   r.berryEnergyExpected+r.directSkillEnergyExpected))<=0.003);
  assert.equal(r.weeklyEnergyCertified,false);
  assert.equal(r.writesSavedData,false);
- assert.equal(r.collectionScenario,'ASSUMED_AT_0730_1200_1800');
+ assert.equal(r.collectionScenario,'DAILY_EIGHT_COLLECTIONS');
  assert.equal(r.sleepScoreAssumed,100);
- assert.deepEqual([...r.slots[0].team],v.previousWeekSleepTeam);
+ assert.deepEqual([...r.slots[0].team],[]);
  assert.equal(r.slots[0].source,'PREVIOUS_WEEK_SLEEP');
  assert.equal(r.slots[28].source,'FINAL_NIGHT_TRUNCATED');
  for(let day=0;day<7;day++){
@@ -81,7 +81,7 @@ test('v101: item carrying, sneaky berries, forfeiture and uncollected end items 
  assert.equal(r.status,'PROVISIONAL');
  assert(r.sneakyBerryEnergyExpected>0);
  assert(r.individualCarryOverflowWindows>0);
- assert(r.forfeitedHeldItemsExpected>0);
+ assert.equal(r.forfeitedHeldItemsExpected,0); // ample room, all eight taps settle
  assert(r.endingBagExpected<=400.01);
  assert(r.carryBerryExcludedExpected>=0);
  assert(r.ingredientBagOverflowExpected>=0);
