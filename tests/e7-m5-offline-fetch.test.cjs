@@ -42,7 +42,7 @@ test('E7 serves one installed generation across network outages and deployment c
 });
 test('install refreshes each precached URL even when the HTTP cache holds an older deployment',async()=>{
  const index=scope+'index.html',file=scope+'app/e7-proposal-worker.js';
- const shell='<meta name="application-version" content="v197">';
+ const shell='<meta name="application-version" content="v198">';
  let requests,install,content=shell;
  const data=new Map();
  const cache={
@@ -59,7 +59,11 @@ test('install refreshes each precached URL even when the HTTP cache holds an old
  await install;
  assert(requests.some(request=>request.url===index));
  assert(requests.every(request=>request.cache==='reload'&&request.redirect==='error'));
- assert.equal(requests.length,97);
+ assert.equal(requests.length,91);
+ for(const x of ['app/e7-alternative-meal.js','app/e7-stock-features.json','app/e7-stock-worker.js','f4/f4-b-game-week-v1.js'])
+  assert(requests.some(r=>r.url===scope+x));
+ for(const x of ['src/master.js','src/recipes.js','app/e7-icon-v50.svg','f3/f3-prep-optimizer-v1.js'])
+  assert(!requests.some(r=>r.url===scope+x));
  const getWorker=()=>{
   let promise;
   listeners.fetch({request:new Request(file),respondWith(p){promise=p;}});
@@ -73,7 +77,7 @@ test('install refreshes each precached URL even when the HTTP cache holds an old
  content=shell;
  assert.equal(await (await shellResponse(listeners)).text(),shell);
  data.delete(file);
- content=shell.replace('197','198');
+ content=shell.replace('198','199');
  assert.equal((await getWorker()).status,503);
  assert(!data.has(file));
  content=shell;

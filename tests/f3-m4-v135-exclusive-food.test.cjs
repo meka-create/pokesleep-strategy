@@ -102,13 +102,13 @@ test('v135: F3 UI and F4 checks explicitly use one food mode and caveat',()=>{
  const prefs=read('app/e7-prep-settings-v120.js');
  const ui=read('app/e7-f4c-integrated-v112.js');
  const sw=read('e7-sw-v50.js');
- for(const s of [f3,prefs,ui])assert.match(s,/ALTERNATIVE_WEEKLY_FOOD/);
+ for(const s of [f3,prefs])assert.match(s,/ALTERNATIVE_WEEKLY_FOOD/);
  assert.doesNotMatch(f3,/料理内訳/);
  assert.match(f3,/preparationMode:fields\.food==='all'\?'ALL_MEALS':'ALTERNATIVE_WEEKLY_FOOD'/);
  assert.match(f3,/preparationMode:ctx\.preparationMode/);
  assert.doesNotMatch(f3,/applyAdoptedOpening/);
  assert.match(prefs,/備蓄後の空き/);
- assert.match(ui,/preparationMode:c\.fields\.food==='all'/);
+ assert.doesNotMatch(ui,/preparationMode:c\.fields\.food==='all'/);
  assert.match(sw,/const CACHE='pokesleep-strategy-root-v[0-9]+'/ );
  assert.doesNotMatch(read('f3/f3-stockpile-v120.js'),/localStorage|setItem\(/);
 });

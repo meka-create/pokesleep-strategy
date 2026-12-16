@@ -302,7 +302,24 @@ body{padding-bottom:calc(86px + env(safe-area-inset-bottom,0px))!important}
 #review-slots .slot .mon-name,#slots .slot .mon-name{overflow-wrap:anywhere}
 #pick-grid .pick-select .pick-name{overflow-wrap:anywhere}
 </style>
-<link rel="stylesheet" href="e7-select.css"><script src="e7-select.js"></script></head>
+<link rel="stylesheet" href="e7-select.css"><script src="e7-select.js"></script><style>
+.alt-row{position:relative;min-width:0;width:100%}
+.alt-available .meal{padding-right:46px;min-height:44px;overflow-wrap:anywhere;align-items:center;padding-top:0}
+.alt-available .meal-details>summary.meal{display:flex;white-space:normal;align-items:center}
+.alt-trigger{position:absolute;top:0;right:0;width:44px;height:44px;display:grid;place-items:center;background:transparent;border:0;padding:0}
+.alt-trigger svg{box-sizing:border-box;width:28px;height:28px;padding:4.5px;border:1px solid #526b81;border-radius:7px;background:#21384c;color:#b8cbd9}
+#alt-dialog{max-height:90dvh;overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere}
+#alt-dialog h3{font-size:14px;margin:12px 0 6px}
+#alt-dialog input{min-width:0;max-width:100%;font-size:16px}
+#alt-dialog input[inputmode]{background:#112335;border:1px solid #526b81;border-radius:7px;color:inherit;padding:5px;text-align:center;width:100%;scroll-margin:64px}
+#alt-dialog #alt-pot{width:6em}
+#alt-dialog img{width:27px;height:27px;object-fit:contain}
+#alt-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+#alt-grid label{display:grid;min-width:0;justify-items:center;background:#21384c;border-radius:7px;padding:2px}
+.alt-icons,.alt-icons span{display:flex;align-items:center;gap:3px}
+.alt-icons{flex-wrap:wrap;margin-bottom:8px;font-size:13px}
+#alt-images summary{padding:10px 0;cursor:pointer}
+</style></head>
 <body><div class="shell"><header class="header"><div><div class="smallcap">POKÉMON SLEEP</div><div class="brand">✦ ポケスリ作戦室</div></div><span class="mock-tag">U3 v51 / E7</span></header>
 <main>
 <p id="e3-warning" class="hint" role="status" aria-live="polite" hidden></p>
@@ -2145,4 +2162,17 @@ render();renderE7Calendar();
 autoLoadEventCandidates();
 })();
 </script>
-<script src="../f5/f5-midweek-v119.js"></script><script src="../f4/f4-m2-meal-reserves-v129.js"></script><script src="../f4/f4-m2-pot-scenarios-v130.js"></script><script src="../f4/f4-m3-plan-alignment-v132.js"></script><script src="../f3/f3-m4-food-preference-v133.js"></script><script src="e7-f4c-integrated-v112.js"></script><script src="e7-footer-nav-v84.js"></script><script id="e6-v35-footer-nav">PokeE7FooterNav.attach('plan');</script><script src="e7-unified-bridge-v51.js"></script></body></html>
+<script src="../f5/f5-midweek-v119.js"></script><script src="../f4/f4-m2-meal-reserves-v129.js"></script><dialog id="alt-dialog" class="modal review-modal" aria-labelledby="alt-title">
+ <div class="modal-head"><h2 id="alt-title">代替料理</h2><button type="button" class="btn small ghost" id="alt-close" autofocus>閉じる</button></div>
+ <strong id="alt-name" aria-live="polite"></strong>
+ <div id="alt-required" class="alt-icons"></div>
+ <h3>最低残す食材</h3><div id="alt-keep" class="alt-icons"></div>
+ <label>鍋容量 <input id="alt-pot" inputmode="numeric" autocomplete="off"></label>
+ <h3>食材在庫</h3><div id="alt-grid"></div>
+ <p id="alt-total"></p>
+ <details id="alt-images"><summary>スクリーンショット一括入力</summary>
+ <input id="alt-files" type="file" accept="image/*" multiple>
+ <button id="alt-cancel" class="btn small ghost" type="button" hidden>中止</button></details>
+ <div role="status" id="alt-status"></div>
+</dialog>
+<script src="e7-stock-import.js"></script><script src="e7-alternative-meal.js"></script><script src="e7-f4c-integrated-v112.js"></script><script src="e7-footer-nav-v84.js"></script><script id="e6-v35-footer-nav">PokeE7FooterNav.attach('plan');</script><script src="e7-unified-bridge-v51.js"></script></body></html>

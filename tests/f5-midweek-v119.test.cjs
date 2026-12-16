@@ -270,7 +270,7 @@ test('M1 F5: unsupported official event is not silently evaluated as neutral',()
  assert.equal(result.reason,'M1_EVENT_EFFECT_UNMODELED');
 });
 
-test('M3 v132: changing saved prep preference during F5 review cannot overwrite history or partial sidecar',()=>{
+test('M3 v132: v198 prep-only change permits F5 adoption without rewriting original history',()=>{
  const f=make();
  f.ctx={...f.ctx,prepPreferenceRevision:'saved-prep-1'};
  const draft=build(f);
@@ -278,11 +278,10 @@ test('M3 v132: changing saved prep preference during F5 review cannot overwrite 
  const rootBefore=f.storage.getItem(store.key('plan',W,ID));
  const contextChanged={...f.ctx,prepPreferenceRevision:'saved-prep-2'};
  const old=f.storage.getItem(mid.key(f.ctx));
- const denied=mid.adopt(f.storage,contextChanged,draft,identity,COMMIT,
+ const allowed=mid.adopt(f.storage,contextChanged,draft,identity,COMMIT,
   recipes,contextChanged.clock,store);
- assert.equal(denied.status,'BLOCKED');
- assert.equal(denied.reason,'F5_PROPOSAL_CONTEXT_CHANGED');
- assert.equal(f.storage.getItem(mid.key(f.ctx)),old);
+ assert.equal(allowed.status,'ADOPTED',allowed.reason);
+ assert.notEqual(f.storage.getItem(mid.key(f.ctx)),old);
  assert.equal(f.storage.getItem(store.key('plan',W,ID)),rootBefore);
 });
 
@@ -300,12 +299,12 @@ test('M4 v133 F5: 3 stored prep categories with single curry week remain re-plan
  assert.equal(result.slots.length,29);
  assert.equal(result.pastEvidence,'UNOBSERVED_ADOPTED_FORECAST_ONLY');
  assert.equal(f.storage.getItem(mid.key(f.ctx)),null,'F5 preview must not auto-save');
- // Raw, unprojected categories must still fail: only the event-valid
- // subset is passed by the UI, not a weaker cooking gate inside F5.
  const unfiltered=mid.reference(f.ctx,f.previous,identity,{...deps,
   storage:f.storage,prepPreference:{
    selectedRecipes:all.selectedRecipes,targetCounts:all.targetCounts}});
- assert.equal(unfiltered.reason,'F5_PREFERRED_RECIPES_INVALID');
+ assert.deepEqual(unfiltered.slots,result.slots);
+ assert.equal(unfiltered.expectedRemainingEnergy,result.expectedRemainingEnergy);
+ assert.deepEqual(build(f).slots,result.slots);
 });
 
 test('v159: full ledger preserves the weekly forecast; remaining breakdown matches ranking energy',()=>{
@@ -884,9 +883,12 @@ test('Maintenance 11: adopted casts seed each automatic field and manual values 
  overlay(goalHistory);
  const goalDeps={...d,prepPreference:preference};
  const goal=run({},goalHistory,goalDeps);
- near(goal.preferredMealsExpected,odds);
- assert.equal(run({openingPotExtra:7},goalHistory,goalDeps).preferredMealsExpected,1);
- assert.equal(run({inventoryValues:{...c.inventoryValues,[dict.apple]:0}},goalHistory,goalDeps).preferredMealsExpected,0);
+ assert.equal(goal.preferredMealsExpected,undefined);
+ for(const change of [{},{openingPotExtra:7},{inventoryValues:{...c.inventoryValues,[dict.apple]:0}}]){
+  const a=run(change,goalHistory),b=run(change,goalHistory,goalDeps);
+  assert.equal(a.status,'PROVISIONAL');assert.deepEqual(a.slots,b.slots);
+  assert.equal(a.expectedRemainingEnergy,b.expectedRemainingEnergy);
+ }
  assert.equal(run({},goalHistory).preferredMealsExpected,undefined);
  // Draw coverage is exercised with a real draw actor in the Sandslash test.
  sealRoot(f,history);

@@ -27,11 +27,11 @@ function combine(frames,keys,fileCount){
  return keys.map(id=>seen.get(id)??0);
 }
 
-function bind({inputs,snapshot,apply}){
- const panel=document.querySelector('#stock-images');
- const picker=document.querySelector('#stock-files');
- const status=document.querySelector('#stock-status');
- const cancel=document.querySelector('#stock-cancel');
+function bind({inputs,snapshot,apply,prefix='stock-',state,validate}){
+ const panel=document.querySelector('#'+prefix+'images');
+ const picker=document.querySelector('#'+prefix+'files');
+ const status=document.querySelector('#'+prefix+'status');
+ const cancel=document.querySelector('#'+prefix+'cancel');
  const items=inputs.map(i=>({id:i.dataset.key,path:i.closest('.food').querySelector('img').getAttribute('src')}));
  const retry='食材を確認できません。バッグ全体を撮り直すか、手入力してください。';
  let active=null;
@@ -44,12 +44,14 @@ function bind({inputs,snapshot,apply}){
   }
   cancel.hidden=true;
   status.textContent=message;
+  state?.(false,Boolean(message));
  }
  function start(files){
   stop();
   if(!files.length)return;
   try{
    const before=snapshot();
+   state?.(true,false);
    const worker=new Worker('e7-stock-worker.js');
    const job={worker};
    active=job;
@@ -63,6 +65,7 @@ function bind({inputs,snapshot,apply}){
      if(!panel.open||snapshot()!==before)return stop('入力や保存内容が変わったため、読み取りを中止しました。');
      if(!data||data.error)throw Error('scan');
      const values=combine(data.frames,items.map(item=>item.id),files.length);
+     if(validate&&!validate(values,data.frames))throw Error('capacity');
      stop();
      apply(values);
      panel.open=false;

@@ -142,9 +142,22 @@
    return storage.getItem(k)===raw?{status:'SAVED'}:fail('PREP_SKILLS_WRITE_NOT_CONFIRMED');
   }catch(_){return fail('PREP_SKILLS_WRITE_FAILED');}
  }
+ // Compare only after the saved record has passed its original integrity checks.
+ // v197 inserted the serialized F3 preference ahead of the skill tuples.
+ function samePlanningBasis(record,current){
+  if(record.planningBasis===current)return true;
+  try{
+   const saved=JSON.parse(record.planningBasis);
+   if(!Array.isArray(saved)||typeof saved[5]!=='string')return false;
+   const pref=JSON.parse(saved[5]);
+   if(pref?.kind!=='F3_STOCKPILE_PREF_V120'||pref.version!==1||
+      pref.weekStart!==record.weekStart||pref.eventId!==record.eventId)return false;
+   saved.splice(5,1);
+   return JSON.stringify(saved)===current;
+  }catch{return false;}
+ }
  const planningBasis=ctx=>JSON.stringify([ctx.fields,ctx.player,
   ctx.savedBerrySetup??null,ctx.autoSleep,null,
-  ...(ctx.prepPreferenceRevision?[ctx.prepPreferenceRevision]:[]),
   ...(ctx.preparationSkillBasis?[ctx.preparationSkillBasis]:ctx.openingPotExtra?[ctx.openingPotExtra]:[])]);
  const potKey=ctx=>key('pot',ctx.weekStart,ctx.eventId);
  function readPot(storage,ctx){
@@ -436,7 +449,7 @@
   const bytes=new TextEncoder().encode(value);
   return hex(new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256',bytes)));
  }
- function undoScope(storage,owner){
+ function undoScope(storage,owner,recovering=false){
   const {weekStart,eventId,revision}=owner??{};
   if(!weekOK(weekStart)||typeof eventId!=='string'||!eventId.trim()||eventId.length>160||
    typeof revision!=='string'||!revision||revision.length>120)throw Error('INVALID_UNDO_OWNER');
@@ -458,9 +471,11 @@
   const targets=new Map([
    ['pokesleep-strategy-u2-e2-v1:'+suffix+':timeline',{reference:local.stock}],
    [base+'conditions',{reference:local.conditions}],[base+'plan',{}],
-   ['pokesleep-strategy-f3-v120:prep:'+suffix,{reference:local.preferences}],
    [key('prep-skills',weekStart,eventId),{}],[key('actual-skills',weekStart,eventId),{}]
   ]);
+  // Only an already sealed pre-v198 journal may finish a legacy preference change.
+  if(recovering&&Object.hasOwn(local,'preferences'))
+   targets.set('pokesleep-strategy-f3-v120:prep:'+suffix,{reference:local.preferences});
   if(unlocked('box')&&shared.boxCaptured){
    const saved=JSON.parse(shared.ledger),box=JSON.parse(shared.box);
    if(!saved||!box||saved.ledger.entries.length!==box.items.length||
@@ -524,7 +539,7 @@
   const record=JSON.parse(envelope.record);
   if(record?.version!==1||!Array.isArray(record.changes)||!Array.isArray(record.guards))
    throw Error('INVALID_UNDO_JOURNAL');
-  const {guard,targets}=undoScope(storage,record.owner);
+  const {guard,targets}=undoScope(storage,record.owner,true);
   if(JSON.stringify(await guardHashes(guard))!==JSON.stringify(record.guards))
    throw Error('UNDO_RECOVERY_OWNER_CHANGED');
   if(record.changes.some(change=>!Array.isArray(change)))throw Error('INVALID_UNDO_CHANGE');
@@ -862,7 +877,7 @@
   return null;
  }
  function createRecord(ctx,proposal,identity){
-  if(!ownerOK(ctx)||proposal?.status!=='PROVISIONAL'||proposal.generation!=='v197/2'||
+  if(!ownerOK(ctx)||proposal?.status!=='PROVISIONAL'||proposal.generation!=='v198/2'||
    proposal.eventId!==ctx.eventId||proposal.weekStart!==ctx.weekStart||
    proposal.conditionRevision!==ctx.conditionRevision||
    proposal.inventoryRevision!==ctx.inventoryRevision||
@@ -923,7 +938,7 @@
    const staleReason=p.autoSleep!==ctx.autoSleep?'SAVED_SLEEP_MODE_CHANGED':
     (p.conditionRevision!==ctx.conditionRevision||
      p.inventoryRevision!==ctx.inventoryRevision)?'SAVED_PLAN_INPUTS_CHANGED':
-    p.planningBasis!==planningBasis(ctx)?'PLAYER_OR_BERRY_SETTINGS_CHANGED':
+    !samePlanningBasis(p,planningBasis(ctx))?'PLAYER_OR_BERRY_SETTINGS_CHANGED':
     ctx.clock?.phase==='DURING'&&ctx.preparationSkillBasis&&
      (ctx.openingPotExtra!=null||ctx.openingTastyExtra!=null)?
      'ACTUAL_PREP_SKILLS_CHANGED':null;
@@ -1194,7 +1209,7 @@
     fail('PREVIOUS_SUNDAY_WRITE_FAILED');
   }catch(_){return fail('PREVIOUS_SUNDAY_SAVE_FAILED');}
  }
- return Object.freeze({generation:'v197/2',checkedPlans,resetOldPlans,identityPlans,sameLedger,PREFIX,LEDGER,SLEEP_GLOBAL,PREPARATION_SKILLS,readSkills,readSkillOrigins,saveSkills,skillMealPeriod,preparationSkillBasis,key,identities,verifyExistingIdentities,createRecord,
+ return Object.freeze({generation:'v198/2',samePlanningBasis,checkedPlans,resetOldPlans,identityPlans,sameLedger,PREFIX,LEDGER,SLEEP_GLOBAL,PREPARATION_SKILLS,readSkills,readSkillOrigins,saveSkills,skillMealPeriod,preparationSkillBasis,key,identities,verifyExistingIdentities,createRecord,
   readPlan,adopt,adoptionUndo,adoptionTeamIssue,readPot,savePot,readSleep,saveSleep,migrateSleep,readCarry,saveCarry,planShape,
   planSourcesReason,displaySnapshot,displayAt,historicalIdentity,replaceBox,setExcluded,hasExclusions,commitLocal,boxLock,
   SHARED_UNDO,boxBasis,ability,sharedUndoGuard,recoverBox,BOX_PENDING,

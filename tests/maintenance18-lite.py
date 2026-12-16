@@ -133,15 +133,15 @@ with sync_playwright() as pw:
     sync(roster,list(range(6)))
     propose()
     def advice(prefix):
-        hints=loc(prefix+' [data-slot=evening] .hint').all_text_contents()
-        return next(x for x in hints if '鍋拡張の参考' in x)
+        assert loc(prefix+' [data-slot=evening]').count()
+        assert '鍋拡張の参考' not in loc(prefix).inner_text()
+        return loc(prefix+' [data-slot=evening] .meal').inner_text()
     reviewed=advice('#review-dialog')
-    assert '0回 86 / 1回 126 / 2回 167' in reviewed
     state=adopt()
     assert advice('#slots')==reviewed
     load(state,'14:00')
     assert advice('#slots')==reviewed
-    print('latest Box advice and atomic refusal PASS')
+    print('latest Box, removed pot advice and atomic refusal PASS')
     browser.close()
 server.shutdown()
 print('18 mobile PASS')

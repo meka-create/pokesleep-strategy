@@ -143,7 +143,7 @@ test('F3 U2 integration is read-only, respects saved event ledger, and precaches
  const ui=fs.readFileSync(path.resolve(__dirname,'../app/e7-f3-prep-goals-v88.js'),'utf8');
  const sw=fs.readFileSync(path.resolve(__dirname,'../e7-sw-v50.js'),'utf8');
  assert.match(prep,/<script src="e7-recipes-v122\.js"><\/script>/);
- assert.match(prep,/<script src="\.\.\/f3\/f3-prep-optimizer-v1\.js"><\/script>/);
+ assert.doesNotMatch(prep,/<script src="\.\.\/f3\/f3-prep-optimizer-v1\.js"><\/script>/);
  assert.match(prep,/<script src="e7-f3-prep-goals-v88\.js"><\/script>/);
  assert.match(ui,/const ledger=E1\.validateConditionLedger\(JSON\.parse\(ledgerRaw\)\)/);
  assert.match(ui,/\['CONFIRMED','MISSING'\]\.includes\(ledger\.confirmed\?\.status\)/);
@@ -151,8 +151,8 @@ test('F3 U2 integration is read-only, respects saved event ledger, and precaches
  assert.match(ui,/const own=raw\?JSON\.parse\(raw\):null/);
   assert.match(ui,/const chosenCategories=draft\?\.input\.categories\|\|own\?\.prep\.categories\|\|\[\]/);
  assert.doesNotMatch(ui,/localStorage\.setItem|localStorage\.removeItem/);
- assert.match(sw,/\.\.\/src\/recipes\.js/);
- assert.match(sw,/\.\.\/f3\/f3-prep-optimizer-v1\.js/);
+ assert.doesNotMatch(sw,/\.\.\/src\/recipes\.js/);
+ assert.doesNotMatch(sw,/\.\.\/f3\/f3-prep-optimizer-v1\.js/);
  assert.match(sw,/e7-f3-prep-goals-v88\.js/);
  assert.match(sw,/const CACHE='pokesleep-strategy-root-v[0-9]+'/ );
  const root=fs.readFileSync(path.resolve(__dirname,'../index.html'),'utf8');
