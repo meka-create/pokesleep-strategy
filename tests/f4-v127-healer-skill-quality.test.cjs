@@ -166,3 +166,19 @@ test('v127: F5 and UI consume the same fail-closed healer gate',()=>{
  assert.match(ui,/TWO_QUALIFIED_HEALERS_REQUIRED/);
  assert.match(ui,/F5_TWO_QUALIFIED_HEALERS_REQUIRED/);
 });
+
+test('19E2-I02 recovery margins stay inclusive without bypassing individual gates',()=>{
+ const healer=(id,daily)=>({...simple(id,6,'Energy for Everyone S',daily/960),eventAddsSkillChance:true});
+ for(const delta of [-1e-9,0,1e-9]){
+  const pair=(x,y)=>auto.healerPairQuality(['a','b'],new Map([['a',healer('a',x)],['b',healer('b',y)]]),skillValues);
+  // At the two role minima, daily 30 is independently binding.
+  const limits=pair((20+delta)*24/16.5,(5+delta)*24/4.5);
+  assert(Math.abs(limits.primary.expectedPrimary-20-delta)<1e-12);
+  assert(Math.abs(limits.secondary.expectedSecondary-5-delta)<1e-12);
+  assert(!limits.primary.qualified&&!limits.secondary.qualified);
+  assert.equal(pair(30,50+delta).qualified,delta>=0);
+  assert.equal(pair(30,30).qualified,false);
+  const solo=auto.soloHealerCandidates([healer('a',144+delta)],skillValues);
+  assert.equal(solo.length,Number(delta>=0));
+ }
+});

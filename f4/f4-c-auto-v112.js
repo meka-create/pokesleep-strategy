@@ -46,6 +46,8 @@
  const HEALER_MIN_PAIR=30; // each member's expected recovery over 21h combined
  const HEALER_SKILLS=new Set(['Energy for Everyone S',
   'Energy for Everyone S (Berry Juice)']);
+ // Preserve inclusive thresholds across the rounding of rates and durations.
+ const reaches=(value,limit)=>value>=limit||limit-value<=2*Number.EPSILON*limit;
  function assessHealer(p,skillValues,teammateBonuses=0){
   const invalid=(reason)=>Object.freeze({qualified:false,reason,
    expectedDaily:0,expectedPrimary:0,expectedSecondary:0,
@@ -66,7 +68,7 @@
   const expectedPerDay=24*3600/(rate.helpSeconds*.45)*
    rate.skillProbabilityPerEligibleHelp*skill.value;
   const qualified=skill.value>=HEALER_MIN_EFFECT_PER_CAST&&
-   expectedPerDay>=HEALER_MIN_RECOVERY_PER_DAY;
+   reaches(expectedPerDay,HEALER_MIN_RECOVERY_PER_DAY);
   return Object.freeze({qualified,
    reason:qualified?null:'HEALER_RECOVERY_TOO_LOW',
    expectedDaily:expectedPerDay,
@@ -86,9 +88,9 @@
   const later=p.expectedDaily*12/24;
   const recoveryPriority=Math.round((Math.min(4.5*DAYTIME_RECOVERY_PER_HOUR,morning)+Math.min(12*DAYTIME_RECOVERY_PER_HOUR,later))*10)/10;
   return Object.freeze({qualified:p.qualified&&s.qualified&&
-   p.expectedPrimary>=HEALER_MIN_PRIMARY&&
-   s.expectedSecondary>=HEALER_MIN_SECONDARY&&
-   expected>=HEALER_MIN_PAIR,
+   reaches(p.expectedPrimary,HEALER_MIN_PRIMARY)&&
+   reaches(s.expectedSecondary,HEALER_MIN_SECONDARY)&&
+   reaches(expected,HEALER_MIN_PAIR),
    expected,recoveryPriority,primary:p,secondary:s});
  }
  // The v175 coverage proxy saturates at 6 recovery points per daytime
@@ -103,7 +105,7 @@
    const recoveryByBonus=Array.from({length:5},(_,count)=>
     assessHealer(p,skillValues,count));
    const eligibleBonusCounts=recoveryByBonus.flatMap((q,count)=>
-    q.qualified&&count<=reachable&&q.expectedDaily/24>=DAYTIME_RECOVERY_PER_HOUR&&
+    q.qualified&&count<=reachable&&reaches(q.expectedDaily/24,DAYTIME_RECOVERY_PER_HOUR)&&
     (!screen||screen(p,null,count))?[count]:[]);
    if(!eligibleBonusCounts.length)continue;
    options.push({ids:[p.id,null],key:p.id,eligibleBonusCounts,
@@ -535,7 +537,7 @@
      night.team.join('|')!==nights[day].map(i=>'p'+i).join('|'))
      return fail('DAYTIME_HEALER_OR_SLEEP_POLICY');
    }
-   return Object.freeze({status:'PROVISIONAL',
+   return Object.freeze({status:'PROVISIONAL',generation:'v197/2',
     stage:'F4_C_INTEGRATED_V112',eventId:ctx.eventId,weekStart:ctx.weekStart,
     sourceCommit:prepared.sourceCommit,
     conditionRevision:ctx.conditionRevision,inventoryRevision:ctx.inventoryRevision,
@@ -575,6 +577,6 @@
      '20食材/81料理の限定探索。主副ヒーラーのきのみと回復を含む参考シナリオ'});
   }catch(_){return fail('INVALID_INTEGRATED_PROPOSAL_INPUT');}
  }
- return Object.freeze({favorites,propose,rankingScore,selectNight,
+ return Object.freeze({generation:'v197/2',favorites,propose,rankingScore,selectNight,
   assessHealer,healerPairQuality,collectPair,shortlistHealerPairs,soloHealerCandidates,plannedDaytimeRecovery});
 });

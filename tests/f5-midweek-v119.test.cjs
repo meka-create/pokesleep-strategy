@@ -215,7 +215,10 @@ test('F5: preview load, SW cache and event deletion include the exact-owner part
  assert(ui.includes('PAST_FORECAST_ONLY'));
  assert(sw.includes('../f5/f5-midweek-v119.js'));
  assert(del.includes("F5+week+':'+encoded"));
- assert(!read('index.html').includes('f5-midweek-v119'));
+ // Backup preflight uses the same timeline validator and catalogue as F5.
+ const shell=read('index.html');
+ for(const script of ['f4-collection-v197','e7-recipes-v122','f5-midweek-v119'])
+  assert(shell.indexOf(script)>0&&shell.indexOf(script)<shell.indexOf('e7-settings-v56.js'));
 });
 test('F5 v127: insufficient skill-level healers block future plan while past adoption remains untouched',()=>{
  const f=make(),initial=f.storage.getItem(store.key('plan',W,ID));
@@ -1248,7 +1251,11 @@ function initial19(at,options={},small=false){
 }
 test('19C-M02 Monday initial seeds are per field, including zero, cooked and excluded time',()=>{
  for(const [hour,settings,pot,tasty] of [
-  ['04:00',{},0,0],['07:30',{},200,70],['09:25',{openingPotExtra:0},0,70],
+  ['04:00',{},200,70],['04:10',{openingPotExtra:0},0,70],
+  ['04:20',{openingTastyExtra:0},200,0],['04:30',{},200,70],
+  ['04:30',{actualSkillOrigins:{potExtra:{at:W+'T04:30:00+09:00',value:0}}},0,70],
+  ['04:30',{openingPotExtra:0,actualSkillOrigins:{potExtra:{at:W+'T04:30:00+09:00',value:17},
+   tastyExtra:{at:W+'T04:30:00+09:00',value:9}}},0,9],['07:29',{},200,70],['07:30',{},200,70],['09:25',{openingPotExtra:0},0,70],
   ['11:59',{openingTastyExtra:0},200,0],['10:20',{breakfastStatus:'COOKED'},0,0],
   ['11:00',{breakfastStatus:'COOKED',openingPotExtra:20},20,0],['12:00',{},0,0]]){
   const {c,run,save}=initial19(W+'T'+hour+':00+09:00',settings);
@@ -1256,11 +1263,13 @@ test('19C-M02 Monday initial seeds are per field, including zero, cooked and exc
   assert.equal(p.status,'PROVISIONAL',p.reason);
   assert.deepEqual([...p.openingSeed],[pot,tasty]);
   if(settings.breakfastStatus)assert.equal(p.slots[1].recipeId,null);
-  if(hour==='04:00'){
+  if(hour<'07:30'){
    assert.equal(p.slots[0].team.length,0);
    assert.equal(p.slots[0].energyForecast.taps.length,0);
    const again=run(c,save(c,p));
    assert.equal(again.status,'PROVISIONAL',again.reason);
+   assert.deepEqual([...again.openingSeed],[pot,tasty]);
+   save(c,again);
   }
  }
 });
@@ -1367,5 +1376,103 @@ test('19B2-I01 spending the last sixteen apples leaves none until a new observat
   assert.equal(next.status,'PROVISIONAL',next.reason);
   assert.equal(next.slots.slice(i+1).filter(w=>w.recipeId).length,2);
   assert.equal(c.inventoryValues[dict.apple],16);
+ }
+});
+
+// Generated offline with the released v158 F4 and v196 F5 writers, using
+// six synthetic individuals. Only plan fields and pseudonymous IDs remain.
+test('19E1-I02 genuine unforecast weekly history and the inherited prefix reset together',()=>{
+ const [weekly,partial]=require('./fixtures/v158-v196-plans.json');
+ for(const both of [false,true]){
+  const owner=both?partial:weekly;
+  const {weekStart,eventId,revision}=owner;
+  const k=store.key('plan',weekStart,eventId),l=mid.key(owner);
+  const undo=store.key('undo',weekStart,eventId);
+  const before=new Map([[k,JSON.stringify(weekly)],[undo,JSON.stringify({version:1,weekStart,eventId,revision})],
+   [store.SHARED_UNDO,JSON.stringify({version:1,weekStart,eventId:'other',revision})]]);
+  if(both)before.set(l,JSON.stringify(partial));
+  const records=()=>[...before].map(([key,value])=>({key,value}));
+  const keys=both?[k,l,undo]:[k,undo];
+  const storage={get length(){return before.size;},key:i=>[...before.keys()][i],
+   getItem:k=>before.get(k)??null,removeItem:k=>before.delete(k)};
+  for(const invalid of [{...weekly,collectionVersion:2},{...weekly,scoreModel:null},
+    {...weekly,openingSeed:[200,70]},{...weekly,inputBasis:{}},{...weekly,revision:''}]){
+   before.set(k,JSON.stringify(invalid));
+   assert.throws(()=>store.checkedPlans(records(),true));
+   assert.equal(store.resetOldPlans(storage),0);
+  }
+  before.set(k,JSON.stringify(weekly));
+  assert.deepEqual([...store.checkedPlans(records(),true)].sort(),keys.sort());
+  assert.equal(store.resetOldPlans(storage),keys.length);
+  assert.deepEqual([...before.keys()],[store.SHARED_UNDO]);
+ }
+});
+
+test('19E1-I03/I04/I05 same rejection on read, restore, replan and adoption, including display links',()=>{
+ const f=make(),root=f.previous.plan;
+ const rows=identity.ids.map((_,i)=>({pokemon:'Test',level:50,skillLevel:5,nickname:'n'+(i===3?2:i)}));
+ const refs={...identity,rows,boxRaw:JSON.stringify({version:1,items:rows})};
+ f.storage.setItem('pokesleep-strategy-e7-box-v1',refs.boxRaw);
+ Object.assign(root,store.displaySnapshot(root.slots,refs));
+ assert.equal(root.displayTeams[2][0],root.displayTeams[2][1]); // two IDs, one display
+ f.previous.revision=sealRoot(f);
+ const proposal=build(f);
+ const adopt=p=>mid.adopt(f.storage,f.ctx,p,refs,COMMIT,recipes,f.ctx.clock,store);
+ const read=()=>mid.read(f.storage,f.ctx,refs,COMMIT,recipes,f.ctx.clock,store);
+ assert.equal(adopt({...proposal,generation:undefined}).status,'BLOCKED');
+ const undo=store.key('undo',W,ID);
+ const before=new Map(f.storage.raw);
+ for(const mismatch of [undo,store.SHARED_UNDO]){
+  f.ctx.undoWrites=revision=>[undo,store.SHARED_UNDO].map(k=>[k,null,JSON.stringify({
+   version:1,eventId:ID,weekStart:W,revision:k===mismatch?'foreign':revision,boxCaptured:false,blocked:[]
+  })]);
+  assert.equal(adopt(proposal).status,'BLOCKED');
+  assert.deepEqual(f.storage.raw,before);
+ }
+ delete f.ctx.undoWrites;
+ assert.equal(adopt(proposal).status,'ADOPTED');
+ const k=mid.key(f.ctx),raw=f.storage.getItem(k);
+ const records=()=>[...f.storage.raw].map(([key,value])=>({key,value}));
+ assert.equal(store.checkedPlans(records(),true).size,0);
+ const fresh=read();
+ const next=mid.reference(f.ctx,fresh,refs,{...deps,storage:f.storage});
+ assert.equal(next.status,'PROVISIONAL',next.reason);
+ const mutations=[
+  p=>p.slots[0].remainingHours=1,p=>p.prepForecastFrom='invalid',p=>p.boxAdjustedCredit=0,
+  p=>p.version=99,p=>delete p.revision,p=>p.revision='  ',p=>delete p.collectionVersion,
+  p=>p.rootPlanRevision='foreign',p=>p.rootCheck='bad',p=>delete p.displayTeams,
+  p=>p.slots.forEach(w=>delete w.energyForecast),
+  ...[2,next.anchorIndex,next.anchorIndex+1].flatMap(i=>[
+   p=>p.displayTeams[i][0]=p.displayTeams[i][2],p=>p.displayTeams[i][0]=-999,
+   p=>p.displayTeams[i][0]=999,p=>p.displayTeams[i].reverse()])
+ ];
+ for(const mutate of mutations){
+  const p=JSON.parse(raw);mutate(p);
+  const bad=JSON.stringify(p);assert.notEqual(bad,raw);
+  f.storage.setItem(k,bad);
+  assert.equal(read().status,'BLOCKED');
+  assert.throws(()=>store.checkedPlans(records(),true));
+  assert.equal(mid.reference(f.ctx,{...fresh,plan:p,revision:bad},refs,{...deps,storage:f.storage}).status,'BLOCKED');
+  assert.equal(adopt({...next,baseRaw:bad,expectedPartialRaw:bad}).status,'BLOCKED');
+  assert.equal(f.storage.getItem(k),bad);
+ }
+ f.storage.setItem(k,raw);
+ rows[2].level=55;
+ assert.equal(read().status,'ADOPTED');
+ assert.equal(store.displayAt(read().plan,2,0,root).level,50);
+ assert.equal(adopt(next).status,'ADOPTED');
+ root.displayIndividuals.reverse();
+ sealRoot(f);
+ assert.equal(read().status,'BLOCKED');
+ assert.throws(()=>store.checkedPlans(records(),true));
+});
+
+test('19E2-I01 only numerical dust may cross an extra-food integer boundary',()=>{
+ const m=load('f4/f4-m1-lite-energy-v128.js');
+ const policy=m.extraFoodPolicy(['apple'],{apple:84});
+ for(const keep of [0,2])for(const [free,n] of [[6-1e-9,5],[6-Number.EPSILON*4,6],[6,6],[6+1e-9,6]]){
+  const stock={apple:free+keep};
+  assert.equal(policy.consume(stock,{apple:keep},{size:0,requirements:{apple:0}},new Map([[0,1]]),7,false,false),84*n);
+  assert(stock.apple>=keep&&Math.abs(stock.apple-keep-free+n)<1e-12);
  }
 });

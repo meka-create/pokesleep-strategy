@@ -314,12 +314,16 @@ function compareV177(before,after,energyKey){
 }
 
 test('v177 F4 preserves the v176 floor and finds additional feasible meals with a berry-heavy lineup',()=>{
- const c=v177Context(v177Box);
+ // At 20 per ingredient, the berry frontier exhausts recipe inputs.
+ // Extra cooking candidates can replenish them across the eight daily taps.
+ const stock=Object.fromEntries(Object.keys(flatStock).map(k=>[k,20]));
+ const c=v177Context(v177Box,PRE,{stock});
  const before=full(c).result,after=full(c,true).result;
  compareV177(before,after,'expectedEnergy');
  assertProposal(after);
  assert(dayTeams(after).every(team=>team.length===5&&new Set(team).size===5));
- assert(mealCount(after)>0);
+ assert(mealCount(after)>mealCount(before));
+ assert(after.expectedEnergy>before.expectedEnergy);
  const energy=deps.mid.energySummary(after.slots).weekly;
  assert(Math.abs(Object.values(energy).reduce((a,b)=>a+b)-after.expectedEnergy)<.001);
 });
@@ -465,7 +469,7 @@ test('v178 F4 and F5 compare both healer modes using the common cooking score',(
   assert(dayTeams(plan).some(t=>t.includes('p'+pot)));
   assert.equal(plan.strategyComparison.finalists.balanced,2);
  }
- assert.deepEqual(plans.map(p=>p.selectedSecondary).sort(),[null,'p1']);
+ assert.deepEqual(plans.map(p=>p.selectedSecondary),[null,'p1']);
  assert(plans.some(p=>dayTeams(p).filter((_,i)=>i%3===0).some(t=>countTasty(t,cookingBox)===2)));
 });
 
@@ -545,14 +549,18 @@ test('v178 persisted plans replan to two when the boost ends and preserve manual
  assert.deepEqual(Array.from(rooted.slots[rooted.anchorIndex].team),
   Array.from(proposal.slots[rooted.anchorIndex].team));
 
- const partialStorage=newStorage(),initialCtx=v177Context(cookingBox,MID,settings);
+ // Monday's large unspent cooking boost makes one healer strictly preferable.
+ const partialStorage=newStorage(),initialCtx=v177Context(cookingBox,'2026-12-07T07:30:00+09:00',settings);
  const partialOptions={...options,storage:partialStorage};
  const prep=deps.mid.reference(initialCtx,null,identity,{...partialOptions,initial:true});
  assertProposal(prep);
- assert([null,'p1'].includes(prep.selectedSecondary));
+ assert.equal(prep.selectedSecondary,null);
+ assert.equal(prep.selectedPrimary,'p0');
+ assert(prep.healerComparison.one.energy>prep.healerComparison.two.energy);
+ assert(dayTeams(prep).every(t=>t[4]==='p0'&&!t.includes('p1')));
  const midAdopted=deps.mid.adopt(partialStorage,initialCtx,prep,identity,commit,deps.recipes,initialCtx.clock,deps.store);
  assert.equal(midAdopted.status,'ADOPTED',midAdopted.reason);
- assert.equal(midAdopted.plan.secondaryId,prep.selectedSecondary?ids[1]:null);
+ assert.equal(midAdopted.plan.secondaryId,null);
  const off={...v177Context(cookingBox,'2026-12-09T14:00:00+09:00',
   {...settings,source:v177Event({skillTrigger:1,dish:4})}),
   conditionRevision:'new-event-rate',inventoryRevision:'new-stock'};
@@ -560,7 +568,12 @@ test('v178 persisted plans replan to two when the boost ends and preserve manual
  assert.equal(previous.status,'STALE_ADOPTED',previous.reason);
  const next=deps.mid.reference(off,previous,identity,partialOptions);
  assertProposal(next);
- assert.equal(typeof next.selectedSecondary,'string');
+ assert.deepEqual([next.selectedPrimary,next.selectedSecondary],['p0','p1']);
+ for(const w of next.slots.slice(next.anchorIndex+1).filter(w=>w.slot!=='sleep')){
+  assert.equal(w.team[4],'p0');
+  assert.equal(w.team.includes('p1'),w.slot==='morning');
+  if(w.slot==='morning')assert.equal(w.team[3],'p1');
+ }
  for(let i=0;i<=next.anchorIndex;i++){
   assert.deepEqual(Array.from(next.slots[i].team),Array.from(prep.slots[i].team));
   assert.equal(next.slots[i].recipeId,prep.slots[i].recipeId);
@@ -1070,6 +1083,10 @@ function r1Fixture(boost,night){
  const propose=c=>remaining(c,storage.getItem(key)?read(c):null,storage,true,{manualNights,extraFoodRerank:true});
  function adopt(c,p=propose(c)){
   assertProposal(p);
+  // Match the browser's bound identity rows at the instant of each sync.
+  identity.rows=c.privateBoxRows;
+  identity.boxRaw=JSON.stringify({version:1,items:identity.rows});
+  storage.setItem('pokesleep-strategy-e7-box-v1',identity.boxRaw);
   const saved=deps.mid.adopt(storage,c,p,identity,commit,deps.recipes,c.clock,deps.store);
   assert.equal(saved.status,'ADOPTED',saved.reason);
   assert.equal(read(c).plan.actualObservedCount,0);

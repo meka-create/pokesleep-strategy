@@ -27,5 +27,33 @@ with sync_playwright() as pw:
         assert close['x']+close['width'] <= width
         page.locator('#e7-settings-close').click()
     print('offline root, cached kernel and modal version at 320/360/393 CSS px PASS')
+    # An unversioned request must be rejected before reading calculation inputs.
+    result = page.evaluate("""() => new Promise((resolve,reject)=>{
+      const worker=new Worker('app/e7-proposal-worker.js');
+      worker.onerror=reject;
+      worker.onmessage=e=>{worker.terminate();resolve(e.data)};
+      worker.postMessage({id:123});
+    })""")
+    assert result['id'] == 123 and result['generation'] == page.evaluate('strategyGeneration')
+    assert result['result'] == {'status': 'BLOCKED', 'reason': 'RELEASE_MISMATCH'}
+    # Even online, a missing executable cannot be replaced by an arbitrary
+    # network generation. Only the isolated test context's cache is touched.
+    context.set_offline(False)
+    assert page.evaluate("""async()=>{
+      const cache=await caches.open('pokesleep-strategy-root-v197');
+      const file='app/e7-proposal-worker.js';
+      return await cache.delete(file)&&(await fetch(file)).status===503;
+    }""")
+    page.add_init_script("""{
+      const send=ServiceWorker.prototype.postMessage;
+      ServiceWorker.prototype.postMessage=function(request,ports){
+        if(request.type==='strategy-generation')ports[0].postMessage('old');
+        else send.call(this,request,ports);
+      };
+    }""")
+    page.reload()
+    page.wait_for_function("document.body.innerText.includes('開き直し')")
+    assert not page.locator('#view-plan').count()
+    print('worker request, cache miss and incompatible controller PASS')
     browser.close()
 server.shutdown()

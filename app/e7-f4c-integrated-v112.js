@@ -5,6 +5,13 @@
 (function(root){'use strict';
 const doc=root.document,q=id=>doc.getElementById(id);
 const store=root.PokeF4CRealStoreV112,mid=root.PokeF5MidweekV119;
+const generation='v197/2',reloadMessage='更新を確認できません。すべての作戦室を閉じてから開き直してください。';
+if(![store,mid,root.PokeCollection,root.PokeF4CAutoV112,root.PokeM1LiteEnergyV128]
+ .every(api=>api?.generation===generation)||
+ root.frameElement?.id==='view-plan'&&root.parent.strategyGeneration!==generation){
+ doc.body.textContent=reloadMessage;
+ return;
+}
 if(!store.guardUndoScreen(root))return;
 const bridge=root.PokeF4BE7ReadOnly, DAYS=['月','火','水','木','金','土','日'];
 const deps={scope:root.PokeE7InventoryScope,e1:root.PokeE7E1,
@@ -772,7 +779,7 @@ async function frozenPlan(sel,clock,history=false){
   /^[a-z][a-z0-9_]{0,79}$/.test(w?.recipeId||'')?[{id:w.recipeId}]:[]):deps.recipes;
  if(original&&!store.planShape(original))return null;
  const invalid=partial?
-  (partial.rootPlanRevision!==(original?.revision??null)||mid.shape(partial,clock,recipes)):
+  (partial.rootPlanRevision!==(original?.revision??null)||mid.shape(partial,clock,recipes,false,original)):
   store.planSourcesReason(original,clock,recipes);
  if(invalid)return null;
  if(history&&!Object.hasOwn(saved,'displayTeams')){
@@ -1313,7 +1320,7 @@ async function runProposal(job,input){
   worker.onmessage=event=>{
    if(activeProposal===job)resolve(event.data);
   };
-  worker.postMessage({id:job.id,...input});
+  worker.postMessage({id:job.id,...input,generation});
  });
  // Validate inside the async chain so even malformed replies reach cleanup.
  const {id,result}=data||{},c=input.context;
@@ -1322,6 +1329,8 @@ async function runProposal(job,input){
  const first=input.previous?input.previous.plan.firstAnchorIndex:input.plans?anchorIndex:undefined;
  const validMember=id=>typeof id==='string'&&/^p(?:0|[1-9]\d*)$/.test(id)&&
   Boolean(c.privateBoxRows[Number(id.slice(1))]);
+ if(data?.generation!==generation||result?.reason==='RELEASE_MISMATCH'||
+  result?.status==='PROVISIONAL'&&result.generation!==generation)throw Error(reloadMessage);
  if(id!==job.id)throw Error('Unexpected proposal id');
  if(result?.status==='BLOCKED'&&typeof result.reason==='string')return result;
  if(result?.status!=='PROVISIONAL'||result.stage!==(input.plans?'F5_REMAINING_V119':'F4_C_INTEGRATED_V112')||
@@ -1433,10 +1442,10 @@ async function propose(){
   if(!storageReady())return;
   job.dialog.close();
   q('review-dialog').showModal();
- }catch(_){
+ }catch(issue){
   if(activeProposal!==job||!storageReady())return;
   draft=null;
-  error='作戦を計算できませんでした。通信状態と保存内容を確認して、もう一度提案してください。';
+  error=issue?.message===reloadMessage?reloadMessage:'作戦を計算できませんでした。通信状態と保存内容を確認して、もう一度提案してください。';
  }finally{
   if(activeProposal===job){
    releaseProposal(job);
@@ -1451,6 +1460,7 @@ async function adopt(){
  const current=()=>storageReady()&&draft===requested;
  pending=true;error='';reviewError();q('review-adopt').disabled=true;
  try{
+  if(draft.generation!==generation){error=reloadMessage;return;}
   const partial=draft.stage==='F5_REMAINING_V119';
   let c=await preflight(partial);
   if(!current()||!c)return;

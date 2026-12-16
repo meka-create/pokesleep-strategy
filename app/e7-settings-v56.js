@@ -97,8 +97,8 @@ async function verifyBackupBox(records){
  const raw=new Map(records.map(r=>[r.key,r.value]));
  if(!raw.has(BOX))return;
  const box=JSON.parse(raw.get(BOX));
- if(!Object.hasOwn(box,'excludedIds'))return;
- if(Array.isArray(box.excludedIds)&&!box.excludedIds.length)return;
+ if(!raw.has(store.LEDGER)&&(!Object.hasOwn(box,'excludedIds')||
+  Array.isArray(box.excludedIds)&&!box.excludedIds.length))return;
  const snapshot={getItem:key=>raw.get(key)??null};
  const result=await store.verifyExistingIdentities(snapshot,box.items,{
   crypto:window.crypto,identity:window.PokeF4CStableBoxIDs});
@@ -128,10 +128,10 @@ function parseBackup(text){
   throw Error('ポケスリ作戦室のバックアップ形式ではありません。');
  validateRecords(value.records);
  const store=window.PokeF4CRealStoreV112;
- if(store){
-  const old=store.checkedPlans(value.records,true);
-  value.records=value.records.filter(r=>!old.has(r.key));
- }
+ if(store?.generation!=='v197/2'||window.PokeF5MidweekV119?.generation!==store.generation||
+  !Array.isArray(window.PokeRecipes))throw Error('作戦室を開き直してください。');
+ const old=store.checkedPlans(value.records,true);
+ value.records=value.records.filter(r=>!old.has(r.key));
  // Normalize external backup ordering for deterministic verification and rollback.
  value.records.sort((a,b)=>a.key.localeCompare(b.key));
  return value;
@@ -351,8 +351,7 @@ function build(){
    store.recoverBox(localStorage,window.PokeF4CStableBoxIDs);
    store.resetOldPlans(localStorage);
   })).catch(()=>{});
- window.E7Settings=Object.freeze({open,parseBackup,validateRecords,readStore});
+ window.E7Settings=Object.freeze({generation:'v197/2',open,parseBackup,validateRecords,readStore});
 }
-if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',build,{once:true});
-else build();
+window.E7SettingsBoot=Object.freeze({generation:'v197/2',start:build});
 })();

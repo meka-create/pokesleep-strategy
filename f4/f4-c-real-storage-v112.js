@@ -340,27 +340,6 @@
   const byId=new Map([...identity.byId].filter(([,i])=>counts.get(identity.digests[i])===1));
   return {...identity,byId};
  }
- function protectLegacyDisplays(storage,identity,legacyBoxBasis){
-  const verified=historicalIdentity(identity),writes=[];
-  if(!verified)return writes;
-  const keys=Array.from({length:storage.length},(_,i)=>storage.key(i)).filter(Boolean).sort();
-  const updated=new Map();
-  for(const k of keys){
-   if(!k.startsWith(PREFIX+'plan:')&&!k.startsWith('pokesleep-strategy-f5-v119:partial:'))continue;
-   let before,p;
-   try{({raw:before,value:p}=entry(storage,k));}catch(_){continue;}
-   if(!p||p.inputBasis||p.legacyBoxBasis||!Array.isArray(p.slots)||p.slots.length!==29||
-    !p.slots.every(w=>Array.isArray(w?.teamIds)&&w.teamIds.length<=5))continue;
-   const rootKey=key('plan',p.weekStart,p.eventId);
-   const original=k===rootKey?null:updated.get(rootKey)??entry(storage,rootKey).value;
-   const display=Object.hasOwn(p,'displayTeams')?{}:displaySnapshot(p.slots,verified,null,-1,original);
-   if(display.displayTeams?.some(ids=>ids.some(Number.isInteger))||legacyBoxBasis){
-    const next={...p,...display,...(legacyBoxBasis?{legacyBoxBasis}:{})};
-    updated.set(k,next);writes.push([k,before,JSON.stringify(next)]);
-   }
-  }
-  return writes;
- }
  function commitLocal(storage,writes,journal=null,guard=[],verify=null){
   const check=()=>storage.getItem(UNDO_PENDING)===journal&&matchesStorage(storage,guard);
   if(!check()||writes.some(([k,before])=>storage.getItem(k)!==before))throw Error('STORAGE_CHANGED');
@@ -400,6 +379,9 @@
   const guard=sourceKeys.map(k=>[k,storage.getItem(k)]);
   const [selected,local,shared,original,replan]=guard.map(([,raw])=>JSON.parse(raw));
   const owns=record=>record?.weekStart===weekStart&&record.eventId===eventId&&record.revision===revision;
+  if(original?.collectionVersion!==undefined||replan?.collectionVersion!==undefined||
+    original?.collectionCheck!==undefined||replan?.collectionCheck!==undefined)
+   checkedPlans(guard.slice(3).filter(([,v])=>v!==null).map(([key,value])=>({key,value})),true);
   if(selected?.id!==eventId||selected.weekStart!==weekStart||!owns(local)||
    local.version!==1||!owns(replan??original))throw Error('UNDO_OWNER_CHANGED');
   const sharedOwned=owns(shared)&&shared.version===1&&Array.isArray(shared.blocked);
@@ -574,9 +556,9 @@
    if(!identity.validate(ledger)||!isCurrent())throw Error('BOX_CHANGED');
    if(rows.length===next.items.length&&rows.every((row,i)=>canonical(row)===canonical(next.items[i]))&&old.value?.ledger&&
     JSON.stringify(ledger)===JSON.stringify(old.value.ledger))return false;
-   const priorBasis=verified?.status==='IDENTITIES_READY'?await boxBasis(verified,crypto,deps.rates):null;
-   if(!isCurrent())throw Error('BOX_CHANGED');
-   const history=protectLegacyDisplays(storage,verified,priorBasis),syncRevision=crypto.randomUUID();
+   // Adopted displays are sealed at adoption. A Box sync must never
+   // retrofit a snapshot into an unidentified or damaged plan.
+   const syncRevision=crypto.randomUUID();
    const currentLedger={version:1,salt,ledger};
    const marker=JSON.stringify({revision:syncRevision,ledger:currentLedger});
    const updated={...next,syncRevision};
@@ -587,7 +569,7 @@
    if(nextBox.length>4000000)throw Error('STORAGE_TOO_BIG');
    // The Box revision is the commit marker. If the page stops before writing
    // its ledger, the next locked reader can finish the same association.
-   commitLocal(storage,[...history,...sharedUndoGuard(storage,'box',{box:expected,ledger:old.raw}),
+   commitLocal(storage,[...sharedUndoGuard(storage,'box',{box:expected,ledger:old.raw}),
     [BOX_PENDING,null,marker],[BOX,expected,nextBox],[LEDGER,old.raw,JSON.stringify(currentLedger)]]);
    try{storage.removeItem(BOX_PENDING);}catch(_){/* Recovered by the next locked reader. */}
    return true;
@@ -597,6 +579,19 @@
  // and sleep template are never reset. An unknown format is not a legacy plan.
  const PARTIAL='pokesleep-strategy-f5-v119:partial:';
  const isPlanKey=k=>k.startsWith(PREFIX+'plan:')||k.startsWith(PARTIAL);
+ // The v158 weekly writer predates both slot forecasts and input snapshots.
+ // Require its complete signature, never infer age from missing forecasts alone.
+ function beforeForecasts(p){
+  return !Object.hasOwn(p,'inputBasis')&&p.sourceCommit==='663bf018f69633d2d7d108b5f833d97874b74c41'&&
+   p.scoreModel==='M1_LV70_TASTY_EVENT_ENERGY'&&
+   ['M1_NEUTRAL_LIGHTWEIGHT','VERIFIED_EVENT_LIGHTWEIGHT_REFERENCE'].includes(p.sourceMode)&&
+   typeof p.autoSleep==='boolean'&&typeof p.previousWeekCarryUnknown==='boolean'&&
+   Number.isInteger(p.candidatePairsChecked)&&p.candidatePairsChecked>0&&
+   Number.isFinite(p.expectedEnergy)&&p.expectedEnergy>=0&&Number.isFinite(p.rankingEnergyProxy)&&
+   Array.isArray(JSON.parse(p.planningBasis))&&
+   p.slots.every(w=>!Object.hasOwn(w,'energyForecast')&&Object.keys(w).every(k=>
+    ['day','slot','source','startsAt','endsAt','teamIds','recipeId','potChance','foodChance'].includes(k)));
+ }
  function checkedPlans(records,strict=false){
   const removed=new Set(),plans=new Map(),invalid=new Set();
   const groups=new Map();
@@ -611,7 +606,7 @@
     const p=JSON.parse(r.value);
     if(typeof p.eventId!=='string'||!p.eventId||p.eventId.length>160||
      suffix!==p.weekStart+':'+encodeURIComponent(p.eventId)||
-     typeof p.revision!=='string'||!p.revision||
+     typeof p.revision!=='string'||!p.revision.trim()||
      typeof p.conditionRevision!=='string'||typeof p.inventoryRevision!=='string'||
      !/^[0-9a-f]{40}$/.test(p.sourceCommit)||!idOK(p.primaryId)||
      !(p.secondaryId===null||idOK(p.secondaryId))||p.primaryId===p.secondaryId||
@@ -627,9 +622,10 @@
     }else if(!baseShape(p))bad();
     const legacy=!Object.hasOwn(p,'collectionVersion');
     if(legacy){
-     if(['openingSeed','collectionCheck','anchorEffects'].some(k=>Object.hasOwn(p,k)))bad();
+     if(['openingSeed','collectionCheck','anchorEffects','rootCheck'].some(k=>Object.hasOwn(p,k)))bad();
     }else if(!globalThis.PokeCollection.validPlan(p))bad();
-    let total=0;
+    const historic=legacy&&!partial&&beforeForecasts(p);
+    let total=0,inherited=0;
     for(const [i,w] of p.slots.entries()){
      const ref=clock.windows[i];
      if(['day','slot','source','startsAt','endsAt'].some(k=>ref[k]!==w[k])||
@@ -641,7 +637,10 @@
       const phase=i<active?'PAST_FORECAST_ONLY':i===active?'ACTIVE_REMAINDER':'FUTURE_FORECAST';
       if(w.windowPhase!==phase||!(w.remainingHours>=0&&w.remainingHours<=ref.hours))bad();
      }
-     if(!legacy)continue;
+     if(!legacy||historic)continue;
+     if(partial&&i<active&&i===inherited&&e===undefined&&p.rootPlanRevision){
+      inherited++;continue;
+     }
      if(e?.version!==1||!Object.keys(e).every(k=>['version','from','instant','spread','before','knownBefore'].includes(k))||
       !(Date.parse(w.startsAt)<=Date.parse(e.from)&&Date.parse(e.from)<Date.parse(w.endsAt))||
       i>=active&&Date.parse(e.from)!==Date.parse(partial&&i===active?p.anchorAt:w.startsAt))bad();
@@ -653,14 +652,24 @@
      }
     }
     const expected=partial?p.expectedRemainingEnergy:p.expectedEnergy;
-    if(legacy&&(!Number.isFinite(expected)||Math.abs(total-expected)>.001))bad();
-    plans.set(r.key,{p,legacy});
+    if(legacy&&!historic&&(!Number.isFinite(expected)||Math.abs(total-expected)>.001))bad();
+    plans.set(r.key,{p,legacy,historic,inherited,clock});
    }catch(_){invalid.add(suffix);}
   }
   for(const [suffix,keys] of groups){
    const root=plans.get(PREFIX+'plan:'+suffix),part=plans.get(PARTIAL+suffix);
-   if(invalid.has(suffix)||part&&(part.p.rootPlanRevision!==(root?.p.revision??null)||
-      root&&root.legacy!==part.legacy)){
+   const recipes=globalThis.PokeRecipes;
+   const mismatch=part&&(part.p.rootPlanRevision!==(root?.p.revision??null)||
+    root&&(root.legacy!==part.legacy||root.p.sourceCommit!==part.p.sourceCommit||
+     root.p.revision===part.p.revision)||
+    part.inherited&&(!root?.historic||part.p.slots.slice(0,part.inherited).some((w,i)=>
+     w.remainingHours!==0||w.recipeId!==root.p.slots[i].recipeId||
+     JSON.stringify(w.teamIds)!==JSON.stringify(root.p.slots[i].teamIds)))||
+    !part.legacy&&!globalThis.PokeCollection.validPlan(part.p,root?.p??null));
+   // At restore use the same catalogue and validators as the strategy screen.
+   if(invalid.has(suffix)||mismatch||strict&&recipes&&(
+    root&&!root.legacy&&planSourcesReason(root.p,root.clock,recipes)||
+    part&&!part.legacy&&globalThis.PokeF5MidweekV119.shape(part.p,part.clock,recipes,false,root?.p??null))){
     if(strict)bad();
     continue;
    }
@@ -669,11 +678,16 @@
   for(const r of records)if(r.key===SHARED_UNDO||r.key.startsWith(PREFIX+'undo:')){
    try{
     const v=JSON.parse(r.value);
-    if(v?.version!==1||r.key!==SHARED_UNDO&&r.key!==key('undo',v.weekStart,v.eventId))continue;
+    if(v?.version!==1||typeof v.revision!=='string'||!v.revision.trim()||
+     !weekOK(v.weekStart)||typeof v.eventId!=='string'||!v.eventId.trim()||
+     r.key!==SHARED_UNDO&&r.key!==key('undo',v.weekStart,v.eventId))throw Error('INVALID_UNDO_OWNER');
     const suffix=v.weekStart+':'+encodeURIComponent(v.eventId);
+    const owner=plans.get(PARTIAL+suffix)??plans.get(PREFIX+'plan:'+suffix);
+    if(strict&&owner&&(owner.p.revision!==v.revision||
+     r.key===SHARED_UNDO&&(!Array.isArray(v.blocked)||typeof v.boxCaptured!=='boolean')))bad();
     for(const k of [PREFIX+'plan:'+suffix,PARTIAL+suffix])
      if(removed.has(k)&&plans.get(k).p.revision===v.revision)removed.add(r.key);
-   }catch(_){/* An unreadable snapshot has no proven owner. */}
+   }catch(_){if(strict)bad(); /* No proven owner: preserve the original. */}
   }
   return removed;
  }
@@ -769,7 +783,7 @@
   return null;
  }
  function createRecord(ctx,proposal,identity){
-  if(!ownerOK(ctx)||proposal?.status!=='PROVISIONAL'||
+  if(!ownerOK(ctx)||proposal?.status!=='PROVISIONAL'||proposal.generation!=='v197/2'||
    proposal.eventId!==ctx.eventId||proposal.weekStart!==ctx.weekStart||
    proposal.conditionRevision!==ctx.conditionRevision||
    proposal.inventoryRevision!==ctx.inventoryRevision||
@@ -790,7 +804,8 @@
   const secondaryId=proposal.selectedSecondary===null?null:translate([proposal.selectedSecondary])?.[0];
   const allIds=[primaryId,...(secondaryId===null?[]:[secondaryId]),...slots.flatMap(s=>s.teamIds)];
   if(!uniqueUsed(allIds,identity))return fail('DUPLICATE_INDIVIDUAL_IDENTITY_AMBIGUOUS');
-  const out={kind:'REAL_BOX_PLAN_V112',collectionVersion:2,openingSeed:proposal.openingSeed,weekStart:ctx.weekStart,eventId:ctx.eventId,
+  const out={kind:'REAL_BOX_PLAN_V112',collectionVersion:2,revision:depsRevision(),
+   ...(ctx.inputBasis?{inputBasis:ctx.inputBasis}:{}),openingSeed:proposal.openingSeed,weekStart:ctx.weekStart,eventId:ctx.eventId,
    conditionRevision:ctx.conditionRevision,inventoryRevision:ctx.inventoryRevision,
    planningBasis:proposal.planningBasis,
    sourceCommit:proposal.sourceCommit,primaryId,secondaryId,
@@ -817,7 +832,7 @@
    if(!ownerOK(ctx)||identity?.status!=='IDENTITIES_READY')
     return fail('VERIFIED_CONTEXT_AND_BOX_REQUIRED');
    const r=entry(storage,key('plan',ctx.weekStart,ctx.eventId));
-   if(!r.value)return {status:'EMPTY'};
+   if(r.raw===null)return {status:'EMPTY'};
    const p=r.value;
    if(!planShape(p)||p.weekStart!==ctx.weekStart||p.eventId!==ctx.eventId)
     return fail('STORED_PLAN_INVALID_OR_FOREIGN');
@@ -872,6 +887,22 @@
   }
   return null;
  }
+ // Validate both owner snapshots before committing either of them.
+ function adoptionUndo(ctx,plan){
+  if(!ctx.undoWrites)return [];
+  const writes=ctx.undoWrites(plan.revision),local=key('undo',plan.weekStart,plan.eventId);
+  const pending=new Set([local,SHARED_UNDO]);
+  for(const [k,,raw] of writes){
+   if(raw===null&&k.startsWith(PREFIX+'undo:')&&k!==local)continue;
+   const owner=JSON.parse(raw);
+   if(!pending.delete(k)||owner?.version!==1||owner.revision!==plan.revision||
+    owner.eventId!==plan.eventId||owner.weekStart!==plan.weekStart||
+    k===SHARED_UNDO&&(!Array.isArray(owner.blocked)||typeof owner.boxCaptured!=='boolean'))
+    throw Error('INVALID_UNDO_OWNER');
+  }
+  if(pending.size)throw Error('MISSING_UNDO_OWNER');
+  return writes;
+ }
  function adopt(storage,ctx,proposal,identity,sourceCommit,recipes,clock,expectedOldPlanRaw){
   try{
    const made=createRecord(ctx,proposal,identity);
@@ -886,18 +917,20 @@
    // A proposal reviewed before another tab's adoption cannot overwrite it.
    if(expectedOldPlanRaw!==undefined&&check.raw!==expectedOldPlanRaw)
     return fail('SAVED_PLAN_CHANGED_AFTER_REVIEW');
-   if(check.value&&(!planShape(check.value)||check.value.weekStart!==ctx.weekStart||
+   if(check.raw!==null&&(planSourcesReason(check.value,clock,recipes)||check.value.weekStart!==ctx.weekStart||
     check.value.eventId!==ctx.eventId))return fail('FOREIGN_OR_CORRUPT_OLD_PLAN');
    if(made.plan.autoSleep!==ctx.autoSleep)return fail('PROPOSAL_CONTEXT_MISMATCH');
    const teamIssue=adoptionTeamIssue(ctx,identity,made.plan.slots,1,storage);
    if(teamIssue)return fail(teamIssue);
-   const adopted={...made.plan,revision:depsRevision(),...(ctx.inputBasis?{inputBasis:ctx.inputBasis}:{})};
+   const partial=PARTIAL+ctx.weekStart+':'+encodeURIComponent(ctx.eventId);
+   if(storage.getItem(partial)!==null)return fail('F5_ADOPTION_EXISTS');
+   const adopted=made.plan;
    const now=JSON.stringify(adopted);
    if(storage.getItem(key('plan',ctx.weekStart,ctx.eventId))!==check.raw)
     return fail('CONCURRENT_PLAN_EDIT');
    const writes=[[key('plan',ctx.weekStart,ctx.eventId),check.raw,now]];
-   if(ctx.undoWrites)writes.push(...ctx.undoWrites(adopted.revision));
-   commitLocal(storage,writes,null,[[BOX,identity.boxRaw],[LEDGER,identity.ledgerRevision],[BOX_PENDING,null]],()=>{
+   writes.push(...adoptionUndo(ctx,adopted));
+   commitLocal(storage,writes,null,[[partial,null],[BOX,identity.boxRaw],[LEDGER,identity.ledgerRevision],[BOX_PENDING,null]],()=>{
     if(writes.some(([k,,v])=>storage.getItem(k)!==v))throw Error('PLAN_WRITE_NOT_CONFIRMED');
    });
    if(storage.getItem(key('plan',ctx.weekStart,ctx.eventId))!==now)
@@ -1080,9 +1113,9 @@
     fail('PREVIOUS_SUNDAY_WRITE_FAILED');
   }catch(_){return fail('PREVIOUS_SUNDAY_SAVE_FAILED');}
  }
- return Object.freeze({checkedPlans,resetOldPlans,PREFIX,LEDGER,SLEEP_GLOBAL,PREPARATION_SKILLS,readSkills,readSkillOrigins,saveSkills,skillMealPeriod,preparationSkillBasis,key,identities,verifyExistingIdentities,createRecord,
-  readPlan,adopt,adoptionTeamIssue,readPot,savePot,readSleep,saveSleep,migrateSleep,readCarry,saveCarry,planShape,
-  planSourcesReason,displaySnapshot,displayAt,historicalIdentity,protectLegacyDisplays,replaceBox,setExcluded,hasExclusions,commitLocal,boxLock,
+ return Object.freeze({generation:'v197/2',checkedPlans,resetOldPlans,PREFIX,LEDGER,SLEEP_GLOBAL,PREPARATION_SKILLS,readSkills,readSkillOrigins,saveSkills,skillMealPeriod,preparationSkillBasis,key,identities,verifyExistingIdentities,createRecord,
+  readPlan,adopt,adoptionUndo,adoptionTeamIssue,readPot,savePot,readSleep,saveSleep,migrateSleep,readCarry,saveCarry,planShape,
+  planSourcesReason,displaySnapshot,displayAt,historicalIdentity,replaceBox,setExcluded,hasExclusions,commitLocal,boxLock,
   SHARED_UNDO,boxBasis,ability,sharedUndoGuard,recoverBox,BOX_PENDING,
   UNDO_PENDING,undoPending,guardUndoScreen,commitUndo,recoverUndo});
 });

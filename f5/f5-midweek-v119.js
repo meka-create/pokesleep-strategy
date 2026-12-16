@@ -172,7 +172,8 @@
   // projections, in tap order, including the new temporary collection.
   const prior=previous?.plan;
   const from=initial?anchor:Date.parse(prior.anchorAt??old[1].startsAt);
-  const defaults=initial&&breakfastStatus(ctx)==='UNCOOKED'?[200,70]:[0,0];
+  // The opening sleep is outside the confirmation UI, but precedes breakfast.
+  const defaults=initial&&(anchorIndex===0||breakfastStatus(ctx)==='UNCOOKED')?[200,70]:[0,0];
   const seed=(key,max)=>{
    const v=ctx.actualSkillOrigins?.[key],at=Date.parse(v?.at);
    return !v?.legacy&&v?.value!=null&&boundedInput(v.value,max)&&at>=from&&at<=anchor?
@@ -360,7 +361,9 @@
    const anchorIndex=clock.windows.findIndex(w=>Date.parse(w.endsAt)>anchor);
    if(anchorIndex<0)return fail('F5_NO_REMAINING_WINDOWS');
    const savedPlan=initial?null:partialRaw?JSON.parse(partialRaw):rootPlan;
-   if(!initial&&(!collection.validPlan(savedPlan)||rootPlan&&!collection.validPlan(rootPlan))||damagedInterval(savedPlan,anchorIndex))return fail('F5_SKILL_HISTORY_UNVERIFIED');
+   if(!initial&&(partialRaw!==null?shape(savedPlan,clock,deps.recipes,false,rootPlan):
+    !collection.validPlan(rootPlan))||damagedInterval(savedPlan,anchorIndex))
+    return fail('F5_SKILL_HISTORY_UNVERIFIED');
    if(savedPlan&&previous.slots.some((w,i)=>w.energyForecast?.check!==savedPlan.slots[i].energyForecast?.check||
      hasForecast(w)&&!verifiedForecast(w,savedPlan,i)))return fail('F5_SKILL_HISTORY_UNVERIFIED');
    const unknownPrefix=lostOrigin(savedPlan,anchorIndex);
@@ -801,7 +804,7 @@
    const priorEventOmissions=[...new Set([
     ...(previous?.plan?.priorEventOmissions??[]),...(previous?.plan?.eventOmissions??[])])];
    return Object.freeze({
-    status:'PROVISIONAL',stage:'F5_REMAINING_V119',weekStart:ctx.weekStart,
+    status:'PROVISIONAL',generation:'v197/2',stage:'F5_REMAINING_V119',weekStart:ctx.weekStart,
     eventId:ctx.eventId,sourceCommit:roster.sourceCommit,
     conditionRevision:ctx.conditionRevision,inventoryRevision:ctx.inventoryRevision,
     inventorySavedAt:ctx.inventorySavedAt,planningBasis:basis(ctx),
@@ -840,8 +843,8 @@
     error.message:'F5_REFERENCE_INPUT_OR_MODEL_INVALID');
   }
  }
- function shape(p,clock,recipes,initialAdoption=false){
-  if(!collection.validPlan(p))return 'F5_SKILL_HISTORY_UNVERIFIED';
+ function shape(p,clock,recipes,initialAdoption=false,parent){
+  if(!collection.validPlan(p,parent))return 'F5_SKILL_HISTORY_UNVERIFIED';
   const validOmissions=keys=>keys===undefined||Array.isArray(keys)&&keys.length>0&&
    keys.length<=20&&new Set(keys).size===keys.length&&
    keys.every(k=>typeof k==='string'&&/^[a-zA-Z][a-zA-Z0-9]{0,59}$/.test(k));
@@ -915,7 +918,7 @@
     p.eventId!==ctx.eventId||p.weekStart!==ctx.weekStart||
     p.sourceCommit!==sourceCommit)return fail('F5_SAVED_OWNER_SOURCE_OR_ROOT_CHANGED');
    if(original&&!store.planShape(original))return fail('F5_SKILL_HISTORY_UNVERIFIED');
-   const wrong=shape(p,clock,recipes);
+   const wrong=shape(p,clock,recipes,false,original);
    if(wrong)return fail(wrong);
    const all=[p.primaryId,...(p.secondaryId===null?[]:[p.secondaryId]),...p.slots.flatMap(w=>w.teamIds)];
    if(!idsOK(all,identity)||all.some(id=>
@@ -946,6 +949,7 @@
     return fail('F5_PROPOSAL_CONTEXT_CHANGED');
    const freshness=anchorIssue(clock,Date.parse(proposal.inventorySavedAt));
    if(freshness)return fail(freshness.reason,freshness.inventoryIssue);
+   if(proposal.generation!=='v197/2'||store.generation!==proposal.generation)return fail('RELEASE_MISMATCH');
    if(proposal.initial===true&&breakfastStatus(ctx)!==proposal.breakfastStatus)
     return fail('F5_PROPOSAL_CONTEXT_CHANGED');
    const currentRoot=storage.getItem(oldKey(store,ctx));
@@ -959,7 +963,7 @@
     return fail('F5_BOX_CHANGED_SINCE_REVIEW');
    const old=JSON.parse(currentRoot);
    const baseline=currentPartial?JSON.parse(currentPartial):old;
-   if(baseline&&!collection.validPlan(baseline))return fail('F5_SKILL_HISTORY_UNVERIFIED');
+   if(old&&!store.planShape(old)||currentPartial&&shape(baseline,clock,recipes,false,old))return fail('F5_SKILL_HISTORY_UNVERIFIED');
    if(!breakfastAdjustment(baseline,ctx,recipes,ingredients))
     return fail('F5_BREAKFAST_STOCK_RECONFIRM_REQUIRED');
    const translate=team=>team.map(id=>{
@@ -982,7 +986,7 @@
    const record={kind:'F5_PARTIAL_PLAN_V119',version:1,collectionVersion:2,
     openingSeed:proposal.openingSeed,anchorEffects:proposal.anchorEffects,
     weekStart:ctx.weekStart,eventId:ctx.eventId,
-    rootPlanRevision:old?.revision??null,
+    rootPlanRevision:old?.revision??null,rootCheck:old?.collectionCheck??null,
     ...(Number.isInteger(proposal.firstAnchorIndex)?{firstAnchorIndex:proposal.firstAnchorIndex}:{}),
     ...(breakfastUse!==undefined?{breakfastUse}:{}),
     conditionRevision:ctx.conditionRevision,
@@ -1005,7 +1009,7 @@
     ...(ctx.inputBasis?{inputBasis:ctx.inputBasis}:{}),
     ...(identity.rows?store.displaySnapshot(slots,identity,baseline,proposal.anchorIndex,old):{})};
    record.collectionCheck=collection.planCheck(record);
-   const issue=shape(record,clock,recipes,currentPartial===null&&currentRoot===null);
+   const issue=shape(record,clock,recipes,currentPartial===null&&currentRoot===null,old);
    if(issue)return fail('PROPOSED_'+issue);
    if(!baseline&&breakfastSlot(record)&&!breakfastAdjustment(record,ctx,recipes,ingredients)?.same)
     return fail('F5_BREAKFAST_STOCK_RECONFIRM_REQUIRED');
@@ -1062,7 +1066,7 @@
    const checked=read(preview,ctx,identity,sourceCommit,recipes,clock,store);
    if(checked.status!=='ADOPTED')return fail(checked.reason||'F5_PROPOSAL_CONTEXT_CHANGED');
    const writes=[[target,currentPartial,raw]];
-   if(ctx.undoWrites)writes.push(...ctx.undoWrites(record.revision));
+   writes.push(...store.adoptionUndo(ctx,record));
    const guard=[[store.BOX_PENDING,null],[rootKey,currentRoot],['pokesleep-strategy-e7-box-v1',identity.boxRaw],[store.LEDGER,identity.ledgerRevision]];
    store.commitLocal(storage,writes,null,guard,()=>{
     if(guard.some(([k,before])=>storage.getItem(k)!==before)||
@@ -1071,5 +1075,5 @@
    return checked;
   }catch(_){return fail('F5_ADOPTION_FAILED_WITHOUT_CONFIRMED_SAVE');}
  }
- return Object.freeze({key,reference,read,adopt,shape,energySummary,elapsedForecast,canConfirmBreakfast,anchorIssue});
+ return Object.freeze({generation:'v197/2',key,reference,read,adopt,shape,energySummary,elapsedForecast,canConfirmBreakfast,anchorIssue});
 });

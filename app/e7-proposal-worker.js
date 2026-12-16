@@ -13,6 +13,11 @@ importScripts(
 self.onmessageerror=()=>{throw Error('Unreadable proposal input');};
 self.onmessage=({data})=>{
  const {id,context,options,models,previous,identity,plans}=data;
+ const generation='v197/2';
+ const reject=()=>self.postMessage({id,generation,result:{status:'BLOCKED',reason:'RELEASE_MISMATCH'}});
+ if(data.generation!==generation||![self.PokeCollection,self.PokeF4CRealStoreV112,
+  self.PokeF4CAutoV112,self.PokeF5MidweekV119,self.PokeM1LiteEnergyV128]
+  .every(api=>api?.generation===generation))return reject();
  const deps={...models,
  weekClock:self.PokeF4BGameWeek,bridge:self.PokeF4BE7ReadOnly,
  roster:self.PokeF4F1RosterAdapter,legal:self.PokeF1LegalBuild,
@@ -32,5 +37,6 @@ self.onmessage=({data})=>{
     return plans.get(key);
    }}
   });
- self.postMessage({id,result});
+ if(result.status==='PROVISIONAL'&&result.generation!==generation)return reject();
+ self.postMessage({id,generation,result});
 };

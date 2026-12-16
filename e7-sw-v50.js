@@ -48,11 +48,19 @@ self.addEventListener('fetch',event=>{
   // The browser activates the next worker after clients of this release close.
   const saved=cache&&await cache.match(canonical.href).catch(()=>null);
   if(saved)return saved;
+  // A network fallback here could splice a newer executable into this release.
+  if(/\.(?:html|js|json)$/.test(canonical.pathname))
+   return new Response('更新を確認できません。すべての作戦室を閉じてから開き直してください。',
+    {status:503,headers:{'Content-Type':'text/plain; charset=utf-8'}});
   return fetch(event.request,{cache:'no-store'});
  })());
 });
 
 self.addEventListener('message', event => {
+ if(event.data?.type==='strategy-generation'){
+  event.ports[0]?.postMessage('v197/2');
+  return;
+ }
  if (event.data?.type !== 'retire-legacy-cache' || !event.source?.url) return;
  const scope = new URL(self.registration.scope);
  const source = new URL(event.source.url);

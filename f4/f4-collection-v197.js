@@ -350,17 +350,44 @@
   return Math.abs(berry-e.spread.berry)<=EPS&&Math.abs(skill-e.spread.skill)<=EPS;
  }
  function planCheck(p){
-  return checksum([p.kind,p.weekStart,p.eventId,p.rootPlanRevision,p.firstAnchorIndex,
+  return checksum([p.kind,p.version,p.revision,p.sourceCommit,p.conditionRevision,p.inventoryRevision,
+   p.planningBasis,p.sourceMode,p.inputBasis,p.displayTeams,p.displayIndividuals,p.rootCheck,p.prepForecastFrom,
+   p.weekStart,p.eventId,p.rootPlanRevision,p.firstAnchorIndex,
    p.anchorIndex,p.anchorAt,p.primaryId,p.secondaryId,p.openingSeed,p.anchorEffects,p.breakfastUse,
-   p.slots.map(w=>[w.teamIds,w.recipeId,w.foodChance,w.potChance,w.mealAt,w.energyForecast?.check])]);
+   p.slots.map(w=>[w.day,w.slot,w.source,w.startsAt,w.endsAt,w.windowPhase,w.remainingHours,w.teamIds,w.recipeId,w.foodChance,w.potChance,w.mealAt,w.energyForecast?.check])]);
  }
- function validPlan(p){
+ // Bind the ordered stable IDs to their adopted displays. Equal rows may be
+ // shared, including references into the immutable weekly parent.
+ function validDisplay(p,parent){
+  if(p.displayTeams===undefined&&p.displayIndividuals===undefined)return !p.inputBasis;
+  const rows=p.displayIndividuals;
+  if(!Array.isArray(rows)||!rows.every(r=>typeof r?.pokemon==='string'&&
+   Number.isInteger(r.level)&&Number.isInteger(r.skillLevel))||
+   !Array.isArray(p.displayTeams)||p.displayTeams.length!==29)return false;
+  return p.displayTeams.every((team,i)=>Array.isArray(team)&&team.length===p.slots[i].teamIds?.length&&
+   team.every(k=>Number.isInteger(k)&&(k<0?
+    !!p.rootCheck&&(parent===undefined||!!parent?.displayIndividuals?.[-1-k]):k<rows.length)));
+ }
+ function validPlan(p,parent){
 
   if(p?.collectionVersion!==2||!Array.isArray(p.slots)||p.slots.length!==29||
    !Array.isArray(p.openingSeed)||p.openingSeed.length!==2||
    !p.openingSeed.every((x,i)=>Number.isInteger(x)&&x>=0&&x<=(i?70:200)))return false;
   if(p.slots.some(w=>!w)||p.collectionCheck!==planCheck(p))return false;
   const partial=p.kind==='F5_PARTIAL_PLAN_V119';
+  if(typeof p.revision!=='string'||!p.revision.trim()||!validDisplay(p,parent))return false;
+  if(partial){
+   if(p.version!==1||Object.hasOwn(p,'boxAdjustedCredit')||
+    (p.rootPlanRevision===null?(!Number.isInteger(p.firstAnchorIndex)||p.rootCheck!==null):
+     (typeof p.rootPlanRevision!=='string'||!p.rootPlanRevision.trim()||p.firstAnchorIndex!==undefined||
+      typeof p.rootCheck!=='string'||!p.rootCheck)))return false;
+   if(parent!==undefined&&(p.rootPlanRevision!==(parent?.revision??null)||p.rootCheck!==(parent?.collectionCheck??null)||
+    parent&&(parent.kind!=='REAL_BOX_PLAN_V112'||parent.eventId!==p.eventId||parent.weekStart!==p.weekStart||
+      parent.revision===p.revision||parent.sourceCommit!==p.sourceCommit||!validPlan(parent))))return false;
+   if(p.prepForecastFrom!==undefined&&!(typeof p.prepForecastFrom==='string'&&
+    Date.parse(p.slots[0].startsAt)<=Date.parse(p.prepForecastFrom)&&Date.parse(p.prepForecastFrom)<=Date.parse(p.anchorAt)))return false;
+  }else if(p.kind!=='REAL_BOX_PLAN_V112'||p.version!==undefined||p.firstAnchorIndex!==undefined||
+   p.rootPlanRevision!==undefined||p.rootCheck!==undefined)return false;
   const first=p.firstAnchorIndex??0,active=partial?p.anchorIndex:0;
   if(!Number.isInteger(first)||!Number.isInteger(active)||first<0||active<first||active>28)return false;
   if(partial&&Date.parse(p.anchorAt)!==Date.parse(p.inventorySavedAt))return false;
@@ -376,6 +403,8 @@
   let total=0;
   for(const [i,w] of p.slots.entries()){
    if(!w||i===0&&w.teamIds?.length)return false;
+   if(partial&&(w.windowPhase!==(i<active?'PAST_FORECAST_ONLY':i===active?'ACTIVE_REMAINDER':'FUTURE_FORECAST')||
+    i<active&&w.remainingHours!==0))return false;
    if(i<first){if(w.energyForecast!==undefined||w.teamIds?.length||w.recipeId!==null)return false;continue;}
    if(!valid(w))return false;
    const e=w.energyForecast;
@@ -389,7 +418,7 @@
   const expected=partial?p.expectedRemainingEnergy:p.expectedEnergy;
   return positive(expected)&&Math.abs(total-expected)<=.001;
  }
- const api={pieces,sleep,duration,screen,collect,post,depart,reserves,guard,rescue,engine,
+ const api={generation:"v197/2",pieces,sleep,duration,screen,collect,post,depart,reserves,guard,rescue,engine,
   ledger,balance,clone,add,rows,visit,exposure,support,elapsed,seal,valid,validPlan,planCheck,checksum};
  root.PokeCollection=Object.freeze(api);
  if(typeof module==='object'&&module.exports)module.exports=root.PokeCollection;
