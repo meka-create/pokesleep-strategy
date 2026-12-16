@@ -1,6 +1,6 @@
 # 6大工程の実行計画・保守21 詳細整合性監査（2026-12-15 JST）
 
-**2026-12-16 JST　正式安定版 v197。第1〜4工程完了、第5工程④ v198候補。独立検証・公開・実機受入は未実施。** [保守19完了・受入記録](MAINTENANCE_19_COMPLETION_20261216.md) ／ [第5工程正式計画](PHASE_5_PLAN_20261216.md)。M21-I02修正完了。A09回収依存部・A10・A12・A14とヒーラー関連の限定結果は完了記録を参照。以下の監査FAIL・移管時点の計画を保持する。
+**2026-12-17 JST　正式公開・現行運用はv198。第1〜5工程の管理完了。実機は条件付きPASS。代替料理の追加受入後にv198の正式安定版を最終確定する。直前の正式安定版はv197。** [第5工程完了・追加受入](PHASE_5_COMPLETION_20261217.md) ／ [第4工程完了](MAINTENANCE_19_COMPLETION_20261216.md) ／ [第5工程正式計画](PHASE_5_PLAN_20261216.md)。M21-I02修正完了。A09回収依存部・A10・A12・A14とヒーラー関連の限定結果は完了記録を参照。以下の監査FAIL・移管時点の計画を保持する。
 
 [正式ロードマップ](ROADMAP_CURRENT.md) ／ [保守21 #373](https://github.com/meka-create/pokesleep-strategy/issues/373) ／ [保守20台帳](MAINTENANCE_20_SPEC_ALIGNMENT_AUDIT_20261215.md) ／ [保守19計画](MAINTENANCE_19_COLLECTION_MODEL_20261215.md)
 
