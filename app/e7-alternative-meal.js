@@ -14,7 +14,7 @@ function number(s){
 function best(c,stock,pot){
  const {foods,keep,recipes,category,current,m1,fb,dish,policy}=c;
  if(!current||!Number.isSafeInteger(pot)||pot<=0||
-    foods.some(k=>!Number.isSafeInteger(stock[k])||stock[k]<0||stock[k]>999)||
+    foods.some(k=>!Number.isSafeInteger(stock[k])||stock[k]<0||stock[k]>10000)||
     foods.reduce((n,k)=>n+stock[k],0)>c.capacity)return;
  const free=Object.fromEntries(foods.map(k=>[k,Math.max(0,stock[k]-(keep[k]||0))]));
  let winner=null;
@@ -38,7 +38,7 @@ function create(deps,live){
   img.src=root.PokeE7PokemonDetail.ingredientIcons[img.alt];
   return img;
  };
- let session=null,stop,scanning=false,failed=false,inputs;
+ let session=null,stop,scanning=false,inputs;
  function showFood(node,counts){
   node.replaceChildren();
   for(const k of foods)if(counts[k]){
@@ -47,7 +47,7 @@ function create(deps,live){
   }
  }
  function clear(){
-  session=null;stop?.();failed=false;
+  session=null;stop?.();
   if(dialog.open)dialog.close();
   if(inputs)for(const i of inputs)i.value='';
   pot.value='';el('keep').replaceChildren();el('total').textContent='';
@@ -64,7 +64,16 @@ function create(deps,live){
   const ready=!values.includes(null),sum=values.reduce((n,x)=>n+x,0);
   el('total').textContent='現在庫合計　'+(ready?sum+'個':'—');
   result.textContent='';el('required').replaceChildren();
-  if(scanning||failed||!ready||!size)return;
+  if(scanning)return;
+  if(inputs.some((i,n)=>i.value!==''&&(values[n]===null||values[n]>10000))){
+   result.textContent='食材数は0〜10,000の整数で入力してください';return;
+  }
+  if(pot.value!==''&&!size){result.textContent='鍋容量は1以上の整数で入力してください';return;}
+  if(session.pending?.size){
+   el('total').textContent+='　画像または全食材を再入力してください（残り'+session.pending.size+'欄）';
+   return;
+  }
+  if(!ready||!size)return;
   if(sum>session.capacity){result.textContent='食材バッグの容量を超えています';return;}
   const winner=best(session,Object.fromEntries(foods.map((k,i)=>[k,values[i]])),size);
   if(winner===undefined)return;
@@ -84,16 +93,29 @@ function create(deps,live){
    label.append(img,i);grid.append(label);return i;
   });
   stop=root.PokeStockImport.bind({inputs,prefix:'alt-',snapshot:()=>check()&&dialog.open?session.key:null,
-   state:(busy,error)=>{scanning=busy;failed=error;calculate();},
+   state:(busy,failed)=>{
+    scanning=busy;
+    // Only a failed read invalidates the retained inventory. Closing the
+    // panel, cancelling or clearing the message cannot acknowledge it.
+    if(failed&&session)session.pending=new Map(inputs.map(i=>[i,i.value]));
+    calculate();
+   },
    validate:(values,frames)=>values.reduce((a,b)=>a+b,0)<=session.capacity&&
     frames.every(f=>!f.bag||f.bag.capacity===session.capacity),
-   apply:values=>{inputs.forEach((i,n)=>i.value=values[n]);failed=false;calculate();}});
+   apply:values=>{inputs.forEach((i,n)=>i.value=values[n]);session.pending=null;calculate();}});
   for(const i of [...inputs,pot]){
-   i.addEventListener('input',e=>{
-    stop();
+   const edited=e=>{
+    const pending=session?.pending;
+    if(e.isTrusted&&pending?.has(i)&&!e.isComposing&&pending.get(i)!==i.value){
+     const value=number(i.value);
+     if(value!==null&&value<=10000)pending.delete(i);
+     else pending.set(i,i.value);
+    }
+    stop(); // cancel stale scans and recompute through the state callback
     if(e.isComposing){result.textContent='';el('required').replaceChildren();}
-   });
-   i.addEventListener('compositionend',calculate);
+   };
+   i.addEventListener('input',edited);
+   i.addEventListener('compositionend',edited);
    i.addEventListener('focus',()=>i.scrollIntoView({block:'center'}));
   }
   const reveal=()=>{

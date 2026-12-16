@@ -36,7 +36,7 @@ function bind({inputs,snapshot,apply,prefix='stock-',state,validate}){
  const retry='食材を確認できません。バッグ全体を撮り直すか、手入力してください。';
  let active=null;
 
- function stop(message=''){
+ function stop(message='',failed=false){
   if(active){
    clearTimeout(active.timer);
    active.worker.terminate();
@@ -44,7 +44,7 @@ function bind({inputs,snapshot,apply,prefix='stock-',state,validate}){
   }
   cancel.hidden=true;
   status.textContent=message;
-  state?.(false,Boolean(message));
+  state?.(false,failed);
  }
  function start(files){
   stop();
@@ -55,7 +55,7 @@ function bind({inputs,snapshot,apply,prefix='stock-',state,validate}){
    const worker=new Worker('e7-stock-worker.js');
    const job={worker};
    active=job;
-   const fail=()=>{if(active===job)stop(retry);};
+   const fail=()=>{if(active===job)stop(retry,true);};
    job.timer=setTimeout(fail,30000);
    worker.onerror=e=>{e.preventDefault();fail();};
    worker.onmessageerror=fail;
@@ -75,7 +75,7 @@ function bind({inputs,snapshot,apply,prefix='stock-',state,validate}){
    cancel.hidden=false;
    status.textContent='読み取り中…';
    worker.postMessage({files,items});
-  }catch{stop(retry);}
+  }catch{stop(retry,true);}
  }
  picker.addEventListener('change',()=>{
   const files=Array.from(picker.files);

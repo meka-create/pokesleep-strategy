@@ -20,6 +20,9 @@ test('ALT uses JST meals independently of collection and ends at Sunday midnight
 test('ALT incomplete input, zero and composite image completeness',()=>{
  for(const s of ['','1.','-1','1.5','1e3',' ','99999999999999999'])assert.equal(number(s),null);
  assert.equal(number('0'),0);
+ const single=count=>host.PokeStockImport.combine([{bag:{total:count,capacity:1200},cards:[{id:'apple',count}]}],foods,1);
+ assert.equal(single(999)[foods.indexOf('apple')],999);
+ assert.throws(()=>single(1000));
  const frames=[{cards:foods.map(id=>({id,count:1})),bag:null}];
  const combine=()=>host.PokeStockImport.combine(frames,foods,frames.length);
  assert.equal(combine().length,20);
@@ -57,6 +60,13 @@ test('ALT suffix and winner vs direct enumeration, no double reservation or muta
   const win=best({...c,category},stock,pot);
   assert.equal(win?.id,rows[0]?.id);assert.equal(win?.energy,rows[0]?.value);
  }
+ for(const n of [999,1000,1200,10000]){
+  const large={...c,capacity:n};
+  assert.equal(best(large,{...zero,apple:n},7).id,'apple_curry');
+  assert.equal(best(large,{...zero,apple:n,milk:1},7),undefined);
+  assert.equal(best({...large,keep:{apple:n-6}},{...zero,apple:n},7),null);
+ }
+ assert.equal(best({...c,capacity:10001},{...zero,apple:10001},7),undefined);
  const apple={...zero,apple:14};
  assert.equal(best(c,apple,7).id,'apple_curry');
  assert.equal(best(c,apple,6),null);

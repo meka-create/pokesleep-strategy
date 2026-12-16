@@ -71,8 +71,64 @@ with sync_playwright() as pw:
  def scan():
   p.locator('#alt-files').set_input_files(dict(name='a.png',mimeType='image/png',buffer=b'x'))
   assert name.inner_text()==''
- def finish(total):
-  p.evaluate("total=>job.onmessage({data:{frames:[{cards:[{id:'apple',count:9}],bag:{total,capacity:600}}]}})",total)
+ def finish(total,count=9):
+  p.evaluate("([total,count])=>job.onmessage({data:{frames:[{cards:[{id:'apple',count}],bag:{total,capacity:600}}]}})",[total,count])
+ # An unsuccessful scan retains the values, but not their confirmation.
+ def unconfirmed():
+  assert not name.inner_text() and not p.locator('#alt-required').inner_text()
+  assert '再入力' in p.locator('#alt-total').inner_text()
+  assert apple.input_value()=='7'
+ unconfirmed()
+ p.locator('#alt-images').evaluate('e=>e.open=false')
+ p.wait_for_timeout(60)
+ unconfirmed()
+ p.locator('#alt-close').click()
+ p.locator('.alt-trigger').click()
+ unconfirmed()
+ pot.fill('12')
+ unconfirmed()
+ p.evaluate("dispatchEvent(new Event('pageshow'))")
+ p.wait_for_timeout(200)
+ unconfirmed()
+ for i in range(20):cells.nth(i).dispatch_event('input')
+ unconfirmed()
+ apple.fill('-1')
+ assert '整数' in name.inner_text()
+ apple.fill('7')
+ unconfirmed()
+ # Re-enter even unchanged zeros. The last valid field alone unlocks it.
+ others=p.locator('#alt-grid input:not([data-key=apple])')
+ for j in range(19):
+  unconfirmed()
+  others.nth(j).fill('')
+  others.nth(j).fill('0')
+ assert 'リンゴ' in name.inner_text()
+ p.locator('#alt-images').evaluate('e=>e.open=true')
+ # Capture only the 30s worker deadline; other browser timers stay real.
+ p.evaluate("""()=>{const schedule=window.setTimeout;
+  window.setTimeout=(f,ms,...args)=>{
+   if(ms===30000)window.fireDeadline=f;
+   return schedule(f,ms,...args);
+  }}""")
+ scan()
+ p.evaluate("job.onerror({preventDefault(){}})")
+ unconfirmed()
+ scan()
+ p.evaluate("fireDeadline()")
+ unconfirmed()
+ scan()
+ p.evaluate("job.onmessage({data:{frames:[{bag:null,cards:[{id:'apple',count:7}]}]}})")
+ unconfirmed()
+ scan()
+ p.evaluate("window.oldJob=job")
+ scan()
+ p.evaluate("oldJob.onmessage({data:{error:true}})")
+ finish(7,7)
+ assert 'リンゴ' in name.inner_text()
+ p.locator('#alt-images').evaluate('e=>e.open=true')
+ scan()
+ p.locator('#alt-cancel').click()
+ assert 'リンゴ' in name.inner_text()
  scan()
  finish(8)
  assert apple.input_value()=='7' and p.locator('#alt-status').inner_text()
@@ -91,6 +147,23 @@ with sync_playwright() as pw:
  assert apple.input_value()=='9' and 'リンゴ' in name.inner_text()
  p.locator('#alt-close').click()
  assert before==p.evaluate('({...localStorage})')
+ # A pre-week adopted card must arm Monday's timer before any meal exists.
+ from datetime import datetime,timedelta
+ monday=datetime.fromisoformat('2026-11-16T04:00:00+09:00')
+ timed=b.new_page(timezone_id='Asia/Tokyo')
+ timed.clock.install(time=monday-timedelta(minutes=2))
+ timed.clock.pause_at(monday-timedelta(seconds=20))
+ timed.goto(BASE.split('/app/')[0]+'/app/e7-select.css')
+ timed.evaluate('s=>Object.assign(localStorage,s)',before)
+ timed.goto(BASE.split('?')[0]+'?eventStart=2026-11-16')
+ timed.locator('#week-plan-body').wait_for()
+ timed.clock.run_for(19999)
+ assert timed.locator('.alt-trigger').count()==0
+ timed.clock.run_for(1)
+ assert timed.locator('[data-slot=morning] .alt-trigger').count()==1
+ timed.clock.run_for(1)
+ assert timed.locator('.alt-trigger').count()==1
+ timed.close()
  other=ctx.new_page()
  other.goto(BASE.split('/app/')[0]+'/app/e7-select.css')
  other.evaluate("""()=>{const k=Object.keys(localStorage).find(k=>k.endsWith(':timeline'));
@@ -98,6 +171,31 @@ with sync_playwright() as pw:
  p.wait_for_timeout(500)
  p.locator('.alt-trigger').click()
  assert apple.input_value()==''
+ # U2 permits counts above the image recognizer's per-card limit.
+ p.evaluate("""()=>{const k='pokesleep-strategy-e7-player-v1',s=JSON.parse(localStorage[k]);
+ s.bag=1200;localStorage[k]=JSON.stringify(s)}""")
+ p.reload()
+ p.locator('.alt-trigger').click()
+ for j in range(20):cells.nth(j).fill('0')
+ pot.fill('7')
+ assert '代替料理がありません' in name.inner_text()
+ for qty in ['999','1000','1200']:
+  apple.fill(qty)
+  assert 'リンゴ' in name.inner_text()
+ apple.fill('1201')
+ assert '超え' in name.inner_text()
+ apple.fill('1199')
+ milk=p.locator('#alt-grid [data-key=milk]')
+ milk.fill('1')
+ assert 'リンゴ' in name.inner_text()
+ milk.fill('2')
+ assert '超え' in name.inner_text()
+ for wrong in ['n','-1','1.5','10001']:
+  apple.fill(wrong)
+  assert '整数' in name.inner_text()
+ apple.fill('')
+ assert not name.inner_text()
+ p.locator('#alt-close').click()
  p.goto(BASE.replace('2026-11-16T00:10','2026-11-23T00:00'))
  p.wait_for_function('window.PokeF4CIntegratedUI')
  assert not p.locator('.alt-trigger').count()

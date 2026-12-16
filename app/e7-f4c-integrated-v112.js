@@ -420,10 +420,16 @@ function checkMeal(){
 function scheduleMeal(){
  clearTimeout(mealTimer);
  shownMeal=altIndex();
- if(!shownMeal||new URLSearchParams(location.search).has('previewNow'))return;
- const now=Date.now(),hour=(now/3600000+9)%24;
- const next=[4,12,18,24].find(h=>hour<h);
- mealTimer=setTimeout(()=>{refreshAdoptedDay();checkMeal();scheduleMeal();},(next-hour)*3600000+20);
+ if(new URLSearchParams(location.search).has('previewNow'))return;
+ const now=Date.now();
+ const start=Date.parse(data.weekStart+'T04:00:00+09:00');
+ if(!shownMeal&&!(start>now))return;
+ // Before Monday breakfast there is no meal index yet. Arm the same
+ // one-shot timer, including when the selected week is far in the future.
+ const day=86400000,local=(now+9*3600000)%day;
+ const next=[4,12,18,24].find(h=>h*3600000>local);
+ const wait=start>now?start-now:next*3600000-local;
+ mealTimer=setTimeout(()=>{refreshAdoptedDay();checkMeal();scheduleMeal();},Math.min(wait,2147483647));
 }
 function recipesMap(){return new Map(deps.recipes.map(r=>[r.id,r.name]));}
 
@@ -934,6 +940,7 @@ function publishDifference(needed=differences.length>0&&!plan?.history,context=d
   weekStart:context?.weekStart,eventId:context?.eventId,documentUrl:location.href},location.origin);
 }
 function renderEffective(){
+ clearTimeout(mealTimer);
  alt.check();
  const sel=selected(),button=q('e3-next'),card=q('e3-primary');
  publishDifference();
