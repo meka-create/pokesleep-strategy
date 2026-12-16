@@ -39,18 +39,23 @@ def verify(browser):
     p.locator('#e3-undo').click()
     p.evaluate("""key=>{
       sessionStorage.cuts='[]';
+      sessionStorage.removeItem('undoDone');
       for(const op of ['setItem','removeItem']){
         const original=Storage.prototype[op];
         Storage.prototype[op]=function(...args){
           original.apply(this,args);
-          if(this===localStorage&&localStorage[key])sessionStorage.cuts=JSON.stringify([...JSON.parse(sessionStorage.cuts),{...localStorage}]);
+          if(this!==localStorage)return;
+          if(localStorage[key])sessionStorage.cuts=JSON.stringify([...JSON.parse(sessionStorage.cuts),{...localStorage}]);
+          // Capture all keys before U3 reload refreshes the event catalog timestamp.
+          if(op==='removeItem'&&args[0]===key)sessionStorage.undoDone=JSON.stringify({...localStorage});
         };
       }
     }""", pending)
     p.locator('#e7-feedback-ok').click()
     p.wait_for_function('k=>JSON.parse(sessionStorage.cuts).length>=2&&!localStorage[k]',arg=pending)
     cuts = p.evaluate('JSON.parse(sessionStorage.cuts)')
-    done = snapshot(p)
+    done = p.evaluate('JSON.parse(sessionStorage.undoDone)')
+    assert pending not in done
     assert cuts[0] != cuts[-1]
     for index, state in enumerate([cuts[0], cuts[-1]]):
         expected = done if index else {k:v for k,v in state.items() if k!=pending}
