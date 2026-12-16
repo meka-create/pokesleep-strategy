@@ -2,8 +2,8 @@
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
 from playwright.sync_api import sync_playwright
-import functools, json, threading, subprocess
-from urllib.parse import quote
+import functools, io, json, mimetypes, threading, subprocess, zipfile
+from urllib.parse import quote, urlsplit
 
 ROOT=Path(__file__).resolve().parents[1]
 class Quiet(SimpleHTTPRequestHandler):
@@ -148,16 +148,22 @@ try:
         assert json.loads(saved_manual)['confirmed']['fields']['field']=='トープ洞窟'
         assert json.loads(saved_manual)['confirmed']['fields']['camp'] is False
 
-        # Reproduce the reported defect against the exact v187 HTML, in a
-        # separate synthetic browser context. The rest of its runtime is unchanged.
-        old_html=subprocess.check_output(['git','show',
-            'bca979532c4ac172f9768039412bfea0639a4a90:app/U3_Strategy_UI_20261109_v50_E7.html'],
-            cwd=ROOT).decode('utf-8')
+        # Use v187 for all local dependencies. Never fall through to current JS.
+        revision='bca979532c4ac172f9768039412bfea0639a4a90'
+        archive=zipfile.ZipFile(io.BytesIO(subprocess.check_output([
+            'git','archive','--format=zip',revision,'app','src','f1','f3','f4','f5'],cwd=ROOT)))
+        def historical(route):
+            path=urlsplit(route.request.url).path.lstrip('/')
+            if path not in archive.NameToInfo:
+                return route.fulfill(status=404)
+            mime=mimetypes.guess_type(path)[0] or 'application/octet-stream'
+            if path.endswith('.js'):
+                mime='application/javascript'
+            route.fulfill(content_type=mime,body=archive.read(path))
         old_context=browser.new_context(timezone_id='Asia/Tokyo',viewport={'width':393,'height':852})
         old_context.route('https://api.github.com/repos/nitoyon/pokesleep-tool/commits/main',remote)
         old_context.route('https://raw.githubusercontent.com/nitoyon/pokesleep-tool/**',remote)
-        old_context.route('**/app/U3_Strategy_UI_20261109_v50_E7.html*',
-                          lambda route:route.fulfill(content_type='text/html',body=old_html))
+        old_context.route(BASE+'**',historical)
         old_page=old_context.new_page()
         old_page.add_init_script('Object.entries('+json.dumps(page.evaluate(
             '()=>Object.fromEntries(Object.entries(localStorage))'),ensure_ascii=False)+
@@ -171,6 +177,7 @@ try:
         assert record(old_page)['confirmed']['fields']['field']=='トープ洞窟'
         assert record(old_page)['confirmed']['revision']!=json.loads(saved_auto)['confirmed']['revision']
         old_context.close()
+        archive.close()
 
         def wait_owner(owner,field):
             page.wait_for_function("""args=>{

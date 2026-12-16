@@ -1570,8 +1570,16 @@ test('Stage7 manual night retains all five rates, carry, X02 and initial F5',()=
  const saved=b.raw();
  assert.equal(b.save5(c,bad).reason,'ADOPTION_EXCLUDED_INDIVIDUAL');
  assert.equal(b.raw(),saved);
+ const fresh=boundBox(A);
+ exclude(fresh,[2]);
+ fresh.storage.setItem(deps.store.SLEEP_GLOBAL,JSON.stringify({version:1,kind:'GLOBAL_MANUAL_SLEEP_V126',
+  revision:'signed',teams:nights.map(t=>t.map(i=>fresh.identity.ids[i]))}));
+ assert.equal(fresh.save4(pre,weekly).status,'ADOPTED');
  assert.equal(b.save5(c,mid).status,'ADOPTED');
- assert.equal(b.save4(pre,weekly).status,'ADOPTED');
+ const protectedState=b.raw(),overwrite=b.save4(pre,weekly);
+ assert.equal(overwrite.status,'BLOCKED');
+ assert.equal(overwrite.reason,'F5_ADOPTION_EXISTS');
+ assert.equal(b.raw(),protectedState);
 });
 test('Stage7 F5 reuses legal nights, replaces excluded nights and preserves ACTIVE',()=>{
  const b=boundBox(A),pre=context(A),c=context(A,MID,field,{autoSleep:true});

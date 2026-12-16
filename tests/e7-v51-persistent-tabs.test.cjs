@@ -10,7 +10,8 @@ const names=['U2_Prep_Local_Ingredients_20261109_v50_E7.html',
 // UI-01: U3 only skips its legacy beforeunload rewrite while a proposal is running.
 // UI02-I01: U2 checks live selection and invalidates stale imports. U3/U4 remain unchanged.
 // 保守15-A: reviewed U3 sleep segment CSS only; U2/U4 pins unchanged.
-const auditedSHA=['c1991783c6912b3f47e79b37ebe666bda5a63623', '5040e79c0888c6793db2819e3481e050a46eb996', 'b4916f3845897285af0fff9914bdee778a5bb1e5'];
+// v197: collection kernel after its clock and skill dependencies on all three tabs.
+const auditedSHA=['fa06a3a23c199d9f78cdf192f02586e33f52f814', '9d982823b2a10312c41969f3c299aca2d2effcb4', '54967ce243621aa2dadb1149da4b5938fa69871d'];
 const gitBlobSHA=text=>{
  const bytes=Buffer.from(text,'utf8');
  return crypto.createHash('sha1').update(Buffer.from('blob '+bytes.length+'\0','utf8')).update(bytes).digest('hex');
@@ -85,12 +86,25 @@ test('E7 v51 manifest uses a persistent app ID with start URL at fast shell',()=
  assert.equal(m.short_name,'作戦室','Android home-screen label');
  assert.equal(m.icons.filter(x=>x.purpose==='maskable').length,2);
 });
-test('E7 v51 preview cache updates online and supports offline, independent of production root',()=>{
+test('E7 v51 offline shell stays within the registered project scope',async()=>{
  const sw=read('../e7-sw-v50.js');
  assert.match(sw,/const CACHE='pokesleep-strategy-root-v[0-9]+'/ );
  assert.match(sw,/'index\.html'/);
  assert.match(sw,/'e7-unified-bridge-v51\.js'/);
- assert.match(sw,/fetch\(event\.request,\{cache:'no-store'\}\)/);
+ const scope='https://example.org/pokesleep-strategy/',listeners={};
+ const cached=new Response('installed');
+ vm.runInNewContext(sw,{URL,Response,self:{registration:{scope},addEventListener:(k,v)=>listeners[k]=v},
+  caches:{open:async()=>({match:async url=>url===scope+'index.html'?cached:undefined})},
+  fetch:()=>{throw Error('offline');}});
+ function dispatch(url){
+  let result;
+  listeners.fetch({request:new Request(url),respondWith:r=>{result=r;}});
+  return result;
+ }
+ assert.equal(await dispatch(scope+'?tab=plan'),cached);
+ assert.equal(dispatch('https://example.org/index.html'),undefined);
+ assert.equal(dispatch(scope+'.installed-sha256'),undefined);
+ assert.equal(dispatch(scope+'unlisted.js'),undefined);
  assert.doesNotMatch(sw,/scope:\s*'\/'/);
  new vm.Script(sw);
 });

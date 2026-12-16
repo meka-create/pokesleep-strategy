@@ -140,7 +140,43 @@ def markers(browser):
     other.goto(ORIGIN+'/e7-manifest-v50.webmanifest')
     v=open_plan(page,fixture(9,BEFORE),BEFORE,True)
     before=read(other)
-    marker=json.dumps(dict(revision='not-committed',ledger=json.loads(before[LEDGER])))
+    # Capture both interruption points from a real sync on a storage copy.
+    marker=v.evaluate("""async()=>{
+      const s=PokeF4CRealStoreV112,box='pokesleep-strategy-e7-box-v1';
+      const original=new Map(Object.entries(localStorage)),mem=new Map(original);
+      const db={get length(){return mem.size},key:i=>[...mem.keys()][i],getItem:k=>mem.get(k)??null,
+        removeItem:k=>mem.delete(k),setItem(k,value){
+          mem.set(k,value);
+          if(k===s.BOX_PENDING)pre=new Map(mem);
+          if(k===box)post=new Map(mem);
+        }};
+      let pre,post;
+      const next=JSON.parse(mem.get(box));
+      next.items.reverse();
+      const deps={crypto,identity:PokeF4CStableBoxIDs};
+      await s.replaceBox(db,mem.get(box),next,next.items.map((_,i)=>next.items.length-1-i),deps,()=>true);
+      const final=new Map(mem),marker=pre.get(s.BOX_PENDING),parsed=JSON.parse(marker);
+      const load=state=>{mem.clear();for(const [k,v] of state)mem.set(k,v)};
+      const equal=state=>mem.size===state.size&&[...state].every(([k,v])=>mem.get(k)===v);
+      if(parsed.ledger.version!==2||parsed.revision!==parsed.ledger.syncRevision||
+         JSON.parse(post.get(box)).syncRevision!==parsed.revision)throw Error('invalid fixture');
+      load(post);
+      s.recoverBox(db,deps.identity);
+      if(!equal(final)||!equal(new Map([...original].map(([k,v])=>
+        [k,k===box||k===s.LEDGER?final.get(k):v]))))throw Error('post-commit recovery');
+      const refs=await s.verifyExistingIdentities(db,next.items,deps);
+      if(refs.status!=='IDENTITIES_READY')throw Error('identity lost');
+      for(const bad of [{...parsed,revision:'wrong'},
+          {...parsed,ledger:{...parsed.ledger,check:'invalid'}}]){
+        load(post);
+        mem.set(s.BOX_PENDING,JSON.stringify(bad));
+        const before=new Map(mem);
+        let rejected=false;
+        try{s.recoverBox(db,deps.identity)}catch(error){rejected=error.message==='INVALID_PENDING_BOX_SYNC'}
+        if(!rejected||!equal(before))throw Error('damaged journal accepted');
+      }
+      return marker;
+    }""")
     lock(other)
     # Same-document marker before the first animation frame, without a storage event.
     v.evaluate("""([k,value])=>{
