@@ -165,7 +165,7 @@
  }
  // Replay the adopted forecast from each supported observation. The
  // observation itself is scoped to the stock snapshot where it was entered.
- function openingSkillState({ctx,previous,initial,old,anchor,anchorIndex,recipes,
+ function openingSkillState({ctx,previous,initial,old,anchor,anchorIndex,recipes,store,
    level70ById,m1Lite,kernel,fieldBonus,event,effectivePot}){
   const potManual=ctx.openingPotExtra!=null,tastyManual=ctx.openingTastyExtra!=null;
   // The previous anchor stores post-meal state. Replay only newly elapsed
@@ -176,7 +176,12 @@
   const defaults=initial&&(anchorIndex===0||breakfastStatus(ctx)==='UNCOOKED')?[200,70]:[0,0];
   const seed=(key,max)=>{
    const v=ctx.actualSkillOrigins?.[key],at=Date.parse(v?.at);
-   return !v?.legacy&&v?.value!=null&&boundedInput(v.value,max)&&at>=from&&at<=anchor?
+   // The first inventory is a collection boundary, not an observation.
+   // Only carry a proven value through an interval without a possible meal.
+   const carry=initial&&at<anchor&&at>=Date.parse(ctx.weekStart+'T04:00:00+09:00')&&
+    (breakfastStatus(ctx)==='UNCOOKED'||breakfastStatus(ctx)===null&&
+     store.skillMealPeriod(v.at)===store.skillMealPeriod(ctx.inventorySavedAt));
+   return !v?.legacy&&v?.value!=null&&boundedInput(v.value,max)&&(at>=from||carry)&&at<=anchor?
     {at,value:v.value}:null;
   };
   const potSeed=seed('potExtra',200),tastySeed=seed('tastyExtra',70);
@@ -269,6 +274,8 @@
    if(initial){
     if(rootRaw!==null||partialRaw!==null)return fail('F5_EXISTING_ADOPTION_REQUIRED');
    }else{
+    if(!deps.store.sameLedger(previous.plan,identity)||!deps.store.sameLedger(rootPlan,identity))
+     return fail('F5_PREVIOUS_PLAN_ROOT_CHANGED');
     if(!rootRaw&&!Number.isInteger(unplanned))return fail('F5_ORIGINAL_ADOPTION_MISSING');
     if(rootRaw&&(rootPlan.kind!=='REAL_BOX_PLAN_V112'||rootPlan.weekStart!==ctx.weekStart||
      rootPlan.eventId!==ctx.eventId||typeof rootPlan.revision!=='string'))
@@ -478,7 +485,7 @@
       foods.reduce((s,f)=>s+r.ingredientCountsPerHelp[f]*demand[f]/totalDemand,0));
     },0);
    }
-   const opening=m1?openingSkillState({ctx,previous,initial,old,anchor,anchorIndex,recipes,
+   const opening=m1?openingSkillState({ctx,previous,initial,old,anchor,anchorIndex,recipes,store:deps.store,
     level70ById,m1Lite:deps.m1Lite,kernel:deps.cookingSkills,fieldBonus,event,effectivePot}):null;
    const active=old[anchorIndex];
    const step=collection.engine(rawById,deps.skillValues,m1?deps.m1Lite:null,deps.cookingSkills,
@@ -917,7 +924,9 @@
     original.eventId!==ctx.eventId||original.revision!==p.rootPlanRevision)||
     p.eventId!==ctx.eventId||p.weekStart!==ctx.weekStart||
     p.sourceCommit!==sourceCommit)return fail('F5_SAVED_OWNER_SOURCE_OR_ROOT_CHANGED');
-   if(original&&!store.planShape(original))return fail('F5_SKILL_HISTORY_UNVERIFIED');
+   if(storage.getItem(store.LEDGER)!==identity.ledgerRevision||
+    storage.getItem('pokesleep-strategy-e7-box-v1')!==identity.boxRaw)return fail('F5_BOX_CHANGED_SINCE_REVIEW');
+   if(!store.sameLedger(p,identity)||original&&(!store.planShape(original)||!store.sameLedger(original,identity)))return fail('F5_SKILL_HISTORY_UNVERIFIED');
    const wrong=shape(p,clock,recipes,false,original);
    if(wrong)return fail(wrong);
    const all=[p.primaryId,...(p.secondaryId===null?[]:[p.secondaryId]),...p.slots.flatMap(w=>w.teamIds)];
@@ -963,7 +972,8 @@
     return fail('F5_BOX_CHANGED_SINCE_REVIEW');
    const old=JSON.parse(currentRoot);
    const baseline=currentPartial?JSON.parse(currentPartial):old;
-   if(old&&!store.planShape(old)||currentPartial&&shape(baseline,clock,recipes,false,old))return fail('F5_SKILL_HISTORY_UNVERIFIED');
+   if(!store.sameLedger(baseline,identity)||old&&(!store.planShape(old)||!store.sameLedger(old,identity))||
+    currentPartial&&shape(baseline,clock,recipes,false,old))return fail('F5_SKILL_HISTORY_UNVERIFIED');
    if(!breakfastAdjustment(baseline,ctx,recipes,ingredients))
     return fail('F5_BREAKFAST_STOCK_RECONFIRM_REQUIRED');
    const translate=team=>team.map(id=>{
@@ -1006,7 +1016,7 @@
     (proposal.eventSourceId?'VERIFIED_EVENT_LIGHTWEIGHT_REFERENCE':'M1_NEUTRAL_LIGHTWEIGHT'):
     proposal.officialEffectsExcluded?'UNBONUSED_EVENT_REFERENCE':'NEUTRAL',
     weeklyEnergyCertified:false,slots,revision:rev(),
-    ...(ctx.inputBasis?{inputBasis:ctx.inputBasis}:{}),
+    ...(ctx.inputBasis?{inputBasis:{...ctx.inputBasis,ledger:identity.ledgerBasis}}:{}),
     ...(identity.rows?store.displaySnapshot(slots,identity,baseline,proposal.anchorIndex,old):{})};
    record.collectionCheck=collection.planCheck(record);
    const issue=shape(record,clock,recipes,currentPartial===null&&currentRoot===null,old);

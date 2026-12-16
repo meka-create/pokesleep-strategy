@@ -27,9 +27,55 @@ const APP_FILES=[
 const FILES=['index.html','e7-manifest-v50.webmanifest',
  ...APP_FILES.map(file=>file.startsWith('../')?file.slice(3):'app/'+file)];
 const allowed=new Set(FILES.map(x=>new URL(x,self.registration.scope).href));
+// Internal to this release's cache. No network manifest or per-hit hashing.
+const indexURL=new URL('index.html',self.registration.scope).href;
+const proofURL=new URL('.installed-sha256',self.registration.scope).href;
+async function digest(response){
+ const hash=await crypto.subtle.digest('SHA-256',await response.arrayBuffer());
+ return Array.from(new Uint8Array(hash),x=>x.toString(16).padStart(2,'0')).join('');
+}
 self.addEventListener('install',event=>{
- event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll([...allowed].map(url=>new Request(url,{cache:'reload'})))));
+ event.waitUntil((async()=>{
+  const cache=await caches.open(CACHE);
+  await cache.addAll([...allowed].map(url=>new Request(url,{cache:'reload',redirect:'error'})));
+  const hashes={};
+  for(const url of allowed){
+   const response=await cache.match(url);
+   if(response?.status!==200||url===indexURL&&
+     !(await response.clone().text()).includes('name="application-version" content="'+CACHE.split('-').pop()+'"'))
+    throw Error('Incomplete release');
+   hashes[url]=await digest(response);
+  }
+  await cache.put(proofURL,Response.json({release:CACHE,hashes}));
+ })());
 });
+const repairs=new Map();
+async function repair(cache,url){
+ const proof=await (await cache.match(proofURL))?.json();
+ if(proof?.release!==CACHE||!proof.hashes?.[url])return;
+ async function verified(asset){
+  const r=await fetch(asset,{cache:'no-store',redirect:'error'});
+  if(r.status!==200||await digest(r.clone())!==proof.hashes[asset]){
+   // Let the usual waiting worker take over only after existing tabs close.
+   self.registration.update().catch(()=>{});
+   return;
+  }
+  return r;
+ }
+ // Even identical version text is insufficient. Pin both the shell and
+ // the requested bytes to the successful installation of this release.
+ const shell=await verified(indexURL);
+ if(!shell)return;
+ const replacement=url===indexURL?shell:await verified(url);
+ if(replacement&&!await cache.match(url))await cache.put(url,replacement);
+}
+async function recover(cache,url){
+ if(!repairs.has(url)){
+  repairs.set(url,repair(cache,url).finally(()=>repairs.delete(url)));
+ }
+ await repairs.get(url);
+ return cache.match(url);
+}
 self.addEventListener('activate',event=>{
  event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(key=>key.startsWith('pokesleep-strategy-root-')&&key!==CACHE)
   .map(key=>caches.delete(key)))).then(()=>self.clients.claim()));
@@ -48,11 +94,9 @@ self.addEventListener('fetch',event=>{
   // The browser activates the next worker after clients of this release close.
   const saved=cache&&await cache.match(canonical.href).catch(()=>null);
   if(saved)return saved;
-  // A network fallback here could splice a newer executable into this release.
-  if(/\.(?:html|js|json)$/.test(canonical.pathname))
-   return new Response('更新を確認できません。すべての作戦室を閉じてから開き直してください。',
-    {status:503,headers:{'Content-Type':'text/plain; charset=utf-8'}});
-  return fetch(event.request,{cache:'no-store'});
+  const restored=cache&&await recover(cache,canonical.href).catch(()=>null);
+  return restored||new Response('通信を確認して再読込してください。復帰しない場合はすべての作戦室を閉じてから開き直してください。',
+   {status:503,headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'}});
  })());
 });
 

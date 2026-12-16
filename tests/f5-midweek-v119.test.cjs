@@ -1476,3 +1476,48 @@ test('19E2-I01 only numerical dust may cross an extra-food integer boundary',()=
   assert(stock.apple>=keep&&Math.abs(stock.apple-keep-free+n)<1e-12);
  }
 });
+
+test('19E3B1-I03 first inventory refresh is not a new observation or a meal',()=>{
+ const stamp=time=>W+'T'+time+'+09:00';
+ const start=stamp('04:10:00');
+ for(const [time,pot,tasty,extra,want] of [
+  ['04:10:00',0,null,{},[0,70]],['04:10:00.001',10,null,{},[10,70]],
+  ['04:11:00',null,0,{},[200,0]],['04:11:00',0,0,{},[0,0]],
+  ['04:11:00',10,null,{openingTastyExtra:0},[10,0]],
+  ['04:11:00',10,null,{openingPotExtra:0},[0,70]],
+  ['04:11:00',10,null,{conditionRevision:'other'},[200,70]],
+  ['07:30:00',10,0,{breakfastStatus:'UNCOOKED'},[10,0]],
+  ['07:30:00',10,20,{breakfastStatus:'COOKED'},[0,0]],
+  ['12:00:00',10,20,{},[0,0]]
+ ]){
+  const {c,storage,run}=initial19(start);
+  assert.equal(store.saveSkills(storage,c,{potExtra:pot,tastyExtra:tasty}).status,'SAVED');
+  const at=stamp(time),next={...c,inventoryRevision:'new',inventorySavedAt:at,clock:clock.build(W,at),...extra};
+  const origins=store.readSkillOrigins(storage,next);
+  for(const v of Object.values(origins))assert.equal(v.at,start);
+  const raw=JSON.stringify(next.inventoryValues);
+  const p=run({...next,actualSkillOrigins:origins});
+  assert.equal(p.status,'PROVISIONAL',p.reason);
+  assert.deepEqual([...p.openingSeed],want,time);
+  assert.equal(JSON.stringify(next.inventoryValues),raw);
+ }
+});
+test('19E3B1-I03 blank returns to automatic, explicit discard removes only its origin',()=>{
+ const {c,run,storage}=initial19(W+'T12:03:00+09:00');
+ const blank={potExtra:null,tastyExtra:null};
+ assert.equal(store.saveSkills(storage,c,{potExtra:10,tastyExtra:0}).status,'SAVED');
+ assert.equal(store.saveSkills(storage,c,blank,['potExtra']).status,'SAVED');
+ const at=W+'T12:05:00+09:00';
+ const next={...c,inventoryRevision:'fresh',inventorySavedAt:at,clock:clock.build(W,at)};
+ const origins=store.readSkillOrigins(storage,next);
+ assert.equal(origins.potExtra.auto,true);
+ assert.equal(store.readSkills(storage,next).potExtra,null);
+ const values=actualSkillOrigins=>[...run({...next,actualSkillOrigins}).openingSeed];
+ assert.deepEqual(values(origins),[10,0]);
+ assert.deepEqual(values({potExtra:{value:10,at,legacy:true},tastyExtra:{value:50,at:W+'T12:06:00+09:00'}}),[0,0]);
+ assert.equal(store.saveSkills(storage,next,blank,['potExtra'],true).status,'SAVED');
+ const cleared=store.readSkillOrigins(storage,next);
+ assert.equal(cleared.potExtra,undefined);
+ assert.equal(cleared.tastyExtra.at,c.inventorySavedAt);
+ assert.deepEqual(values(cleared),[0,0]);
+});

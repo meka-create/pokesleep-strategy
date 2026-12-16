@@ -24,6 +24,9 @@ for (const file of precache) {
   assert(!file.split('/').includes('..'));
   assert(existsSync(new URL(file, root)), file);
 }
+for (const [,src] of entry.matchAll(/<script\s+[^>]*src="([^"]+)"/g)) {
+  assert(precache.includes(src.split('?')[0]), src);
+}
 const proposalWorker = 'app/e7-proposal-worker.js';
 assert(precache.includes(proposalWorker));
 const imports = /importScripts\(([^)]+)\)/.exec(read(proposalWorker))[1];

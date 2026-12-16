@@ -580,7 +580,9 @@ test('S7-I02 empty exclusions match absent settings across empty, populated and 
    await replace(rows,rows.map((_,i)=>i<initial.length?i:null));
    const first=await safe.identities(storage,rows,deps);
    assert.equal(first.status,'IDENTITIES_READY');
-   seed(rows);
+   // Only the optional exclusions field changes. Keep the Box sync marker.
+   const current=JSON.parse(storage.getItem(box));
+   storage.setItem(box,JSON.stringify({...current,...fields}));
    const updated=rows.map(r=>({...r,level:r.level+1})).reverse();
    await replace(updated,rows.map((_,i)=>i).reverse());
    const next=await safe.verifyExistingIdentities(storage,updated,deps);
@@ -588,7 +590,7 @@ test('S7-I02 empty exclusions match absent settings across empty, populated and 
    assert.equal(next.excludedIndices.size,0);
    await replace([],[]);
    assert.equal(JSON.parse(storage.getItem(safe.LEDGER)).ledger.entries.length,0);
-   seed([]);
+   storage.setItem(box,JSON.stringify({...JSON.parse(storage.getItem(box)),...fields}));
    await replace(rows,rows.map(()=>null));
    const readded=await safe.verifyExistingIdentities(storage,rows,deps);
    assert(readded.ids.every(id=>!first.ids.includes(id)));
@@ -665,4 +667,53 @@ test('M15-E: JST meal expiry is read-only; midnight is not expiry; fresh stock a
  assert.equal(safe.saveSkills(storage,before,{potExtra:30,tastyExtra:20}).status,'SAVED');
  assert.deepEqual(pair({...before,clock:week.build(base.weekStart,'2026-11-16T03:59:59+09:00')}),[30,20]);
  assert.deepEqual(pair({...before,clock:week.build(base.weekStart,'2026-11-16T04:00:00+09:00')}),[null,null]);
+});
+
+test('19E3B1-I01 preserve the adopted ledger across edits, reject missing and crossed identities',async()=>{
+ const {storage,storageKeys:{box,ledger,plan},deps,refs}=await undoFixture(false);
+ const data=JSON.parse(storage.getItem(box)),items=data.items;
+ const record=JSON.parse(storage.getItem(ledger));
+ const link={collectionVersion:2,slots:[{teamIds:refs.ids.slice(0,5)}],inputBasis:{ledger:refs.ledgerBasis}};
+ storage.setItem(plan,JSON.stringify(link));
+ const check=()=>safe.verifyExistingIdentities(storage,items,deps);
+ assert.equal((await check()).status,'IDENTITIES_READY');
+ const other=await undoFixture(false);
+ for(const mutation of ['missing','other','swap','digest','revision','downgrade']){
+  const bad=JSON.parse(JSON.stringify(record)),rows=bad.ledger.entries;
+  if(mutation==='swap')[rows[2].id,rows[5].id]=[rows[5].id,rows[2].id];
+  if(mutation==='digest')rows[2].digest='a'.repeat(64);
+  if(mutation==='revision')bad.syncRevision='unknown';
+  if(mutation==='downgrade'){bad.version=1;delete bad.check;}
+  if(mutation==='missing')storage.removeItem(ledger);
+  else if(mutation==='other'){
+   storage.setItem(ledger,other.storage.getItem(ledger));
+   storage.setItem(box,other.storage.getItem(box));
+  }else storage.setItem(ledger,JSON.stringify(bad));
+  const before=[...storage.values];
+  assert.equal((await check()).status,'BLOCKED',mutation);
+  assert.equal((await safe.identities(storage,items,deps)).status,'BLOCKED',mutation);
+  await assert.rejects(safe.replaceBox(storage,storage.getItem(box),data,items.map((_,i)=>i),deps,()=>true));
+  assert.deepEqual([...storage.values],before,mutation);
+  storage.setItem(box,JSON.stringify(data));
+ }
+ storage.setItem(ledger,JSON.stringify(record));
+ assert.equal((await check()).status,'IDENTITIES_READY');
+});
+
+test('19E3B1-I01 shared undo cannot install crossed Box rows or a damaged captured ledger',async()=>{
+ for(const target of ['box','ledger']){
+  const {storage,storageKeys,owner,writes}=await undoFixture(false);
+  const shared=JSON.parse(storage.getItem(safe.SHARED_UNDO)),data=JSON.parse(shared[target]);
+  if(target==='box')data.items[1].level++;
+  else{
+   const rows=data.ledger.entries;
+   [rows[1].id,rows[2].id]=[rows[2].id,rows[1].id];
+  }
+  shared[target]=JSON.stringify(data);
+  writes.find(([k])=>k===storageKeys[target])[2]=shared[target];
+  storage.setItem(safe.SHARED_UNDO,JSON.stringify(shared));
+  const raw=[...storage.values];
+  await assert.rejects(safe.commitUndo(storage,owner,writes),/UNDO_BOX_MISMATCH/);
+  assert.deepEqual([...storage.values],raw);
+ }
 });

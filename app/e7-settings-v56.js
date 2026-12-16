@@ -95,15 +95,24 @@ function validateRecords(records,strictKnown=true){
 async function verifyBackupBox(records){
  const store=window.PokeF4CRealStoreV112;
  const raw=new Map(records.map(r=>[r.key,r.value]));
+ const keys=[...raw.keys()];
+ const snapshot={getItem:key=>raw.get(key)??null,key:i=>keys[i],length:keys.length};
+ const plans=store.identityPlans(snapshot);
+ const invalid=()=>{throw Error('作戦・ボックス・個体台帳の対応を確認できません。');};
+ if(plans.length&&(!raw.has(BOX)||!raw.has(store.LEDGER)))invalid();
  if(!raw.has(BOX))return;
  const box=JSON.parse(raw.get(BOX));
  if(!raw.has(store.LEDGER)&&(!Object.hasOwn(box,'excludedIds')||
   Array.isArray(box.excludedIds)&&!box.excludedIds.length))return;
- const snapshot={getItem:key=>raw.get(key)??null};
- const result=await store.verifyExistingIdentities(snapshot,box.items,{
-  crypto:window.crypto,identity:window.PokeF4CStableBoxIDs});
- if(result.status!=='IDENTITIES_READY')
-  throw Error('ボックスの提案対象外設定と個体情報が一致しません。');
+ const deps={crypto:window.crypto,identity:window.PokeF4CStableBoxIDs};
+ const result=await store.verifyExistingIdentities(snapshot,box.items,deps);
+ if(result.status!=='IDENTITIES_READY')invalid();
+ const undo=JSON.parse(snapshot.getItem(store.SHARED_UNDO));
+ if(undo?.boxCaptured&&plans.some(p=>p.revision===undo.revision&&p.weekStart===undo.weekStart&&p.eventId===undo.eventId)){
+  const captured={...snapshot,getItem:k=>k===BOX?undo.box:k===store.LEDGER?undo.ledger:snapshot.getItem(k)};
+  const previous=await store.verifyExistingIdentities(captured,JSON.parse(undo.box)?.items,deps);
+  if(previous.status!=='IDENTITIES_READY'||previous.ledgerBasis.scope!==result.ledgerBasis.scope)invalid();
+ }
 }
 function same(actual,records){
  const expected=new Map(records.map(r=>[r.key,r.value]));

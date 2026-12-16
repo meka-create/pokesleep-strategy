@@ -9,7 +9,10 @@ const generation='v197/2',reloadMessage='更新を確認できません。すべ
 if(![store,mid,root.PokeCollection,root.PokeF4CAutoV112,root.PokeM1LiteEnergyV128]
  .every(api=>api?.generation===generation)||
  root.frameElement?.id==='view-plan'&&root.parent.strategyGeneration!==generation){
- doc.body.textContent=reloadMessage;
+ // Keep the earlier scripts' DOM references alive while disabling actions.
+ for(const node of doc.body.children)node.hidden=true;
+ doc.body.inert=true;
+ doc.body.prepend(Object.assign(doc.createElement('p'),{textContent:reloadMessage}));
  return;
 }
 if(!store.guardUndoScreen(root))return;
@@ -1405,10 +1408,10 @@ async function propose(){
    const boxUpdated=/^[0-9a-f]{64}$/.test(savedBox)&&savedBox!==live?.box;
    if(activeProposal!==job||!storageReady())return;
    if(changed()){error=stale;return;}
-   const {status,ids,byId,excludedIndices}=bound;
+   const {status,ids,byId,excludedIndices,ledgerBasis}=bound;
    const plans=new Map([store.key('plan',c.weekStart,c.eventId),mid.key(c)].map(k=>[k,inputs.get(k)]));
    result=await runProposal(job,{context:live?{...c,inputBasis:{box:live.box},boxUpdated}:c,options,models:mods,
-    previous:plan,identity:{status,ids,byId,excludedIndices},plans});
+    previous:plan,identity:{status,ids,byId,excludedIndices,ledgerBasis},plans});
   }
   if(activeProposal!==job||!storageReady())return;
   if(changed()){error=stale;return;}

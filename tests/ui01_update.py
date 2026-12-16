@@ -38,11 +38,21 @@ class Site(SimpleHTTPRequestHandler):
 def verify(page,new):
     values=page.evaluate("""async version=>{
       const cache=await caches.open('pokesleep-strategy-root-v'+version);
-      const keys=await cache.keys();
+      const all=await cache.keys();
+      const proof=new URL('.installed-sha256',location).href;
+      const keys=all.filter(k=>k.url!==proof);
+      let record;
+      if(version===197){
+        record=await (await cache.match(proof)).json();
+        if(record.release!=='pokesleep-strategy-root-v197'||keys.some(k=>!record.hashes[k.url]))
+          throw Error('missing release digest');
+      }
       return Promise.all(keys.map(async k=>{
         const bytes=await (await fetch(k.url)).arrayBuffer();
         const hash=await crypto.subtle.digest('SHA-256',bytes);
-        return [new URL(k.url).pathname,Array.from(new Uint8Array(hash),v=>v.toString(16).padStart(2,'0')).join('')];
+        const digest=Array.from(new Uint8Array(hash),v=>v.toString(16).padStart(2,'0')).join('');
+        if(record&&record.hashes[k.url]!==digest)throw Error('incorrect release digest');
+        return [new URL(k.url).pathname,digest];
       }));
     }""",197 if new else 189)
     assert len(values)==(97 if new else 93),len(values)
