@@ -118,10 +118,10 @@ test('M3 F5 diverse candidate uses the same event-adjusted roster as its scoring
  assert.match(f5,/deps\.m1Lite\.withEvent\(roster\.profiles,event/);
 });
 
-test('M3 F4 and F5 validate saved preparation using event-adjusted pot',()=>{
+test('v198 event-adjusted stockpile validation stays in U2',()=>{
  const u3=read('app/e7-f4c-integrated-v112.js');
- assert.match(u3,/const event=deps\.m1Lite\?\.event\(c,deps\.master\)/);
- assert.match(u3,/calc\.catalog\(deps\.recipes,cat,effectivePot,c\.fields\.camp\)/);
+ assert.doesNotMatch(u3,/const event=deps\.m1Lite\?\.event\(c,deps\.master\)/);
+ assert.doesNotMatch(u3,/calc\.catalog\(deps\.recipes,cat,effectivePot,c\.fields\.camp\)/);
  assert.doesNotMatch(u3,/calc\.catalog\(deps\.recipes,cat,c\.player\.pot,c\.fields\.camp\)/);
 });
 

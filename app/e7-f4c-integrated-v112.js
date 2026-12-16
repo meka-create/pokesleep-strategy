@@ -5,7 +5,7 @@
 (function(root){'use strict';
 const doc=root.document,q=id=>doc.getElementById(id);
 const store=root.PokeF4CRealStoreV112,mid=root.PokeF5MidweekV119;
-const generation='v197/2',reloadMessage='更新を確認できません。すべての作戦室を閉じてから開き直してください。';
+const generation='v198/2',reloadMessage='更新を確認できません。すべての作戦室を閉じてから開き直してください。';
 if(![store,mid,root.PokeCollection,root.PokeF4CAutoV112,root.PokeM1LiteEnergyV128]
  .every(api=>api?.generation===generation)||
  root.frameElement?.id==='view-plan'&&root.parent.strategyGeneration!==generation){
@@ -217,60 +217,6 @@ const selected=()=>val('pokesleep-strategy-u3-e3-v1:selected');
   field.button.disabled=pending;
   if(scope&&field.popup.hidden)fillSkills(field,c);
  }
- const prepKey=c=>'pokesleep-strategy-f3-v120:prep:'+c.weekStart+':'+encodeURIComponent(c.eventId);
- function prepPreference(c){
-  const raw=localStorage.getItem(prepKey(c));
-  if(!raw)return {status:'EMPTY'};
-  try{
-   const p=JSON.parse(raw),calc=root.PokeF3StockpileV120;
-   const event=deps.m1Lite?.event(c,deps.master);
-    const effectivePot=event?.status==='EVENT_READY'?
-     Math.floor(c.player.pot*event.potSize+1e-9):null;
-    if(!Number.isSafeInteger(effectivePot)||effectivePot<7||effectivePot>5000)
-     return {status:'BLOCKED',reason:'イベント鍋倍率を確認できません。準備と作戦の条件を再確認してください。'};
-    if(!calc||p?.kind!=='F3_STOCKPILE_PREF_V120'||p.version!==1||
-    p.weekStart!==c.weekStart||p.eventId!==c.eventId||
-    !Array.isArray(p.categories)||p.categories.length<1||p.categories.length>3||
-    new Set(p.categories).size!==p.categories.length||!p.selectedRecipes||
-    !p.allocatedMeals||p.categories.some(cat=>!calc.CATS.includes(cat)||
-     // F3 may hedge all three cooking types before the event's meal is known.
-     // Week-specific F4/F5 priorities are filtered separately below.
-     !calc.catalog(deps.recipes,cat,effectivePot,c.fields.camp)
-      .some(x=>x.id===p.selectedRecipes[cat])||
-     !Number.isSafeInteger(p.allocatedMeals[cat])||
-     p.allocatedMeals[cat]<1||p.allocatedMeals[cat]>21)||
-    (c.fields.food==='all'&&
-     p.categories.reduce((n,cat)=>n+p.allocatedMeals[cat],0)>21))
-    return {status:'BLOCKED',reason:'備蓄レシピまたは食数が現在の条件と一致しません。準備タブで保存し直してください。'};
-    // In BEFORE, F3 targets alone must fit bag capacity. Actual stock stays
-    // independently validated by F4 preflight. The three saved
-    // category dishes are alternatives if only one weekly food can be cooked.
-    // A during-week snapshot is never confused with opening inventory.
-    if(c.clock?.phase==='BEFORE'){
-     const stock={};
-     for(const code of calc.FOODS){
-      const label=deps.master?.ingredients?.[code],n=c.inventoryValues?.[label];
-      if(typeof label!=='string'||!Number.isSafeInteger(n)||n<0||n>10000)
-       return {status:'BLOCKED',reason:'準備の現在庫を照合できません。準備タブで保存し直してください。'};
-      stock[code]=n;
-     }
-     const checked=calc.make({recipes:deps.recipes,categories:p.categories,
-      camp:c.fields.camp,potCapacity:effectivePot,bagCapacity:c.player.bag,
-      preparationMode:c.fields.food==='all'?'ALL_MEALS':'ALTERNATIVE_WEEKLY_FOOD',
-      currentStock:stock,selectedRecipes:p.selectedRecipes,targetMeals:p.allocatedMeals});
-     if(checked.status!=='PROVISIONAL')
-      return {status:'BLOCKED',reason:'準備の料理・食数が現在のバッグ容量に収まりません。準備タブで再設定してください。'};
-    }
-    // F3 bag occupancy above uses ALL saved categories. Only matching
-    // event-week dishes participate in F4/F5 preferences, without edits.
-    const projected=root.PokeM4PrepFoodPreferenceV133?.project({
-     categories:p.categories,selectedRecipes:p.selectedRecipes,
-     targetCounts:p.allocatedMeals,food:c.fields.food});
-    if(projected?.status!=='READY')
-     return {status:'BLOCKED',reason:'備蓄設定のカテゴリ・レシピ・食数を照合できません。'};
-    return projected;
-  }catch(_){return {status:'BLOCKED',reason:'備蓄設定の保存内容を確認してください。'};}
- }
 const instant=()=>{
  const value=new URLSearchParams(location.search).get('previewNow');
  return value&&/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(value)?value+':00+09:00':new Date().toISOString();
@@ -287,8 +233,7 @@ const ctx=(storage=localStorage)=>{
   openingPotExtra:opening.potExtra,
   openingTastyExtra:opening.tastyExtra,
   actualSkillOrigins:store.readSkillOrigins(localStorage,c),
-  breakfastStatus:!breakfastControl.hidden&&breakfastScope===skillScope(c)?breakfastChoice:null,
-  prepPreferenceRevision:localStorage.getItem(prepKey(c))||null};
+  breakfastStatus:!breakfastControl.hidden&&breakfastScope===skillScope(c)?breakfastChoice:null};
 };
 const textNode=(tag,txt,cl)=>{
  const e=doc.createElement(tag);if(txt!==undefined)e.textContent=txt;
@@ -441,51 +386,53 @@ function nav(id,index,cb,week){
   btn.addEventListener('click',()=>cb(d));rootNode.append(btn);
  }
 }
+const altApi=root.PokeAlternativeMeal;
+function altIndex(){
+ return data?.status==='CONTEXT_READY'&&bound&&plan&&!plan.history&&!plan.frozen&&
+  plan.plan?.weekStart===data.weekStart&&plan.plan.eventId===data.eventId?
+  altApi.mealIndex(data.weekStart,instant()):null;
+}
+function altKey(){
+ const idx=altIndex(),sel=selected();
+ if(!idx||!plan.slots[idx]?.recipeId||sel?.id!==data.eventId||sel.weekStart!==data.weekStart)return null;
+ const {player,fields,inventoryRevision,inventorySavedAt,conditionRevision}=data;
+ return JSON.stringify([data.weekStart,data.eventId,idx,plan.plan.revision,inventoryRevision,inventorySavedAt,
+  conditionRevision,player.pot,player.bag,player.bonuses[fields.field],fields]);
+}
+const alt=altApi.create(deps,altKey);
+function addAlternative(section,visible,index,after){
+ const key=altKey();
+ if(!key||!after)return;
+ const button=textNode('button',undefined,'alt-trigger');
+ button.type='button';button.setAttribute('aria-label','代替料理を確認');
+ button.innerHTML='<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 6h15l-4-4m5 12H3l4 4"/></svg>';
+ button.onclick=()=>alt.open(key,data,visible,index,after);
+ section.classList.add('alt-available');
+ // Place the independent button beside the summary, outside details.
+ const row=textNode('div',undefined,'alt-row');
+ row.append(section.lastElementChild,button);section.append(row);
+}
+let mealTimer,shownMeal;
+function checkMeal(){
+ alt.check();
+ if(shownMeal!==altIndex()&&plan&&!plan.history)drawAdoptedDay();
+}
+function scheduleMeal(){
+ clearTimeout(mealTimer);
+ shownMeal=altIndex();
+ if(new URLSearchParams(location.search).has('previewNow'))return;
+ const now=Date.now();
+ const start=Date.parse(data.weekStart+'T04:00:00+09:00');
+ if(!shownMeal&&!(start>now))return;
+ // Before Monday breakfast there is no meal index yet. Arm the same
+ // one-shot timer, including when the selected week is far in the future.
+ const day=86400000,local=(now+9*3600000)%day;
+ const next=[4,12,18,24].find(h=>h*3600000>local);
+ const wait=start>now?start-now:next*3600000-local;
+ mealTimer=setTimeout(()=>{refreshAdoptedDay();checkMeal();scheduleMeal();},Math.min(wait,2147483647));
+}
 function recipesMap(){return new Map(deps.recipes.map(r=>[r.id,r.name]));}
 
-function mealAlignment(visible,c){
- const model=root.PokeM3PlanAlignmentV132;
- if(!visible?.slots||c?.status!=='CONTEXT_READY'||!model?.report)
-  return {status:'BLOCKED',reason:'M3_CONTEXT_MISSING'};
- const event=deps.m1Lite?.event?.(c,deps.master),pref=prepPreference(c);
- if(event?.status!=='EVENT_READY'||pref.status==='BLOCKED')
-  return {status:'BLOCKED',reason:event?.reason||'M3_PREP_CHANGED'};
- const stock=c.clock.phase==='BEFORE'?Object.fromEntries(model.FOOD.map(code=>[
-  code,c.inventoryValues?.[deps.master?.ingredients?.[code]]??0])):null;
- const owned=visible.plan||visible;
- const report=model.report({weekStart:c.weekStart,eventId:c.eventId,
-  planOwner:{weekStart:owned.weekStart,eventId:owned.eventId},
-  slots:visible.slots,recipes:deps.recipes,
-  preference:pref.status==='READY'&&Object.keys(pref.selectedRecipes).length?pref:null,
-  bagCapacity:c.player?.bag,
-  effectivePot:Math.floor(c.player?.pot*event.potSize+1e-9),
-  camp:c.fields.camp,phase:c.clock.phase,currentStock:stock});
- return report.status==='ALIGNMENT_READY'&&pref.status==='READY'?
-  {...report,excludedPrepCategories:pref.excludedCategories,
-   preparedCategories:pref.allCategories,eventFood:pref.eventFood}:report;
-}
-function mealAlignmentMessage(r){
- if(r?.status!=='ALIGNMENT_READY')
-  return '料理と準備目標を照合できません。条件・在庫を確認してください';
- const parts=[];
- if(r.excludedPrepCategories?.length){
-  const names={curry:'カレー',salad:'サラダ',dessert:'デザート'};
-  parts.push('備蓄'+r.preparedCategories.length+'カテゴリは保持。'+
-   'イベント週は'+names[r.eventFood]+'のため、'+
-   r.excludedPrepCategories.map(cat=>names[cat]).join('・')+
-   'の備蓄は週間料理の優先指定に含めません');
- }
- if(r.preferenceStatus==='READY'){
-  if(r.match==='EXACT')parts.push('準備指定の料理・食数に一致（'+r.matched+'食）');
-  else parts.push('準備指定'+r.target+'食のうち一致'+r.matched+
-   '食／不足'+r.missing+'食／対象外・追加'+r.outside+
-   '食。生産見込みによる備蓄目標控除は料理・食数の一致時のみ');
-  if(!r.bagCompatible)parts.push('準備目標は現在のバッグ容量を超過');
- }
- if(r.emptyMeals>0)parts.push('21食中'+r.emptyMeals+'食は料理未計画');
- if(r.pastForecastWindows>0)parts.push('過去の料理は採用時の予測であり実績未確認');
- return parts.join('。');
-}
 function drawSlots(parent,visible,day){
  parent.replaceChildren();if(!visible)return;
  const known=recipesMap(),rows=visible.slots.slice(1+day*4,5+day*4);
@@ -521,47 +468,6 @@ function drawSlots(parent,visible,day){
    // Past and active F5 windows are unobserved forecasts, not a safe
    // current meal decision. Display advisory reserves only for future
    // windows or a pre-event full-week proposal.
-   // Optional capacity-only preview when the PREVIOUS collected party has
-   // a verified Cooking Power-Up S individual. Never infer actual casts.
-   if(!visible.history&&w.recipeId&&w.windowPhase!=='PAST_FORECAST_ONLY'&&
-    w.windowPhase!=='ACTIVE_REMAINDER'&&
-    root.PokeM2PotScenariosV130?.evaluate){
-    const idx=1+day*4+offset;
-    const prior=visible.slots[idx-1]?.teamIndices||[];
-    const event=deps.m1Lite?.event?.(data,deps.master);
-    const skill='Cooking Power-Up S',maxLevel=deps.skillValues?.maxLevel?.(skill);
-    const levels=event?.status==='EVENT_READY'?prior.map(i=>data?.privateBoxRows?.[i])
-     .filter(row=>row?.mainSkill==='料理パワーアップS'&&
-      Number.isSafeInteger(row.skillLevel)&&row.skillLevel>=1&&row.skillLevel<=maxLevel)
-     .map(row=>{
-      const source=deps.master.species?.find(p=>p.name===row.pokemon);
-      if(source?.skill!==skill)return 0;
-      const extra=deps.m1Lite.skillLevelBonus({
-       pokemonType:source.type,skillSpecialty:source.specialty
-      },event);
-      return Math.min(maxLevel,row.skillLevel+extra);
-     }):[];
-    const skillLevel=Math.max(0,...levels);
-    if(skillLevel>0&&
-     Number.isSafeInteger(data?.player?.pot)&&
-     typeof data?.fields?.camp==='boolean'){
-     const result=root.PokeM2PotScenariosV130.evaluate({
-      basePot:data.player.pot,skillLevel,
-      day:w.day,camp:data.fields.camp,
-      eventPotMultiplier:event.potSize,
-      foodMode:data.fields.food,recipes:deps.recipes
-     },{cookingSkills:deps.cookingSkills,skillValues:deps.skillValues});
-     if(result.status==='SCENARIOS_READY'&&result.changed){
-      const capacities=result.rows.map(x=>x.casts+'回 '+x.capacity).join(' / ');
-      const unlocked=result.rows.slice(1).flatMap(x=>x.unlocked.slice(0,1)
-       .map(y=>x.casts+'回で「'+y.name+'」が容量上可能'));
-      notes.append(textNode('p','鍋拡張の参考（料理パワーアップS Lv.'+
-       skillLevel+'・発動した場合のみ）：'+capacities+
-       (unlocked.length?'。'+unlocked.join('／'):'')+
-       '。必要食材・実際の発動は未確認。','hint'));
-     }
-    }
-   }
    if(w.windowPhase!=='PAST_FORECAST_ONLY'&&
      w.windowPhase!=='ACTIVE_REMAINDER'){
      const after=reserve?.status==='RESERVES_READY'?
@@ -602,6 +508,9 @@ function drawSlots(parent,visible,day){
     details.append(textNode('summary',name,'meal'),notes);
     section.append(details);
    }else section.append(textNode('div',name,'meal'));
+   const index=1+day*4+offset;
+   if(parent===q('slots')&&visible===plan&&w.recipeId&&index===altIndex())
+    addAlternative(section,visible,index,reserve?.afterByWindow?.[index]);
   }
   parent.append(section);
  }
@@ -677,9 +586,6 @@ function drawReview(){
  if(!draft)return;
  const note=q('review-dialog')?.querySelector('.review-note');
  drawEnergy(note,draft);
- const alignment=mealAlignment(draft,data);
- if(note&&alignment.status!=='ALIGNMENT_READY')
-  note.append(textNode('p',mealAlignmentMessage(alignment),'forecast-warning'));
  if(note&&draft.officialEffectsExcluded)
   note.append(textNode('p','未確認のイベント効果あり','forecast-warning'));
  if(note&&draft.slots.some(slot=>slot.slot==='sleep'&&
@@ -690,7 +596,7 @@ function drawReview(){
   unmodeled[itemAt(Number(id.slice(1)))?.pokemon])).filter(Boolean));
  if(note&&present.size)note.append(textNode('p',[...present].join('・')+'は予測に未反映','forecast-warning'));
  const adopt=q('review-adopt');
- adopt.disabled=alignment.status!=='ALIGNMENT_READY';
+ adopt.disabled=false;
  adopt.textContent=draft.eventOmissions?.length?'未反映の補正を了承して採用':'この作戦を採用';
  nav('review-day-nav',reviewDay,day=>{reviewDay=day;drawReview();});
  drawSlots(q('review-slots'),viewForDraft(),reviewDay);
@@ -728,6 +634,7 @@ function syncTargetDay(sel=selected()){
  targetDay=next;return true;
 }
 function drawAdoptedDay(){
+ scheduleMeal();alt.check();
  q('day-label').textContent=DAYS[targetDay]+'曜日';
  q('day-date').textContent=dateOf(targetDay);
  nav('day-nav',targetDay,day=>{syncTargetDay();targetDay=day;drawAdoptedDay();});
@@ -812,25 +719,18 @@ async function inputBasis(c,refs){
   prepTasty:c.preparationSkillBasis?.[2],
   pot:canonicalInput([c.openingPotExtra,c.actualSkillOrigins?.potExtra??null]),
   tasty:canonicalInput([c.openingTastyExtra,c.actualSkillOrigins?.tastyExtra??null]),
-  preference:(()=>{
-   if(!c.prepPreferenceRevision)return null;
-   try{
-    const p=JSON.parse(c.prepPreferenceRevision);
-    return canonicalInput([p.categories,p.selectedRecipes,p.allocatedMeals]);
-   }catch(_){return c.prepPreferenceRevision;}
-  })()
  };
 }
 const futureDays=c=>deps.weekClock.editableSleepDays(c.clock);
 const inputLabels={box:'ボックス',stock:'食材在庫',event:'イベント条件',player:'プレイヤー情報',
  mode:'睡眠編成モード',sleep:'睡眠編成',prepPot:'開始前の鍋拡張',prepTasty:'開始前の料理チャンス',
- pot:'鍋拡張',tasty:'料理チャンス',preference:'備蓄設定'};
+ pot:'鍋拡張',tasty:'料理チャンス'};
 const playerKey='pokesleep-strategy-e7-player-v1';
 const raw=k=>localStorage.getItem(k);
 function eventInputKeys(c){
  const suffix=c.weekStart+':'+encodeURIComponent(c.eventId);
- const preferences=prepKey(c),base='pokesleep-strategy-u3-e3-v1:'+suffix+':';
- return {settings:base+'plan',conditions:base+'conditions',preferences,
+ const base='pokesleep-strategy-u3-e3-v1:'+suffix+':';
+ return {settings:base+'plan',conditions:base+'conditions',
   stock:deps.scope.scopedKey(c.weekStart,c.eventId),prep:store.key('prep-skills',c.weekStart,c.eventId),
   actual:store.key('actual-skills',c.weekStart,c.eventId),undo:store.key('undo',c.weekStart,c.eventId)};
 }
@@ -839,7 +739,7 @@ function undoWriter(c){
  const setting=val(keys.settings);
  const local={settings:{eventInfo:setting?.eventInfo,autoSleep:setting?.autoSleep},
   stock:raw(keys.stock)??JSON.stringify(deps.scope.read(localStorage,c.weekStart,c.eventId)),
-  conditions:raw(keys.conditions),preferences:raw(keys.preferences),
+  conditions:raw(keys.conditions),
   prep:raw(keys.prep),actual:raw(keys.actual),inventoryAt:c.inventorySavedAt};
  const shared={boxCaptured:false,sleep:raw(store.SLEEP_GLOBAL),player:raw(playerKey)};
  const undoBefore=raw(keys.undo),sharedBefore=raw(store.SHARED_UNDO);
@@ -924,7 +824,6 @@ function undoOffer(){
    ...(resetEvent?[[keys.conditions,base.conditions]]:[])]);
   if(resetEvent&&resetMode)labels.push(inputLabels.mode);
  }
- if(isDifferent('preference'))propose('preference',[[keys.preferences,base.preferences]]);
  const planned=['prepPot','prepTasty'].filter(isDifferent);
  if(planned.length){
   const defaults=store.PREPARATION_SKILLS,previous=JSON.parse(base.prep);
@@ -1001,7 +900,7 @@ function sameSkillAfterMealBoundary(saved,live,anchorValue){
 function changedInputs(adopted,live,c){
  const saved=adopted.inputBasis;
  if(!saved)return [];
- const keys=['box','stock','event','player','mode','prepPot','prepTasty','preference'];
+ const keys=['box','stock','event','player','mode','prepPot','prepTasty'];
  const changes=keys.filter(k=>saved[k]!==live[k]);
  if(saved.exclusions!==live.exclusions&&!changes.includes('box'))changes.push('box');
  const anchor=Date.parse(live.inventoryAt),before=Date.parse(saved.inventoryAt);
@@ -1041,6 +940,8 @@ function publishDifference(needed=differences.length>0&&!plan?.history,context=d
   weekStart:context?.weekStart,eventId:context?.eventId,documentUrl:location.href},location.origin);
 }
 function renderEffective(){
+ clearTimeout(mealTimer);
+ alt.check();
  const sel=selected(),button=q('e3-next'),card=q('e3-primary');
  publishDifference();
  q('e3-undo').hidden=!differences.length||Boolean(plan?.history);
@@ -1076,7 +977,7 @@ function renderEffective(){
  flash(error||planningEventNote(data),Boolean(error));
 }
 function dataFingerprint(c){
- return JSON.stringify([c?.status,c?.eventId,c?.weekStart,c?.prepPreferenceRevision,c?.conditionRevision,
+ return JSON.stringify([c?.status,c?.eventId,c?.weekStart,c?.conditionRevision,
   c?.inventoryRevision,c?.inventorySavedAt,c?.inventoryValues,c?.clock?.phase,c?.openingPotExtra,c?.openingTastyExtra,c?.actualSkillOrigins,c?.breakfastStatus,
   c?.preparationSkillBasis,c?.autoSleep,c?.fields,c?.player,c?.savedBerrySetup,c?.previousCarryRevision,
   c?.privateBoxRows,val(sleepBoxKey)?.excludedIds,localStorage.getItem(store.LEDGER),
@@ -1389,9 +1290,7 @@ async function propose(){
   const mods=await models();
   if(activeProposal!==job||!storageReady())return;
   if(changed()){error=stale;return;}
-  const pref=prepPreference(c);
-  if(pref.status==='BLOCKED'){error=pref.reason;return;}
-  const options={manualNights:sleep,weeklyOptimization:true,prepPreference:pref.status==='READY'?pref:null};
+  const options={manualNights:sleep,weeklyOptimization:true};
   let result;
   if(!during){
    if(!c.autoSleep&&sleep?.some(team=>team?.some(i=>!eligibleIndices.has(i)))){
@@ -1467,9 +1366,6 @@ async function adopt(){
   const partial=draft.stage==='F5_REMAINING_V119';
   let c=await preflight(partial);
   if(!current()||!c)return;
-   if(mealAlignment(draft,c).status!=='ALIGNMENT_READY'){
-    error='料理と準備目標の条件が変更されました。作戦を再提案してください。';return;
-   }
    if(c.weekStart!==draft.weekStart||c.eventId!==draft.eventId||
    c.conditionRevision!==draft.conditionRevision||
    c.inventoryRevision!==draft.inventoryRevision)
@@ -1791,6 +1687,8 @@ doc.addEventListener('click',e=>{
   });
 },false);
 root.addEventListener('storage',e=>{
+ if(!e.key||data?.weekStart&&[sleepSelectedKey,playerKey,store.key('plan',data.weekStart,data.eventId),
+   mid.key(data),eventInputKeys(data).stock,eventInputKeys(data).conditions].includes(e.key))alt.clear();
  // Use the notification as well as live values: another tab may already
  // have cleared the journal by the time this event is delivered.
  if(!e.key||e.key===store.UNDO_PENDING||e.key===store.BOX_PENDING)invalidateProposal();
@@ -1803,12 +1701,13 @@ root.addEventListener('storage',e=>{
  }
  refresh();
 });
-root.addEventListener('e7-calculation-input-saved',refresh);
+root.addEventListener('e7-calculation-input-saved',()=>{alt.check();refresh();});
 // The shell already dispatches pageshow on plan-tab activation. The local
 // minute check also covers standalone U3 and a continuously open PWA;
 // visibility recovery covers Android timer throttling without a reload.
-root.addEventListener('pageshow',()=>{refreshAdoptedDay();refresh();});
+root.addEventListener('pageshow',()=>{alt.check();refreshAdoptedDay();refresh();});
 function refreshBoundary(){
+ checkMeal();
  const picked=selected();
  if(picked?.id===data?.eventId&&picked?.weekStart===data?.weekStart&&data?.clock){
   const clock=deps.weekClock.build(picked.weekStart,instant());

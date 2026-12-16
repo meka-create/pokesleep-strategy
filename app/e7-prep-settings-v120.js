@@ -173,7 +173,7 @@
    targetMeals:saved?.allocatedMeals??saved?.targetMeals});
  }
  function preview(){if(!editing||!valid)return null;const input=build();
-  return {input,result:calculate(input)};}
+  let result;return {input,get result(){return result??=calculate(input);}};}
  function line(parent,cls,text){
   const el=document.createElement('span');el.className=cls||'';
   el.textContent=text;parent.append(el);return el;

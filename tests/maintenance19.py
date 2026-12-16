@@ -20,7 +20,7 @@ with sync_playwright() as pw:
         assert not version.is_visible()
         page.locator('#e7-settings-close').click()
         page.evaluate("E7Settings.open('backup')")
-        assert version.text_content() == page.locator('meta[name=application-version]').get_attribute('content') == 'v197'
+        assert version.text_content() == page.locator('meta[name=application-version]').get_attribute('content') == 'v198'
         assert version.evaluate("e=>getComputedStyle(e).fontSize") == '12px'
         title, label, close = [page.locator('#e7-'+name).bounding_box()
                                for name in ('settings-title','running-version','settings-close')]
@@ -44,14 +44,14 @@ with sync_playwright() as pw:
         request.close()
     server.RequestHandlerClass = unavailable
     assert page.evaluate("""async()=>{
-      const cache=await caches.open('pokesleep-strategy-root-v197');
+      const cache=await caches.open('pokesleep-strategy-root-v198');
       const file='app/e7-proposal-worker.js';
       return await cache.delete(file)&&(await fetch(file)).status===503;
     }""")
     server.RequestHandlerClass = handler
     context.set_offline(False)
     assert page.evaluate("""async()=>{
-      const cache=await caches.open('pokesleep-strategy-root-v197');
+      const cache=await caches.open('pokesleep-strategy-root-v198');
       const {hashes}=await (await cache.match('.installed-sha256')).json();
       for(const file of ['app/e7-proposal-worker.js','index.html','f4/f4-c-auto-v112.js']){
         await cache.delete(file);

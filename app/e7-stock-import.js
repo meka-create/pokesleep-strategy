@@ -27,16 +27,16 @@ function combine(frames,keys,fileCount){
  return keys.map(id=>seen.get(id)??0);
 }
 
-function bind({inputs,snapshot,apply}){
- const panel=document.querySelector('#stock-images');
- const picker=document.querySelector('#stock-files');
- const status=document.querySelector('#stock-status');
- const cancel=document.querySelector('#stock-cancel');
+function bind({inputs,snapshot,apply,prefix='stock-',state,validate}){
+ const panel=document.querySelector('#'+prefix+'images');
+ const picker=document.querySelector('#'+prefix+'files');
+ const status=document.querySelector('#'+prefix+'status');
+ const cancel=document.querySelector('#'+prefix+'cancel');
  const items=inputs.map(i=>({id:i.dataset.key,path:i.closest('.food').querySelector('img').getAttribute('src')}));
  const retry='食材を確認できません。バッグ全体を撮り直すか、手入力してください。';
  let active=null;
 
- function stop(message=''){
+ function stop(message='',failed=false){
   if(active){
    clearTimeout(active.timer);
    active.worker.terminate();
@@ -44,16 +44,18 @@ function bind({inputs,snapshot,apply}){
   }
   cancel.hidden=true;
   status.textContent=message;
+  state?.(false,failed);
  }
  function start(files){
   stop();
   if(!files.length)return;
   try{
    const before=snapshot();
+   state?.(true,false);
    const worker=new Worker('e7-stock-worker.js');
    const job={worker};
    active=job;
-   const fail=()=>{if(active===job)stop(retry);};
+   const fail=()=>{if(active===job)stop(retry,true);};
    job.timer=setTimeout(fail,30000);
    worker.onerror=e=>{e.preventDefault();fail();};
    worker.onmessageerror=fail;
@@ -63,6 +65,7 @@ function bind({inputs,snapshot,apply}){
      if(!panel.open||snapshot()!==before)return stop('入力や保存内容が変わったため、読み取りを中止しました。');
      if(!data||data.error)throw Error('scan');
      const values=combine(data.frames,items.map(item=>item.id),files.length);
+     if(validate&&!validate(values,data.frames))throw Error('capacity');
      stop();
      apply(values);
      panel.open=false;
@@ -72,7 +75,7 @@ function bind({inputs,snapshot,apply}){
    cancel.hidden=false;
    status.textContent='読み取り中…';
    worker.postMessage({files,items});
-  }catch{stop(retry);}
+  }catch{stop(retry,true);}
  }
  picker.addEventListener('change',()=>{
   const files=Array.from(picker.files);

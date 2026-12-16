@@ -413,10 +413,6 @@
    }
    if(![78,81].includes(input.recipes.length)||input.eventSource!==null)
     return fail('RECIPE_OR_EVENT_SOURCE_INVALID');
-   if(options.prepPreference){
-     input.preferredRecipes=options.prepPreference.selectedRecipes;
-     input.preferredMealCounts=options.prepPreference.targetCounts;
-    }
    // Retain original p IDs for manual nights and carry, outside daytime selection.
    if(ctx.excludedIndices?.size){
     input.automaticProfiles=deps.roster.automatic(input.profiles,ctx.excludedIndices);
@@ -460,7 +456,6 @@
     return {pair,result,...ranked};
    }
    const compareEnergy=(a,b)=>
-    (input.preferredRecipes?(b.result.preferredAchieved||0)-(a.result.preferredAchieved||0):0)||
     b.score-a.score||b.result.energyExpected-a.result.energyExpected||
     Number(Boolean(a.solo))-Number(Boolean(b.solo))||
     a.pair.join('|').localeCompare(b.pair.join('|'));
@@ -537,12 +532,11 @@
      night.team.join('|')!==nights[day].map(i=>'p'+i).join('|'))
      return fail('DAYTIME_HEALER_OR_SLEEP_POLICY');
    }
-   return Object.freeze({status:'PROVISIONAL',generation:'v197/2',
+   return Object.freeze({status:'PROVISIONAL',generation:'v198/2',
     stage:'F4_C_INTEGRATED_V112',eventId:ctx.eventId,weekStart:ctx.weekStart,
     sourceCommit:prepared.sourceCommit,
     conditionRevision:ctx.conditionRevision,inventoryRevision:ctx.inventoryRevision,
     planningBasis:JSON.stringify([ctx.fields,ctx.player,ctx.savedBerrySetup??null,ctx.autoSleep,null,
-      ...(ctx.prepPreferenceRevision?[ctx.prepPreferenceRevision]:[]),
   ...(ctx.preparationSkillBasis?[ctx.preparationSkillBasis]:ctx.openingPotExtra?[ctx.openingPotExtra]:[])]),
     openingSeed:[input.openingPotExtra??0,input.openingTastyExtra??0],
     selectedPrimary:win.pair[0],selectedSecondary:win.pair[1],
@@ -555,7 +549,6 @@
     healerRecoveryProxyPoints:win.recoveryProxyPoints,
     healerCoverageScenario:win.coverage,
     expectedEnergy:win.result.energyExpected,
-    ...(input.preferredRecipes?{preferredMealsExpected:win.result.preferredAchieved??0}:{}),
     ingredientMagnetReferenceExpected:win.result.ingredientMagnetReferenceExpected||0,
     ingredientMagnetUnpricedExpected:win.result.ingredientMagnetUnpricedExpected||0,
     rankingEnergyProxy:win.score,
@@ -577,6 +570,6 @@
      '20食材/81料理の限定探索。主副ヒーラーのきのみと回復を含む参考シナリオ'});
   }catch(_){return fail('INVALID_INTEGRATED_PROPOSAL_INPUT');}
  }
- return Object.freeze({generation:'v197/2',favorites,propose,rankingScore,selectNight,
+ return Object.freeze({generation:'v198/2',favorites,propose,rankingScore,selectNight,
   assessHealer,healerPairQuality,collectPair,shortlistHealerPairs,soloHealerCandidates,plannedDaytimeRecovery});
 });

@@ -225,10 +225,12 @@ test('v176 real legal Sandslash: F4 and F5 credit a meal, preserve ordinary stoc
  assert.equal(meals(weekly).length,1);
  assert(f4.energyForecast.instant.meal>0&&f4.energyForecast.instant.meal<217857.3);
  const goal={selectedRecipes:{salad:book.id},targetCounts:{salad:1}};
- const preferred=full(setup(sd,PRE,28),false,{}, {prepPreference:goal}).result;
- const expectedGoal=meals(preferred).reduce((counts,w)=>counts+(w.foodChance??1)*(w.potChance??1),0);
- close(preferred.preferredMealsExpected,Math.min(1,expectedGoal));
- assert(preferred.preferredMealsExpected>0);
+ for(const prepPreference of [goal,{}, {selectedRecipes:{curry:'missing'},targetCounts:{curry:21}},'broken']){
+  const preferred=full(setup(sd,PRE,28),false,{}, {prepPreference}).result;
+  assert.equal(preferred.preferredMealsExpected,undefined);
+  assert.deepEqual(preferred.slots,baseline.slots);
+  close(preferred.expectedEnergy,baseline.expectedEnergy);
+ }
  const mid=remaining(setup(sd,sunday,28));
  const [f5]=meals(mid);
  assert.equal(meals(mid).length,1);
@@ -635,14 +637,13 @@ test('H05-01 adopted F4 solo plan to rooted F5 with the same applied event',()=>
     assert.equal(next.slots[i].recipeId,proposal.slots[i].recipeId);
    }
    const [one,two]=trace.pop();
-   const expectedSolo=one&&(!two||one.score>=two.score&&
-    (one.preferredAchieved>two.preferredAchieved||one.preferredAchieved===two.preferredAchieved&&one.score>two.score));
+   const expectedSolo=one&&(!two||one.score>two.score);
    assert.equal(next.selectedSecondary===null,Boolean(expectedSolo));
    const event=deps.m1Lite.event(live,deps.master);
    const adjusted=deps.m1Lite.withEvent([...profiles(cookingBox,false,types).values()],event,deps.skillValues).profiles;
    const byId=new Map(adjusted.map(p=>[p.id,p]));
    const summary=x=>x&&({primary:x.primary,secondary:x.secondary,score:x.score,
-    magnet:x.winner.magnetReference,goal:x.preferredAchieved,recovery:x.recoveryProxyPoints,
+    magnet:x.winner.magnetReference,recovery:x.recoveryProxyPoints,
     energy:x.winner.slots.reduce((acc,w)=>{
      for(const k of ['berry','meal','skill'])acc[k]+=w.energyForecast.instant[k]+w.energyForecast.spread[k];
      return acc;
@@ -1022,15 +1023,17 @@ test('X02 Bagon is collected before midnight replacement and can enable salad_29
   assert(evening.team.includes('p2'));
   assert.equal(plan.slots[24].team.includes('p2'),stay);
   assert.equal(ctx.inventoryValues[deps.master.ingredients.potato],13);
-  const target=w=>w.recipeId==='salad_29'?(w.foodChance??1)*(w.potChance??1):0;
-  const goal=plan.slots.slice(23).reduce((sum,w)=>sum+target(w),0);
-  close(plan.preferredMealsExpected,Math.min(1,goal));
+  assert.equal(plan.preferredMealsExpected,undefined);
+  const plain=remaining(ctx,null,undefined,true,{manualNights,extraFoodRerank});
+  assert.deepEqual(plan.slots,plain.slots);
+  close(plan.expectedRemainingEnergy,plain.expectedRemainingEnergy);
   assert.equal(evening.energyForecast.taps.at(-1)[0],6);
   if(f===field&&!extraFoodRerank){
    assert(evening.energyForecast.spread.berry>0);
    const r=profiles(items).get('p2').ratesByTeammateBonus[0];
    close(6*3600/(r.helpSeconds*.45)*r.ingredientCountsPerHelp.potato,3.147722043258168);
-   assert.equal(target(morning),1);
+   assert.equal(morning.recipeId,'salad_29');
+   assert.equal((morning.foodChance??1)*(morning.potChance??1),1);
    close(morning.energyForecast.instant.meal,43302.4);
   }
  }

@@ -111,17 +111,17 @@ test('M3: shared M1 recipe/cooking energy model under verified dish bonus',()=>{
  assert.match(f4,/input\.m1Event\.dish/);
  assert.match(f5,/fieldBonus,event\.dish,w\.day/);
 });
-test('M3: UI and offline assets use one report without adding a storage sidecar',()=>{
+test('M3: historical report remains outside v198',()=>{
  const strategy=read('app/U3_Strategy_UI_20261109_v50_E7.html');
  const ui=read('app/e7-f4c-integrated-v112.js');
  const sw=read('e7-sw-v50.js');
- assert.match(strategy,/f4-m3-plan-alignment-v132\.js/);
- assert.match(ui,/function mealAlignment\(visible,c\)/);
- assert.match(ui,/mealAlignment\(draft,data\)/);
+ assert.doesNotMatch(strategy,/f4-m3-plan-alignment-v132\.js/);
+ assert.doesNotMatch(ui,/function mealAlignment\(visible,c\)/);
+ assert.doesNotMatch(ui,/mealAlignment\(draft,data\)/);
  assert.doesNotMatch(ui,/mealAlignment\(plan,data\)/);
- assert.match(ui,/if\(mealAlignment\(draft,c\)\.status!=='ALIGNMENT_READY'\)/);
+ assert.doesNotMatch(ui,/if\(mealAlignment\(draft,c\)\.status!=='ALIGNMENT_READY'\)/);
  assert.match(ui,/fingerprint!==dataFingerprint\(ctx\(\)\)/);
- assert.match(ui,/targetMeals:p\.allocatedMeals/);
- assert.match(sw,/'\.\.\/f4\/f4-m3-plan-alignment-v132\.js'/);
+ assert.doesNotMatch(ui,/targetMeals:p\.allocatedMeals/);
+ assert.doesNotMatch(sw,/'\.\.\/f4\/f4-m3-plan-alignment-v132\.js'/);
  assert.doesNotMatch(read('f4/f4-m3-plan-alignment-v132.js'),/localStorage|setItem\(/);
 });

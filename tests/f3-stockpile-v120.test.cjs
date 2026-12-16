@@ -73,7 +73,7 @@ test('time-aware deficit never borrows post-meal production',()=>{
  assert.equal(p.status,'PROVISIONAL');assert.equal(p.goals.apple,16);
  assert.equal(Calc.requiredOpeningStock({meals:[{apple:10}],yields:[]}).status,'BLOCKED');
 });
-test('UI, source, event deletion and F4/F5 recipe priorities are connected',()=>{
+test('v198 keeps preparation ownership and removes weekly preferences',()=>{
  const read=p=>fs.readFileSync(path.join(__dirname,'..',p),'utf8');
  const ui=read('app/U2_Prep_Local_Ingredients_20261109_v50_E7.html');
  assert.match(ui,/e7-prep-settings-v120\.js/);
@@ -95,10 +95,10 @@ test('UI, source, event deletion and F4/F5 recipe priorities are connected',()=>
  assert.match(goal,/ctx\.draft\?\.selectedRecipes/);
  const del=read('app/e7-event-delete-v71.js');
  assert.match(del,/F3_STOCKPILE_PREF_V120/);
- const f4=read('f4/f4-c-healer-search-v100.js');
- assert.match(f4,/preferredMealCounts/);
+ const f4=read('f4/f4-c-auto-v112.js');
+ assert.doesNotMatch(f4,/preferredMealCounts|prepPreference/);
  const f5=read('f5/f5-midweek-v119.js');
- assert.match(f5,/remainingBudget/);
+ assert.doesNotMatch(f5,/remainingBudget|prepPreference/);
  const store=read('f4/f4-c-real-storage-v112.js');
- assert.match(store,/prepPreferenceRevision/);
+ assert.doesNotMatch(store,/prepPreferenceRevision/);
 });

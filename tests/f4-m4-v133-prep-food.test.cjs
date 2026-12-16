@@ -69,7 +69,7 @@ test('M4 v133: malformed saved targets cannot be used to bypass safety guards',(
   assert.equal(bad.status,'BLOCKED',JSON.stringify(patch));
  }
 });
-test('M4 v133: F3 goals and F4/F5 entry points use projected preferences, without modifying original F3 key',()=>{
+test('M4 v133: preferences belong to preparation only',()=>{
  const f3=read('app/e7-f3-prep-goals-v88.js');
  const ui=read('app/e7-f4c-integrated-v112.js');
  const f4=read('f4/f4-c-auto-v112.js');
@@ -78,14 +78,7 @@ test('M4 v133: F3 goals and F4/F5 entry points use projected preferences, withou
  const sw=read('e7-sw-v50.js');
  assert.doesNotMatch(f3,/chosenCategories\.some\(c=>c!==fields\.food\)/);
  assert.doesNotMatch(ui,/c\.fields\.food!=='all'&&c\.fields\.food!==cat/);
- assert.match(ui,/PokeM4PrepFoodPreferenceV133\?\.project/);
- assert.match(ui,/targetMeals:p\.allocatedMeals/,'all F3 targets still checked against bag');
- assert.match(ui,/excludedPrepCategories/);
- assert.match(ui,/preference:pref\.status==='READY'&&Object\.keys\(pref\.selectedRecipes\)\.length/);
- assert.match(f4,/input\.preferredRecipes=options\.prepPreference\.selectedRecipes/);
- assert.match(f5,/const pref=deps\.prepPreference\?\.selectedRecipes/);
- const p=html.indexOf('f3-m4-food-preference-v133.js'),u=html.indexOf('e7-f4c-integrated-v112.js');
- assert(p>0&&u>p,'projector must load before the UI');
- assert.match(sw,/'\.\.\/f3\/f3-m4-food-preference-v133\.js'/);
+ assert.doesNotMatch(ui+f4+f5,/prepPreference|PokeM4PrepFoodPreference|excludedPrepCategories/);
+ assert.doesNotMatch(html+sw,/f3-m4-food-preference/);
  assert.doesNotMatch(read('f3/f3-m4-food-preference-v133.js'),/localStorage|setItem\(/);
 });
