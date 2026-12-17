@@ -790,7 +790,7 @@
    const priorEventOmissions=[...new Set([
     ...(previous?.plan?.priorEventOmissions??[]),...(previous?.plan?.eventOmissions??[])])];
    return Object.freeze({
-    status:'PROVISIONAL',generation:'v199/2',stage:'F5_REMAINING_V119',weekStart:ctx.weekStart,
+    status:'PROVISIONAL',generation:'v200/2',stage:'F5_REMAINING_V119',weekStart:ctx.weekStart,
     eventId:ctx.eventId,sourceCommit:roster.sourceCommit,
     conditionRevision:ctx.conditionRevision,inventoryRevision:ctx.inventoryRevision,
     inventorySavedAt:ctx.inventorySavedAt,planningBasis:basis(ctx),
@@ -936,7 +936,7 @@
     return fail('F5_PROPOSAL_CONTEXT_CHANGED');
    const freshness=anchorIssue(clock,Date.parse(proposal.inventorySavedAt));
    if(freshness)return fail(freshness.reason,freshness.inventoryIssue);
-   if(proposal.generation!=='v199/2'||store.generation!==proposal.generation)return fail('RELEASE_MISMATCH');
+   if(proposal.generation!=='v200/2'||store.generation!==proposal.generation)return fail('RELEASE_MISMATCH');
    if(proposal.initial===true&&breakfastStatus(ctx)!==proposal.breakfastStatus)
     return fail('F5_PROPOSAL_CONTEXT_CHANGED');
    const currentRoot=storage.getItem(oldKey(store,ctx));
@@ -1063,5 +1063,5 @@
    return checked;
   }catch(_){return fail('F5_ADOPTION_FAILED_WITHOUT_CONFIRMED_SAVE');}
  }
- return Object.freeze({generation:'v199/2',key,reference,read,adopt,shape,energySummary,elapsedForecast,canConfirmBreakfast,anchorIssue});
+ return Object.freeze({generation:'v200/2',key,reference,read,adopt,shape,energySummary,elapsedForecast,canConfirmBreakfast,anchorIssue});
 });

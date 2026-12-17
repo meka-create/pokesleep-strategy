@@ -5,7 +5,7 @@
 (function(root){'use strict';
 const doc=root.document,q=id=>doc.getElementById(id);
 const store=root.PokeF4CRealStoreV112,mid=root.PokeF5MidweekV119;
-const generation='v199/2',reloadMessage='更新を確認できません。すべての作戦室を閉じてから開き直してください。';
+const generation='v200/2',reloadMessage='更新を確認できません。すべての作戦室を閉じてから開き直してください。';
 if(![store,mid,root.PokeCollection,root.PokeF4CAutoV112,root.PokeM1LiteEnergyV128]
  .every(api=>api?.generation===generation)||
  root.frameElement?.id==='view-plan'&&root.parent.strategyGeneration!==generation){
@@ -392,16 +392,15 @@ function altIndex(){
   plan.plan?.weekStart===data.weekStart&&plan.plan.eventId===data.eventId?
   altApi.mealIndex(data.weekStart,instant()):null;
 }
-function altKey(){
- const idx=altIndex(),sel=selected();
+function altKey(idx=altIndex()){
+ const sel=selected();
  if(!idx||!plan.slots[idx]?.recipeId||sel?.id!==data.eventId||sel.weekStart!==data.weekStart)return null;
  const {player,fields,inventoryRevision,inventorySavedAt,conditionRevision}=data;
  return JSON.stringify([data.weekStart,data.eventId,idx,plan.plan.revision,inventoryRevision,inventorySavedAt,
   conditionRevision,player.pot,player.bag,player.bonuses[fields.field],fields]);
 }
 const alt=altApi.create(deps,altKey);
-function addAlternative(section,visible,index,after){
- const key=altKey();
+function addAlternative(section,visible,index,after,key){
  if(!key||!after)return;
  const button=textNode('button',undefined,'alt-trigger');
  button.type='button';button.setAttribute('aria-label','代替料理を確認');
@@ -433,7 +432,19 @@ function scheduleMeal(){
 }
 function recipesMap(){return new Map(deps.recipes.map(r=>[r.id,r.name]));}
 
+let renderedMealScope;
 function drawSlots(parent,visible,day){
+ // Keep only the native disclosure state across refreshes of the same adopted
+ // day. Rebuild the contents from the current plan, including any warnings.
+ const expanded=new Set();
+ if(parent===q('slots')){
+  const saved=visible?.plan;
+  const scope=saved&&JSON.stringify([saved.weekStart,saved.eventId,saved.revision,day,!!visible.history,!!visible.frozen]);
+  if(scope&&scope===renderedMealScope){
+   for(const d of parent.querySelectorAll('details.meal-details[open]'))expanded.add(d.closest('.slot').dataset.slot);
+  }
+  renderedMealScope=scope;
+ }
  parent.replaceChildren();if(!visible)return;
  const known=recipesMap(),rows=visible.slots.slice(1+day*4,5+day*4);
  // Compute from the selected plan only. No live inventory, future harvest,
@@ -465,11 +476,11 @@ function drawSlots(parent,visible,day){
     notes.append(textNode('p',w.potChance===1?'鍋拡張が必要。調理前にゲーム内の容量を確認してください。':
      '鍋容量の成立見込み '+(pct===0?'1%未満':pct===100?'99%超':pct+'%')+'。容量不足ならこの料理を見送る想定。','hint'));
    }
-   // Past and active F5 windows are unobserved forecasts, not a safe
-   // current meal decision. Display advisory reserves only for future
-   // windows or a pre-event full-week proposal.
-   if(w.windowPhase!=='PAST_FORECAST_ONLY'&&
-     w.windowPhase!=='ACTIVE_REMAINDER'){
+   // The meal clock can still point to yesterday's dinner in a past F5 window.
+   // Only the adopted current recipe shares the alternative meal's exception.
+   const index=1+day*4+offset;
+   const currentKey=parent===q('slots')&&visible===plan&&w.recipeId&&index===altIndex()?altKey(index):null;
+   if(currentKey||(w.windowPhase!=='PAST_FORECAST_ONLY'&&w.windowPhase!=='ACTIVE_REMAINDER')){
      const after=reserve?.status==='RESERVES_READY'?
      reserve.afterByWindow[1+day*4+offset]:null;
     if(!after){
@@ -506,11 +517,10 @@ function drawSlots(parent,visible,day){
    if(notes.childElementCount){
     const details=textNode('details',undefined,'meal-details');
     details.append(textNode('summary',name,'meal'),notes);
+    if(expanded.has(w.slot))details.open=true;
     section.append(details);
    }else section.append(textNode('div',name,'meal'));
-   const index=1+day*4+offset;
-   if(parent===q('slots')&&visible===plan&&w.recipeId&&index===altIndex())
-    addAlternative(section,visible,index,reserve?.afterByWindow?.[index]);
+   if(currentKey)addAlternative(section,visible,index,reserve?.afterByWindow?.[index],currentKey);
   }
   parent.append(section);
  }

@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="application-version" content="v199">
+<meta name="application-version" content="v200">
 <meta name="theme-color" content="#101a29"><meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="manifest" href="e7-manifest-v50.webmanifest?v=20261112-v77-app-label"><link rel="stylesheet" href="app/e7-settings-v56.css"><title>ポケスリ作戦室</title>
 <style>
@@ -316,7 +316,7 @@ const explicit=new URLSearchParams(location.search).get('tab');
 // A v196 controller can fall back to a newer index when one cache entry
 // is missing. Do not open a view or run recovery until it identifies itself.
 document.body.inert=true;
-const generation='v199/2';
+const generation='v200/2';
 const controller=navigator.serviceWorker?.controller;
 const compatible=new Promise(resolve=>{
  if(!controller)return resolve(true);
