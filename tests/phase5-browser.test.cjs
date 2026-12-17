@@ -27,3 +27,6 @@ browserTest('Phase 5 Chromium: alternative meal (phase5_alt.py)',
   'phase5_alt.py', 'ALT browser PASS', 135000);
 browserTest('Phase 5 Chromium: standalone U2 F5 interrupted UNDO (phase5_f5_undo.py)',
   'phase5_f5_undo.py', 'standalone U2 F5 journal before/after write and reload PASS', 225000);
+// Reuse the fail-closed runner. All two-tab and week-boundary cases share one Chromium.
+browserTest('6-D Chromium: event registration, two-tab conflicts and Worker adoption',
+  'phase6_events.py', '6-D event browser PASS', 630000);

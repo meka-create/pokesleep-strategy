@@ -1808,3 +1808,36 @@ test('v196 F4 and F5 split normal and full-pocket berries across the morning bou
   }
  }
 });
+
+test('6-D D01: real F4 and Sunday F5 screen salad_46 at 99 and reject it without expansion',()=>{
+ const f='シアンの砂浜';
+ for(const at of [PRE,'2026-12-13T18:00:00+09:00']){
+  const ctx=context(A,at,f,{autoSleep:true,openingPotExtra:0,openingTastyExtra:0,fields:{field:f,source:null,camp:true,food:'salad'},
+   player:{bag:800,pot:33,bonuses:{[f]:50}}});
+  const coffee=deps.recipes.find(r=>r.id==='salad_46');
+  for(const [k,n] of Object.entries(coffee.requirements))ctx.inventoryValues[deps.master.ingredients[k]]=n;
+  const screens=[];
+  const diversity={...deps.diversity,selectTeams(input){
+   assert.equal(input.potCapacity,33);
+   assert.equal(input.camp,true);
+   assert.equal(input.recipes.find(r=>r.id===coffee.id).size,100);
+   const limits=[];
+   const drawModel={...input.drawModel,potLimit(...args){
+    const cap=deps.m1Lite.potLimit(...args);
+    if(args[1])limits.push(cap);
+    return cap;
+   }};
+   const out=deps.diversity.selectTeams({...input,drawModel});
+   if(input.independent){
+    assert.deepEqual(limits,[99]);
+    assert(out.strategies.cooking.length);
+    screens.push(out.strategies);
+   }
+   return out;
+  }};
+  const plan=at===PRE?full(ctx,true,{diversity}).result:remaining(ctx,null,undefined,true,{diversity});
+  assert.equal(plan.status,'PROVISIONAL',plan.reason);
+  assert(screens.length>0);
+  assert(!plan.slots.some(w=>w.recipeId===coffee.id));
+ }
+});

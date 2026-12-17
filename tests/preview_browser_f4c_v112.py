@@ -816,12 +816,13 @@ def main():
         assert updated[0]==copied[0] and updated[1]!=copied[1] and updated[1:]==[updated[1]]*6
         assert page.evaluate('k=>JSON.parse(localStorage.getItem(k))',partial_key)==partial
         page.locator('#auto-sleep').click()
-        assert page.locator('#sleep-open').is_disabled()
+        # Mode changes commit asynchronously under the shared storage lock.
+        expect(page.locator('#sleep-open')).to_be_disabled()
         assert page.locator('#auto-sleep').get_attribute('aria-pressed')=='true'
         assert page.locator('.sleep-modes').evaluate(sleep_segment_check)
         page.locator('#manual-sleep').click()
+        expect(page.locator('#manual-sleep')).to_have_attribute('aria-pressed','true')
         expect(page.locator('#sleep-change')).to_be_enabled()
-        assert page.locator('#manual-sleep').get_attribute('aria-pressed')=='true'
         assert page.locator('.sleep-modes').evaluate(sleep_segment_check)
         page.locator('#sleep-open').click()
         assert not errors,errors

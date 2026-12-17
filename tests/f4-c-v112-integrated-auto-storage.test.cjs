@@ -277,10 +277,50 @@ test('adoption replaces pN refs with stable opaque IDs and validates owner/revis
   boxRaw:'{"version":1,"items":[]}',ledgerRevision:'{"version":1}'};
  const made=safe.createRecord(c,proposal,identity);
  assert.equal(made.status,'PLAN_READY',made.reason);
- assert(made.plan.slots.every(s=>s.teamIds.every(x=>x.startsWith('f4c_'))));
+ const formal=ref=>{
+  assert.match(ref,/^p(?:0|[1-9]\d*)$/);
+  const id=identity.ids[Number(ref.slice(1))];
+  assert.match(id,/^f4c_/);
+  return id;
+ };
+ function checkRefs(plan){
+  assert.equal(plan.primaryId,formal(proposal.selectedPrimary));
+  assert.equal(plan.secondaryId,proposal.selectedSecondary===null?null:formal(proposal.selectedSecondary));
+  assert.equal(plan.slots.length,proposal.slots.length);
+  plan.slots.forEach((s,i)=>assert.deepEqual(Array.from(s.teamIds),
+   Array.from(proposal.slots[i].team,formal)));
+  const body=JSON.stringify(plan);
+  assert(!body.includes('TEST_')&&!body.includes('nickname'));
+  // Check the digest by value. Its base-36 digits can legitimately include p0.
+  assert.equal(plan.collectionCheck,host.PokeCollection.planCheck(plan));
+  const {collectionCheck,...record}=plan;
+  function inspect(value){
+   if(typeof value==='string')assert.doesNotMatch(value,/^p\d+$/);
+   else if(value&&typeof value==='object')for(const [key,item] of Object.entries(value)){
+    assert.doesNotMatch(key,/^p\d+$/);
+    inspect(item);
+   }
+  }
+  inspect(record);
+ }
  assert.equal(made.plan.slots[0].teamIds.length,0);
- const body=JSON.stringify(made.plan);
- assert(!body.includes('TEST_')&&!body.includes('nickname')&&!body.includes('p0'));
+ checkRefs(made.plan);
+ // Exercise the previously failing revision and its adjacent millisecond.
+ for(const revision of ['1797503520075','1797503520076']){
+  const plan={...made.plan,revision};
+  plan.collectionCheck=host.PokeCollection.planCheck(plan);
+  checkRefs(plan);
+ }
+ for(const change of [
+  p=>p.primaryId='p0',p=>p.secondaryId='p1',p=>p.slots[1].teamIds[0]='p2',
+  p=>p.primaryId=opaque(99),p=>p.unexpected='p3',p=>p.unexpected='TEST_0',p=>p.nickname='x'
+ ]){
+  const plan=structuredClone(made.plan);
+  change(plan);
+  // A valid checksum must not mask an invalid reference.
+  plan.collectionCheck=host.PokeCollection.planCheck(plan);
+  assert.throws(()=>checkRefs(plan),assert.AssertionError);
+ }
  const raw=new Map([
  ['pokesleep-strategy-e7-box-v1',identity.boxRaw],
  [safe.LEDGER,identity.ledgerRevision]
@@ -291,6 +331,7 @@ test('adoption replaces pN refs with stable opaque IDs and validates owner/revis
   Array.from({length:78},(_,i)=>({id:'recipe'+i})),c.clock);
  assert.equal(read.status,'ADOPTED',read.reason);
  assert.equal(read.slots.length,29);
+ checkRefs(JSON.parse(raw.get(safe.key('plan',c.weekStart,c.eventId))));
  const altered={...c,inventoryRevision:'stock-new'};
  const stale=safe.readPlan(storage,altered,identity,'a'.repeat(40),
   Array.from({length:78},(_,i)=>({id:'recipe'+i})),c.clock);
