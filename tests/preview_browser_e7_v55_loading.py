@@ -1,110 +1,142 @@
-"""E7 v55: a short load must never flash text; a real wait must remain visible."""
+"""E7 v55: control the shell clock independently of real iframe response time."""
 import functools
 import threading
-import time
+from datetime import datetime, timedelta, timezone
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
+BOX = '/app/U4_Box_Preview_20261109_v50_E7.html'
+PLAN = '/app/U3_Strategy_UI_20261109_v50_E7.html'
+
 
 class Quiet(SimpleHTTPRequestHandler):
-    slow_box = False
     def do_GET(self):
-        # Delay on the threaded HTTP server, never in Playwright's route
-        # callback: blocking that callback would stall the test event loop.
-        if Quiet.slow_box and self.path.split('?', 1)[0].endswith(
-            '/U4_Box_Preview_20261109_v50_E7.html'
-        ):
-            time.sleep(2.2)
+        gate = self.server.gates.get(self.path.split('?', 1)[0])
+        if gate and not gate.wait(timeout=30):
+            return self.send_error(504)
         super().do_GET()
+
     def log_message(self, *args):
         pass
 
-server = ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(Quiet, directory=str(ROOT)))
-threading.Thread(target=server.serve_forever, daemon=True).start()
-base = f'http://127.0.0.1:{server.server_port}/'
+
 trace_script = """
 (() => {
   if (window !== window.top) return;
   window.__loadingTrace = [];
-  const install = () => {
+  document.addEventListener('DOMContentLoaded', () => {
     const status = document.getElementById('status');
-    if (!status) return;
     const record = () => window.__loadingTrace.push({
-      at: Math.round(performance.now()),
+      at: performance.now(),
       hidden: status.hidden,
-      message: status.dataset.showMessage
+      message: status.dataset.showMessage,
+      tab: document.documentElement.dataset.activeTab
     });
     new MutationObserver(record).observe(status, {
       attributes: true, attributeFilter: ['hidden','data-show-message']
     });
     record();
-  };
-  if (document.readyState === 'loading')
-    document.addEventListener('DOMContentLoaded', install, {once:true});
-  else install();
+  }, {once:true});
 })();
 """
 
+
+def check_box(browser, slow):
+    context = browser.new_context(viewport={'width':393, 'height':852},
+                                  timezone_id='Asia/Tokyo', service_workers='block')
+    context.add_init_script(script=trace_script)
+    page = context.new_page()
+    errors = []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    server.gates = {BOX: threading.Event(), PLAN: threading.Event()}
+    # Freeze before navigation. The shell arms its own timer and the observer
+    # takes its first sample at the same virtual instant, even on a busy host.
+    start = datetime(2026, 11, 15, tzinfo=timezone.utc)
+    page.clock.install(time=start)
+    page.clock.pause_at(start + timedelta(minutes=1))
+    status = page.locator('#status')
+    message = status.locator('span')
+
+    def trace():
+        return page.evaluate('window.__loadingTrace')
+
+    def overlay():
+        assert status.evaluate("""s=>{
+          const r=s.getBoundingClientRect(), v=document.querySelector('#view-box').getBoundingClientRect();
+          const style=getComputedStyle(s);
+          return !s.hidden && style.opacity==='1' && style.visibility==='visible' &&
+            style.backgroundColor.startsWith('rgb(') &&
+            r.width>0 && r.height>0 && r.left<=v.left && r.right>=v.right &&
+            r.top<=v.top && r.bottom>=v.bottom;
+        }"""), trace()
+
+    def box_ready():
+        assert status.is_hidden() and status.get_attribute('data-show-message') == 'false', trace()
+        assert page.locator('#view-box').is_visible() and page.locator('#view-plan').is_hidden()
+        assert page.locator('html').get_attribute('data-active-tab') == 'box'
+
+    try:
+        page.goto(base + '?tab=box', wait_until='domcontentloaded')
+        overlay()
+        initial = trace()
+        first = next(i for i, x in enumerate(initial) if not x['hidden'])
+        armed = initial[first]
+        assert armed['message'] == 'false', initial
+        assert message.is_hidden(), trace()
+        page.clock.run_for(349 if slow else 100)
+        overlay()
+        assert message.is_hidden() and not any(x['message'] == 'true' for x in trace()), trace()
+        if slow:
+            # Allow ample time after the boundary, not a deadline at 350 ms.
+            page.clock.run_for(651)
+            overlay()
+            assert message.is_visible(), trace()
+            samples = trace()
+            shown = [x for x in samples if not x['hidden'] and x['message'] == 'true']
+            assert shown and shown[0]['at'] - armed['at'] >= 350, samples
+        held = trace()
+        assert all(not x['hidden'] for x in held[first:]), held
+        server.gates[BOX].set()
+        status.wait_for(state='hidden', timeout=20000)
+        box_ready()
+        completed = trace()
+        done = next(i for i, x in enumerate(completed) if i > first and x['hidden'])
+        if not slow:
+            assert completed[done]['at'] - armed['at'] < 350, completed
+            # Visit a pending tab and return before its response or notice.
+            page.locator('#tab-plan').click()
+            assert status.is_visible() and page.locator('#view-box').is_hidden()
+            page.clock.run_for(100)
+            page.locator('#tab-box').click()
+            box_ready()
+            page.clock.run_for(500)
+            box_ready()
+        server.gates[PLAN].set()
+        if not slow:
+            page.frame_locator('#view-plan').locator('#event-details').wait_for(state='attached')
+        page.clock.run_for(1000)
+        box_ready()
+        samples = trace()
+        assert all(x['hidden'] for x in samples[done:] if x['tab'] == 'box'), samples
+        assert not any(x['message'] == 'true' for x in samples[done if slow else 0:]), samples
+        assert not errors, errors
+        print('slow' if slow else 'short', samples)
+    finally:
+        for gate in server.gates.values():
+            gate.set()
+        context.close()
+
+
+server = ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(Quiet, directory=str(ROOT)))
+threading.Thread(target=server.serve_forever, daemon=True).start()
+base = f'http://127.0.0.1:{server.server_port}/'
 try:
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True, args=['--no-sandbox', '--disable-dev-shm-usage'])
-
-        # A delayed cold tab load still keeps the opaque safety overlay, but
-        # the accessible loading text appears only when delay exceeds 350ms.
-        context = browser.new_context(viewport={'width':393, 'height':852},
-                                      timezone_id='Asia/Tokyo', service_workers='block')
-        context.add_init_script(script=trace_script)
-        page = context.new_page()
-        errors = []
-        page.on('pageerror', lambda error: errors.append(str(error)))
-
-        Quiet.slow_box = True
-        page.goto(base + '?tab=box', wait_until='commit')
-        status = page.locator('#status')
-        page.wait_for_function("""()=>{
-          const s=document.getElementById('status');
-          return !!s && !s.hidden && s.dataset.showMessage==='false';
-        }""", timeout=12000)
-        page.wait_for_timeout(110)
-        assert status.get_attribute('data-show-message') == 'false', 'Loading text flashed immediately'
-        page.wait_for_function("""()=>{
-          const s=document.getElementById('status');
-          return !!s && !s.hidden && s.dataset.showMessage==='true';
-        }""", timeout=12000)
-        assert page.evaluate("window.__loadingTrace.some(x=>!x.hidden&&x.message==='true')"), \
-               'A genuinely slow load must show its loading explanation'
-        page.wait_for_function("""()=>!!document.getElementById('status') && document.getElementById('status').hidden &&
-          document.documentElement.dataset.activeTab==='box'""", timeout=20000)
-        assert status.get_attribute('data-show-message') == 'false', 'Timer not reset on load completion'
-        Quiet.slow_box = False
-
-        # Rapid tab changes must cancel the old pending timer.
-        page.locator('#tab-plan').click()
-        page.locator('#tab-box').click()
-        page.wait_for_timeout(420)
-        assert status.is_hidden(), 'Stale loading overlay returned after quick navigation'
-        assert status.get_attribute('data-show-message') == 'false'
-        assert not errors, errors
-        context.close()
-
-        # Test a warm/local fast start without request throttling: the
-        # message should never become visible, even for a single frame.
-        quick = browser.new_context(viewport={'width':393, 'height':852},
-                                    timezone_id='Asia/Tokyo', service_workers='block')
-        quick.add_init_script(script=trace_script)
-        fast = quick.new_page()
-        fast_errors = []
-        fast.on('pageerror', lambda error: fast_errors.append(str(error)))
-        fast.goto(base + '?tab=box', wait_until='commit')
-        fast.wait_for_function("""()=>!!document.getElementById('status') && document.getElementById('status').hidden &&
-          document.documentElement.dataset.activeTab==='box'""", timeout=20000)
-        assert fast.locator('#status').get_attribute('data-show-message') == 'false'
-        assert not fast.evaluate("window.__loadingTrace.some(x=>!x.hidden&&x.message==='true')"), \
-               'Loading message flickered during fast startup'
-        assert not fast_errors, fast_errors
-        quick.close()
+        check_box(browser, True)
+        check_box(browser, False)
         browser.close()
 finally:
     server.shutdown()
