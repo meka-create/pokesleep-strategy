@@ -1057,9 +1057,13 @@ function e6UpdateFieldArt(){
  if(file)card.style.setProperty('--field-art','url("https://meka-create.github.io/pokesleep-priority/assets/'+file+'")');
  else card.style.removeProperty('--field-art');
 }
-let priorWeekInputs=null;
+let priorWeekInputs=null,manualFoodBeforeAll=null;
+function setEventFood(value){
+ $('#event-food').value=value;
+ refreshSelect('event-food');
+}
 function syncEventControls(){
- priorWeekInputs=null;
+ priorWeekInputs=null;manualFoodBeforeAll=null;
  $('#event-start').value=eventStartBeforeChange=eventInfo.start;
  $('#event-field').value=eventInfo.field;$('#event-food').value=eventInfo.food;
  setSwitch('event-camp',eventInfo.camp);
@@ -1106,6 +1110,9 @@ $('#event-source-select').addEventListener('change',()=>{
  if(!id){
   const date=$('#event-start').value;
   if(validWeek(date)&&e7TryRecall({weekStart:date,id:'manual:'+date},populateEventOptions))return;
+  if(currentEventChoice()?.foodAll)
+   setEventFood(manualFoodBeforeAll?.start===date?manualFoodBeforeAll.food:'');
+  manualFoodBeforeAll=null;
   pendingEventSource=null;
   sourceRepair=null;
   manualSourceRequested=Boolean(eventInfo.source);
@@ -1118,19 +1125,22 @@ $('#event-source-select').addEventListener('change',()=>{
   // A saved event is navigation, not a new draft or an implicit F2 update.
   // Restore the native/custom selector before checking unsaved changes.
   if(e7TryRecall({weekStart:source.start,id:source.id},populateEventOptions))return;
-  const before=$('#event-start').value;
+  const before=$('#event-start').value,previous=currentEventChoice();
+  if(!e3Selected&&before!==source.start)priorWeekInputs=null;
+  // Preserve only a manual draft from this week, never an automatic "all".
+  if(!source.foodAll||before!==source.start)manualFoodBeforeAll=null;
+  else if(!previous)manualFoodBeforeAll={start:before,food:$('#event-food').value};
   const sameSaved=source.id===eventInfo.source?.id&&source.start===eventInfo.start;
    sourceRepair=null;
    pendingEventSource=sameSaved&&source.upstreamRevision===eventInfo.source?.upstreamRevision?
     null:structuredClone(source);
   manualSourceRequested=false;
   $('#event-start').value=eventStartBeforeChange=source.start;
-  if(source.foodAll)$('#event-food').value='all';
+  if(source.foodAll)setEventFood('all');
+  else if(previous?.foodAll||before&&before!==source.start)setEventFood('');
   if(before&&before!==source.start){
-   // A new event must not inherit old field/food; known all-category override is safe.
-   $('#event-food').value=source.foodAll?'all':'';
    $('#event-field').value='';
-   refreshSelect('event-food');refreshSelect('event-field');
+   refreshSelect('event-field');
   }
  }
  showBerrySetup();
@@ -1618,6 +1628,14 @@ function eventBlockers(){
        $('#event-start').value=previous;
        e7RefreshEventActions();
       }))return;
+   if(!e3Selected&&date!==previous){
+    // Keep the manual food only for reversal to its original draft week.
+    if(!pendingEventSource&&validWeek(previous))priorWeekInputs??={start:previous,food:$('#event-food').value};
+    if(pendingEventSource?.foodAll)setEventFood(pendingEventSource.start===date?'all':'');
+    else if(priorWeekInputs?.start===date){
+     setEventFood(priorWeekInputs.food);priorWeekInputs=null;
+    }else if(previous||priorWeekInputs)setEventFood('');
+   }
    if(e3Selected&&date!==previous&&validWeek(date)){
     // Clear inherited values before editing. Returning to the saved week
     // restores the original form, including berry choices.
@@ -1629,10 +1647,10 @@ function eventBlockers(){
       showBerrySetup(true);priorWeekInputs=null;
      }else applySavedBerryEntry();
     }else{
-     priorWeekInputs??={field:$('#event-field').value,food:$('#event-food').value,
+     if(!pendingEventSource)priorWeekInputs??={field:$('#event-field').value,food:$('#event-food').value,
       berries:[...BERRY_IDS,'e6-ex-effect'].map(key=>[key,$('#'+key).value])};
      $('#event-field').value='';
-     $('#event-food').value=pendingEventSource?.foodAll?'all':'';
+     $('#event-food').value=pendingEventSource?.foodAll&&pendingEventSource.start===date?'all':'';
     }
     refreshSelect('event-field');refreshSelect('event-food');
    }
@@ -1653,7 +1671,25 @@ function registrationTarget(){
  const ended=E1.phaseForEvent({weekStart,id},nowInJapan()+':00+09:00')==='ENDED';
  return {weekStart,id,source,ended};
 }
-function saveEventConditions(basis,target){
+// Compare the draft independently of the persisted editor basis. A new
+// request supersedes queued clicks, even if both target the same owner.
+let eventRequestId=0;
+function eventDraft(){
+ return JSON.stringify([formEventInfo(),$('#event-food').value,switchOn('event-camp'),
+  readBerryEntry(),manualSourceRequested,!!pendingEventSource,!!sourceRepair,manualFoodBeforeAll,priorWeekInputs]);
+}
+function beginEventRequest(){
+ return {id:++eventRequestId,basis:editorBasis(),draft:eventDraft()};
+}
+function draftUnchanged(request,action){
+ if(request.id!==eventRequestId)return false;
+ if(request.draft===eventDraft())return true;
+ showToast('入力内容が変更されたため、'+action+'を中止しました。もう一度操作してください。',true);
+ return false;
+}
+function saveEventConditions(request,target){
+ if(!draftUnchanged(request,'保存'))return;
+ const {basis}=request;
  if(!PokeF4CRealStoreV112.guardUndoScreen(window))return;
  const live=registrationTarget();
  if(!live||e3Selected&&live.weekStart!==eventStartBeforeChange){
@@ -1792,8 +1828,8 @@ function saveEventConditions(basis,target){
 }
 // Share the save lock with condition repair, adoption and input undo.
 $('#event-save').onclick=async()=>{
- const basis=editorBasis(),target=JSON.stringify(registrationTarget());
- try{await PokeF4CRealStoreV112.boxLock(()=>saveEventConditions(basis,target));}
+ const request=beginEventRequest(),target=JSON.stringify(registrationTarget());
+ try{await PokeF4CRealStoreV112.boxLock(()=>saveEventConditions(request,target));}
  catch(_){showToast('イベント条件を保存できませんでした。再読み込みして確認してください。',true);}
 };
 
@@ -1934,7 +1970,7 @@ function e7TryRecall(selection,restoreControl){
 async function e7OpenSavedEvent(selection){
  // Revalidate immediately before switching: storage may have changed
  // since the month was painted by another browser tab.
- const basis=editorBasis();
+ const request=beginEventRequest(),{basis}=request;
  const item=e7SavedEvents().find(e=>e.selection.weekStart===selection.weekStart&&
   e.selection.id===selection.id);
  if(!item){showToast('保存データを確認できません。イベントは切り替えませんでした。',true);renderE7Calendar();return;}
@@ -1948,15 +1984,18 @@ async function e7OpenSavedEvent(selection){
  // A delayed confirmation must not save a departing stale form.
  let previous;
  try{
-  await PokeF4CRealStoreV112.boxLock(()=>{
+  const opened=await PokeF4CRealStoreV112.boxLock(()=>{
    if(!editorCurrent(basis)||!e7SavedEvents().some(e=>e.selection.weekStart===selection.weekStart&&
       e.selection.id===selection.id))throw Error('STORAGE_CHANGED');
+   if(!draftUnchanged(request,'イベントの切り替え'))return false;
    previous=selectedRaw;
    const writes=e3Selected&&eventPhase()!=='ended'?[[storedStateKey,storedStateRaw,serializeStrategyState()]]:[];
    PokeF4CRealStoreV112.commitLocal(localStorage,[...writes,[E3_SELECTED_KEY,previous,JSON.stringify(selection)]],
     null,e3Selected?[[e3ConditionKey(e3Selected),ledgerRaw]]:[]);
    window.__pokesleepE7ResetRevoked=true;
+   return true;
   });
+  if(!opened)return;
  }catch(e){showToast(sourceRepairConflict,true);renderE7Calendar();return;}
  const url=new URL(location.href);
  url.searchParams.set('eventStart',selection.weekStart);
