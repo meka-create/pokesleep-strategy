@@ -11,15 +11,29 @@ def check_meals(p,days):
    const a=rect(b),i=rect(b.firstChild),r=rect(m),t=document.createRange();
    t.selectNodeContents(m);
    const text=rect(t);
-   return [a.width,a.height,i.width,i.height,i.top-r.top-1,r.bottom-i.bottom,
+   return [a.width,a.height,i.width,i.height,i.top-r.top-1,rect(b.closest('.slot')).bottom-i.bottom,
     Math.abs(text.top+text.height/2-i.top-i.height/2),a.left-text.right,
-    rect(b.closest('.slot')).bottom-a.bottom];
+    rect(b.closest('.slot')).bottom-a.bottom,a.top-rect(b.closest('.slot').querySelector('.mini-roster')).bottom];
   }""")
-  assert metrics[:4]==[44,44,28,28] and min(metrics[4:6])>=3 and metrics[6]<=3 and min(metrics[7:])>=0,metrics
+  assert metrics[:4]==[44,44,24,24] and min(metrics[4:6])>=3 and metrics[6]<=3 and min(metrics[7:])>=-.5,metrics
+  # Measure the text, including the space occupied by the original inline marker.
+  assert p.locator('#slots .meal').evaluate_all("""es=>es.every(e=>{
+   const r=e.getBoundingClientRect(),s=getComputedStyle(e),mark=getComputedStyle(e,'::before');
+   const t=document.createRange();t.selectNodeContents(e);
+   const text=t.getBoundingClientRect(),line=parseFloat(s.lineHeight);
+   const gap=r.top-e.closest('.slot').querySelector('.mini-roster').getBoundingClientRect().bottom;
+   return Math.abs(gap-9)<.5&&Math.abs(r.height-9-line)<.5&&r.height<=28.5&&
+    Math.abs(text.left-r.left-parseFloat(mark.width)-6)<.5&&
+    Math.abs(text.top+text.height/2-r.top-9-line/2)<2&&s.fontSize==='11px';
+  })""")
 
  def toggle(index,window):
   meal=p.locator('#slots .meal').nth(index)
   assert meal.evaluate("""e=>e.matches('summary')&&getComputedStyle(e,'::before').content.includes('▸')""")
+  icon=p.locator('.alt-trigger svg')
+  def relative_top():
+   return icon.bounding_box()['y']-meal.bounding_box()['y']
+  if index==2:top=relative_top()
   meal.tap(position={'x':32,'y':16})
   p.evaluate('()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done())))')
   opened=p.locator('#slots details[open]')
@@ -45,9 +59,13 @@ def check_meals(p,days):
   assert expected and sorted(actual)==sorted(expected),(actual,expected)
   if index==2:
    button=p.locator('.alt-trigger')
-   assert button.evaluate("""b=>b.firstChild.getBoundingClientRect().bottom<=
-    b.parentNode.querySelector('summary').getBoundingClientRect().bottom""")
-   button.tap()
+   assert abs(relative_top()-top)<1
+   assert button.evaluate("""b=>b.getBoundingClientRect().bottom<=
+    b.parentNode.querySelector('.m2-reserve').getBoundingClientRect().top+.5""")
+   button.tap(position={'x':2,'y':3})
+   keep=p.locator('#alt-keep span').evaluate_all("""es=>es.map(e=>
+    e.querySelector('img').alt+'を最低'+e.textContent.slice(1)+'個残す')""")
+   assert sorted(keep)==sorted(expected)
    p.locator('#alt-close').tap()
    assert opened.count()==1
    # The shell refreshes the same plan on activation. Observe a real redraw.
@@ -85,10 +103,38 @@ def check_meals(p,days):
    const r=document.createRange();r.selectNodeContents(e);
    const text=r.getBoundingClientRect(),b=document.querySelector('.alt-trigger').getBoundingClientRect();
    const fits=r.getClientRects().length>1&&text.right<=b.left&&text.bottom<=e.getBoundingClientRect().bottom&&
-    Math.abs(text.top+text.height/2-b.top-b.height/2)<4;
+    Math.abs(text.top+text.height/2-b.top-b.height/2-4)<4;
    e.textContent=old;e.style.fontSize='';return fits;
   }""")
  assert p.evaluate('({...localStorage})')==before
+ # Reuse the F4 adoption in a separate storage context for a real F5 re-adoption.
+ p=p.context.browser.new_page(has_touch=True,timezone_id='Asia/Tokyo')
+ p.route('https://**/*',lambda route:route.abort())
+ p.goto(BASE.split('/app/')[0]+'/app/e7-select.css')
+ p.evaluate("""d=>{
+  const k=Object.keys(d).find(k=>k.endsWith(':timeline')),s=JSON.parse(d[k]);
+  Object.assign(s.currentInventory,{revision:'thu',savedAt:'2026-11-19T21:06:00+09:00'});
+  s.currentInventory.values['とくせんリンゴ']=74;
+  d[k]=JSON.stringify(s);Object.assign(localStorage,d);
+ }""",before)
+ p.goto(BASE.replace('2026-11-16T00:10','2026-11-19T21:06'))
+ p.locator('#e3-next[data-action=F5_REPROPOSE]').click(timeout=8000)
+ p.locator('#review-adopt').click(timeout=30000)
+ p.locator('#review-dialog').wait_for(state='hidden')
+ before=p.evaluate('({...localStorage})')
+ days=p.evaluate("""JSON.parse(localStorage[Object.keys(localStorage).find(k=>k.includes(':partial:'))]).slots.map(s=>s.recipeId)""")
+ assert all(days[13:16])
+ assert p.locator('#slots div.meal').count()==2
+ assert p.locator('#slots div.meal').evaluate_all("es=>es.every(e=>getComputedStyle(e,'::before').visibility==='hidden')")
+ assert p.locator('#slots .m2-reserve').count()==1
+ for width in [412,360]:
+  p.set_viewport_size({'width':width,'height':915})
+  geometry()
+  toggle(2,15)
+ p.locator('#day-nav button').nth(4).tap()
+ toggle(0,17)
+ assert p.evaluate('({...localStorage})')==before
+ p.close()
  print('Weekly meal touch and geometry PASS',round(time.monotonic()-start,2))
 
 with sync_playwright() as pw:
@@ -122,7 +168,7 @@ with sync_playwright() as pw:
  p.goto(url)
  p.locator('.alt-trigger').wait_for()
  # No later meal or pot note: a plain label must not advertise a disclosure.
- assert p.locator('.alt-available div.meal').evaluate("e=>getComputedStyle(e,'::before').content==='none'")
+ assert p.locator('.alt-available div.meal').evaluate("e=>getComputedStyle(e,'::before').visibility==='hidden'")
  assert i==27
  before=p.evaluate('({...localStorage})')
  p.evaluate("""()=>{
@@ -138,7 +184,7 @@ with sync_playwright() as pw:
  for width in [412,360]:
   p.set_viewport_size({'width':width,'height':915})
   assert p.locator('.alt-trigger').count()==1
-  assert p.locator('.alt-trigger').evaluate('e=>e.offsetWidth===44&&e.offsetHeight===44&&e.firstChild.getBoundingClientRect().width===28')
+  assert p.locator('.alt-trigger').evaluate('e=>e.offsetWidth===44&&e.offsetHeight===44&&e.firstChild.getBoundingClientRect().width===24')
   heights=p.locator('#slots .slot:not([data-slot=sleep])').evaluate_all('es=>es.map(e=>e.offsetHeight)')
   assert len(heights)==3 and len(set(heights))==1,heights
   assert p.locator('.alt-available .meal').evaluate("""e=>{

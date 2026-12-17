@@ -392,16 +392,15 @@ function altIndex(){
   plan.plan?.weekStart===data.weekStart&&plan.plan.eventId===data.eventId?
   altApi.mealIndex(data.weekStart,instant()):null;
 }
-function altKey(){
- const idx=altIndex(),sel=selected();
+function altKey(idx=altIndex()){
+ const sel=selected();
  if(!idx||!plan.slots[idx]?.recipeId||sel?.id!==data.eventId||sel.weekStart!==data.weekStart)return null;
  const {player,fields,inventoryRevision,inventorySavedAt,conditionRevision}=data;
  return JSON.stringify([data.weekStart,data.eventId,idx,plan.plan.revision,inventoryRevision,inventorySavedAt,
   conditionRevision,player.pot,player.bag,player.bonuses[fields.field],fields]);
 }
 const alt=altApi.create(deps,altKey);
-function addAlternative(section,visible,index,after){
- const key=altKey();
+function addAlternative(section,visible,index,after,key){
  if(!key||!after)return;
  const button=textNode('button',undefined,'alt-trigger');
  button.type='button';button.setAttribute('aria-label','代替料理を確認');
@@ -477,11 +476,11 @@ function drawSlots(parent,visible,day){
     notes.append(textNode('p',w.potChance===1?'鍋拡張が必要。調理前にゲーム内の容量を確認してください。':
      '鍋容量の成立見込み '+(pct===0?'1%未満':pct===100?'99%超':pct+'%')+'。容量不足ならこの料理を見送る想定。','hint'));
    }
-   // Past and active F5 windows are unobserved forecasts, not a safe
-   // current meal decision. Display advisory reserves only for future
-   // windows or a pre-event full-week proposal.
-   if(w.windowPhase!=='PAST_FORECAST_ONLY'&&
-     w.windowPhase!=='ACTIVE_REMAINDER'){
+   // The meal clock can still point to yesterday's dinner in a past F5 window.
+   // Only the adopted current recipe shares the alternative meal's exception.
+   const index=1+day*4+offset;
+   const currentKey=parent===q('slots')&&visible===plan&&w.recipeId&&index===altIndex()?altKey(index):null;
+   if(currentKey||(w.windowPhase!=='PAST_FORECAST_ONLY'&&w.windowPhase!=='ACTIVE_REMAINDER')){
      const after=reserve?.status==='RESERVES_READY'?
      reserve.afterByWindow[1+day*4+offset]:null;
     if(!after){
@@ -521,9 +520,7 @@ function drawSlots(parent,visible,day){
     if(expanded.has(w.slot))details.open=true;
     section.append(details);
    }else section.append(textNode('div',name,'meal'));
-   const index=1+day*4+offset;
-   if(parent===q('slots')&&visible===plan&&w.recipeId&&index===altIndex())
-    addAlternative(section,visible,index,reserve?.afterByWindow?.[index]);
+   if(currentKey)addAlternative(section,visible,index,reserve?.afterByWindow?.[index],currentKey);
   }
   parent.append(section);
  }
