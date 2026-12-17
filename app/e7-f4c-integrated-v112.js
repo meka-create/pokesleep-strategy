@@ -5,7 +5,7 @@
 (function(root){'use strict';
 const doc=root.document,q=id=>doc.getElementById(id);
 const store=root.PokeF4CRealStoreV112,mid=root.PokeF5MidweekV119;
-const generation='v199/2',reloadMessage='更新を確認できません。すべての作戦室を閉じてから開き直してください。';
+const generation='v200/2',reloadMessage='更新を確認できません。すべての作戦室を閉じてから開き直してください。';
 if(![store,mid,root.PokeCollection,root.PokeF4CAutoV112,root.PokeM1LiteEnergyV128]
  .every(api=>api?.generation===generation)||
  root.frameElement?.id==='view-plan'&&root.parent.strategyGeneration!==generation){
@@ -433,7 +433,19 @@ function scheduleMeal(){
 }
 function recipesMap(){return new Map(deps.recipes.map(r=>[r.id,r.name]));}
 
+let renderedMealScope;
 function drawSlots(parent,visible,day){
+ // Keep only the native disclosure state across refreshes of the same adopted
+ // day. Rebuild the contents from the current plan, including any warnings.
+ const expanded=new Set();
+ if(parent===q('slots')){
+  const saved=visible?.plan;
+  const scope=saved&&JSON.stringify([saved.weekStart,saved.eventId,saved.revision,day,!!visible.history,!!visible.frozen]);
+  if(scope&&scope===renderedMealScope){
+   for(const d of parent.querySelectorAll('details.meal-details[open]'))expanded.add(d.closest('.slot').dataset.slot);
+  }
+  renderedMealScope=scope;
+ }
  parent.replaceChildren();if(!visible)return;
  const known=recipesMap(),rows=visible.slots.slice(1+day*4,5+day*4);
  // Compute from the selected plan only. No live inventory, future harvest,
@@ -506,6 +518,7 @@ function drawSlots(parent,visible,day){
    if(notes.childElementCount){
     const details=textNode('details',undefined,'meal-details');
     details.append(textNode('summary',name,'meal'),notes);
+    if(expanded.has(w.slot))details.open=true;
     section.append(details);
    }else section.append(textNode('div',name,'meal'));
    const index=1+day*4+offset;

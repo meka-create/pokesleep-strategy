@@ -304,9 +304,15 @@ body{padding-bottom:calc(86px + env(safe-area-inset-bottom,0px))!important}
 </style>
 <link rel="stylesheet" href="e7-select.css"><script src="e7-select.js"></script><style>
 .alt-row{position:relative;display:flow-root;min-width:0;width:100%}
-#slots .meal{display:flex;align-items:center;min-height:28px;padding-top:3px;white-space:normal;overflow-wrap:anywhere}
-.alt-available .meal{padding-right:46px}
-.alt-trigger{position:absolute;top:0;right:0;width:44px;height:44px;display:grid;place-items:center;background:transparent;border:0;padding:0}
+/* 7px gap + 1px rule + 4px above the 28px glyph. The 44px target adds 8px per side. */
+#slots .meal{display:flex;align-items:center;margin-top:7px;min-height:37px;padding-block:4px;white-space:normal;overflow-wrap:anywhere}
+#slots div.meal::before{content:none}
+#slots .alt-available .meal{padding-right:46px;anchor-name:--meal-label}
+.alt-trigger{position:absolute;top:4px;right:-3px;width:44px;height:44px;display:grid;place-items:center;background:transparent;border:0;padding:0}
+/* Center on wrapped names too, independently of the expanded reserve below. */
+@supports (top:anchor(--meal-label center)){
+ .alt-trigger{top:calc(anchor(--meal-label center) - 21.5px)}
+}
 .alt-trigger svg{box-sizing:border-box;width:28px;height:28px;padding:4.5px;border:1px solid #526b81;border-radius:7px;background:#21384c;color:#b8cbd9}
 #alt-dialog{max-height:90dvh;overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere}
 #alt-dialog h3{font-size:14px;margin:12px 0 6px}
@@ -1410,6 +1416,8 @@ function render(){
  $('#day-label').textContent=FULL[selectedDay];$('#day-date').textContent=formatDate(dateFor(selectedDay));
  const nav=$('#day-nav');nav.textContent='';
  for(let d=0;d<7;d++)nav.append(makeDayButton(d,selectedDay,day=>{selectedDay=day;render();},'採用済みの'));
+ // Leave the adopted cards to their renderer so a refresh can read open details.
+ if(window.PokeF4CIntegratedUI?.isAdopted(e3Selected))return;
  const content=$('#slots');content.textContent='';
  if(activePlan)renderSlots(content,plan,selectedDay);
  SpritePreview.enhance(content);

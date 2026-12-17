@@ -1,8 +1,101 @@
 from preview_browser_f4c_v112 import BASE,seed,server,sync_playwright
 import time
+
+def check_meals(p,days):
+ start=time.monotonic()
+ def geometry():
+  heights=p.locator('#slots .slot:not([data-slot=sleep])').evaluate_all('es=>es.map(e=>e.offsetHeight)')
+  assert len(heights)==3 and max(heights)-min(heights)<=1,heights
+  metrics=p.locator('.alt-trigger').evaluate("""b=>{
+   const rect=e=>e.getBoundingClientRect(),m=b.parentElement.querySelector('.meal');
+   const a=rect(b),i=rect(b.firstChild),r=rect(m),t=document.createRange();
+   t.selectNodeContents(m);
+   const text=rect(t);
+   return [a.width,a.height,i.width,i.height,i.top-r.top-1,r.bottom-i.bottom,
+    Math.abs(text.top+text.height/2-i.top-i.height/2),a.left-text.right,
+    rect(b.closest('.slot')).bottom-a.bottom];
+  }""")
+  assert metrics[:4]==[44,44,28,28] and min(metrics[4:6])>=3 and metrics[6]<=3 and min(metrics[7:])>=0,metrics
+
+ def toggle(index,window):
+  meal=p.locator('#slots .meal').nth(index)
+  assert meal.evaluate("""e=>e.matches('summary')&&getComputedStyle(e,'::before').content.includes('▸')""")
+  meal.tap(position={'x':32,'y':16})
+  p.evaluate('()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done())))')
+  opened=p.locator('#slots details[open]')
+  assert opened.count()==1 and not p.locator('#alt-dialog').is_visible()
+  group=opened.locator('.m2-reserve')
+  assert group.is_visible() and '最低残す（この料理の後）' in group.inner_text()
+  expected=p.evaluate("""ids=>{
+   const totals={};
+   for(const id of ids.filter(Boolean)){
+    for(const [code,n] of Object.entries(PokeRecipes.find(r=>r.id===id).requirements)){
+     const name=PokeMaster.ingredients[code];
+     totals[name]=(totals[name]||0)+n;
+    }
+   }
+   return Object.entries(totals).map(([name,n])=>name+'を最低'+n+'個残す');
+  }""",days[window+1:])
+  actual=group.locator('.m2-reserve-item').evaluate_all("""es=>es.map(e=>{
+   const r=e.getBoundingClientRect(),card=e.closest('.slot').getBoundingClientRect();
+   const label=e.getAttribute('aria-label');
+   return r.height>0&&r.bottom<=card.bottom&&r.right<=card.right&&
+    label.endsWith('最低'+e.innerText.slice(1)+'個残す')&&label;
+  })""")
+  assert expected and sorted(actual)==sorted(expected),(actual,expected)
+  if index==2:
+   button=p.locator('.alt-trigger')
+   assert button.evaluate("""b=>b.firstChild.getBoundingClientRect().bottom<=
+    b.parentNode.querySelector('summary').getBoundingClientRect().bottom""")
+   button.tap()
+   p.locator('#alt-close').tap()
+   assert opened.count()==1
+   # The shell refreshes the same plan on activation. Observe a real redraw.
+   old=meal.element_handle()
+   p.evaluate("dispatchEvent(new Event('pageshow'))")
+   old.wait_for_element_state('hidden',timeout=3000)
+   assert opened.count()==1 and group.is_visible()
+  meal.tap(position={'x':4,'y':16})
+  assert not opened.count()
+
+ # Reuse the adopted F4 plan. Thursday has later recipes, unlike Sunday dinner.
+ for hour,slot in [(8,'morning'),(13,'noon'),(21,'evening')]:
+  p.goto(BASE.replace('2026-11-16T00:10',f'2026-11-19T{hour:02}:06'))
+  p.locator(f'#slots [data-slot={slot}] .alt-trigger').wait_for()
+  for width in [412,360]:
+   p.set_viewport_size({'width':width,'height':915})
+   geometry()
+ before=p.evaluate('({...localStorage})')
+ for width in [412,360]:
+  p.set_viewport_size({'width':width,'height':915})
+  for i in range(3):toggle(i,13+i)
+  # Open state belongs to this particular day, not the same slot on Friday.
+  p.locator('#slots summary.meal').first.tap()
+  assert p.locator('#slots details[open]').count()==1
+  p.locator('#day-nav button').nth(4).tap()
+  assert not p.locator('#slots details[open]').count()
+  assert not p.locator('.alt-trigger').count()
+  toggle(0,17)
+  p.locator('#day-nav button').nth(3).tap()
+  assert not p.locator('#slots details[open]').count()
+  geometry()
+  assert p.locator('.alt-available .meal').evaluate("""e=>{
+   const old=e.textContent;
+   e.textContent='長い料理名'.repeat(8);e.style.fontSize='20px';
+   const r=document.createRange();r.selectNodeContents(e);
+   const text=r.getBoundingClientRect(),b=document.querySelector('.alt-trigger').getBoundingClientRect();
+   const fits=r.getClientRects().length>1&&text.right<=b.left&&text.bottom<=e.getBoundingClientRect().bottom&&
+    Math.abs(text.top+text.height/2-b.top-b.height/2)<4;
+   e.textContent=old;e.style.fontSize='';return fits;
+  }""")
+ assert p.evaluate('({...localStorage})')==before
+ print('Weekly meal touch and geometry PASS',round(time.monotonic()-start,2))
+
 with sync_playwright() as pw:
  b=pw.chromium.launch()
- ctx=b.new_context(viewport={'width':412,'height':915},timezone_id='Asia/Tokyo')
+ ctx=b.new_context(has_touch=True,viewport={'width':412,'height':915},timezone_id='Asia/Tokyo')
+ # A live F2 refresh can change checkedAt during the raw storage comparisons.
+ ctx.route('https://**/*',lambda route:route.abort())
  p=ctx.new_page()
  errors=[]
  p.on('pageerror',lambda error:errors.append(error))
@@ -25,8 +118,11 @@ with sync_playwright() as pw:
  i=max(i for i,x in enumerate(days) if x)
  stamp=f"2026-11-{16+(i-1)//4}T{[4,12,18][(i-1)%4]:02}:00"
  url=BASE.replace('2026-11-16T00:10',stamp)
+ check_meals(p,days)
  p.goto(url)
  p.locator('.alt-trigger').wait_for()
+ # No later meal or pot note: a plain label must not advertise a disclosure.
+ assert p.locator('.alt-available div.meal').evaluate("e=>getComputedStyle(e,'::before').content==='none'")
  assert i==27
  before=p.evaluate('({...localStorage})')
  p.evaluate("""()=>{

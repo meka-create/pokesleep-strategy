@@ -418,7 +418,7 @@
   const expected=partial?p.expectedRemainingEnergy:p.expectedEnergy;
   return positive(expected)&&Math.abs(total-expected)<=.001;
  }
- const api={generation:"v199/2",pieces,sleep,duration,screen,collect,post,depart,reserves,guard,rescue,engine,
+ const api={generation:"v200/2",pieces,sleep,duration,screen,collect,post,depart,reserves,guard,rescue,engine,
   ledger,balance,clone,add,rows,visit,exposure,support,elapsed,seal,valid,validPlan,planCheck,checksum};
  root.PokeCollection=Object.freeze(api);
  if(typeof module==='object'&&module.exports)module.exports=root.PokeCollection;
