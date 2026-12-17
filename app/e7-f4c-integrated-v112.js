@@ -5,7 +5,7 @@
 (function(root){'use strict';
 const doc=root.document,q=id=>doc.getElementById(id);
 const store=root.PokeF4CRealStoreV112,mid=root.PokeF5MidweekV119;
-const generation='v198/2',reloadMessage='更新を確認できません。すべての作戦室を閉じてから開き直してください。';
+const generation='v199/2',reloadMessage='更新を確認できません。すべての作戦室を閉じてから開き直してください。';
 if(![store,mid,root.PokeCollection,root.PokeF4CAutoV112,root.PokeM1LiteEnergyV128]
  .every(api=>api?.generation===generation)||
  root.frameElement?.id==='view-plan'&&root.parent.strategyGeneration!==generation){
@@ -1267,6 +1267,9 @@ function proposalInputs(c){
 }
 async function propose(){
  if(!storageReady()||pending)return;
+ if(!root.PokeEventEditor.proposalCurrent()){
+  flash('イベント条件を保存するか、最新の保存内容を再読み込みして確認してください。',true);return;
+ }
  const job=activeProposal={id:++proposalSequence};
  pending=true;error='';draft=null;
  try{
@@ -1276,7 +1279,7 @@ async function propose(){
   const start=ctx(),during=start.clock?.phase==='DURING';
   if(start.status!=='CONTEXT_READY'){error=start.message||start.reason;return;}
   const inputs=job.inputs=proposalInputs(start),fingerprint=dataFingerprint(start);
-  const changed=()=>job.invalid||fingerprint!==dataFingerprint(ctx())||
+  const changed=()=>job.invalid||!root.PokeEventEditor.proposalCurrent()||fingerprint!==dataFingerprint(ctx())||
    Array.from(inputs).some(([key,value])=>raw(key)!==value);
   const stale='イベント・在庫・ボックスなどの条件が変わりました。再提案してください。';
   // Give the top layer a paint opportunity before preflight and dispatch.
@@ -1357,7 +1360,11 @@ async function propose(){
  }
 }
 async function adopt(){
- if(!storageReady()||!draft||pending||!bound)return;
+ if(!storageReady()||pending)return;
+ if(!root.PokeEventEditor.proposalCurrent()){
+  reviewError('提案後にイベント条件が変わりました。最新の保存内容を確認し、再提案してください。');return;
+ }
+ if(!draft||!bound)return;
  const requested=draft;
  const current=()=>storageReady()&&draft===requested;
  pending=true;error='';reviewError();q('review-adopt').disabled=true;
@@ -1384,7 +1391,7 @@ async function adopt(){
   c={...latest,inputBasis:{...adoptedBasis,phase:latest.clock.phase},undoWrites:undoWriter(latest)};
   const adopted=await store.boxLock(()=>{
    const final=ctx();
-   if(!current()||!reviewed||[...reviewed].some(([k,v])=>raw(k)!==v)||
+   if(!current()||!root.PokeEventEditor.proposalCurrent()||!reviewed||[...reviewed].some(([k,v])=>raw(k)!==v)||
     final.status!=='CONTEXT_READY'||dataFingerprint(final)!==draftFingerprint)
     return {status:'BLOCKED',reason:'F5_PROPOSAL_CONTEXT_CHANGED'};
    c={...c,clock:final.clock,undoWrites:undoWriter(final),teamModel:{...deps,...mods}};
@@ -1677,6 +1684,7 @@ root.addEventListener('e7-sleep-mode-saved',e=>{
 const realDrop=q('review-dialog');
 if(realDrop)realDrop.addEventListener('close',()=>{
   reviewError();
+ root.PokeEventEditor.followSavedEvent();
  if(!plan||plan.status!=='ADOPTED'){draft=null;draftPlanRaw=null;}
 });
 doc.addEventListener('click',e=>{
@@ -1707,6 +1715,8 @@ root.addEventListener('e7-calculation-input-saved',()=>{alt.check();refresh();})
 // visibility recovery covers Android timer throttling without a reload.
 root.addEventListener('pageshow',()=>{alt.check();refreshAdoptedDay();refresh();});
 function refreshBoundary(){
+ root.PokeEventEditor.followSavedEvent();
+ root.PokeEventEditor.refreshTarget();
  checkMeal();
  const picked=selected();
  if(picked?.id===data?.eventId&&picked?.weekStart===data?.weekStart&&data?.clock){

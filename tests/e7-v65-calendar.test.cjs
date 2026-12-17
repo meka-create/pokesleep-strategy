@@ -22,9 +22,11 @@ test('E7 v65 calendars index original confirmed ledgers + same-event plans; no s
  assert.match(u3,/!ledger\.confirmed/);
  assert.match(u3,/function e7OpenSavedEvent\(selection\)/);
  assert.match(u3,/if\(dirty&&\!\(await PokeUI\.confirm\(/);
- assert.match(u3,/if\(e3Selected&&!storeState\(\)\)/);
+ const recall=u3.slice(u3.indexOf('async function e7OpenSavedEvent'),u3.indexOf("$('#e7-event-delete').addEventListener"));
+ assert.match(recall,/await PokeF4CRealStoreV112\.boxLock\(\(\)=>\{\s*if\(!editorCurrent\(basis\)/);
+ assert.match(recall,/e3Selected&&eventPhase\(\)!=='ended'\?\[\[storedStateKey,storedStateRaw,serializeStrategyState\(\)\]\]/);
  assert.match(u3,/window\.__pokesleepE7ResetRevoked=true/);
- assert.match(u3,/localStorage\.setItem\(E3_SELECTED_KEY,JSON\.stringify\(selection\)\)/);
+ assert.match(recall,/commitLocal\(localStorage,\[\.\.\.writes,\[E3_SELECTED_KEY,previous,JSON\.stringify\(selection\)\]\]/);
  assert.doesNotMatch(u3,/pokesleep-strategy-e7-v65:calendar-store/);
 });
 test('E7 v65 JS compiles and versioned offline cache tracks the new HTML',()=>{

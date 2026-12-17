@@ -161,3 +161,33 @@ test('a bonus holder outside the individual pool can win the daytime berry lane'
  assert.equal(result.status,'CANDIDATES_READY');
  assert(result.teams[0].includes('p18'));
 });
+
+test('6-D D01: screen weekly cooking credit using separate camp limits and expansion odds',()=>{
+ const m1=load('f4/f4-m1-lite-energy-v128.js');
+ // Observe the actual pre-ranking metrics without exposing test hooks in production.
+ const records=[];
+ const env={module:{exports:{}},globalThis:{...require('./collection-host.cjs')},
+  observe:(team,m)=>records.push([team.includes('p9'),m.cookingPlan])};
+ vm.runInNewContext(read('f4/f4-c-diverse-candidates-v125.js')
+  .replace('const measure=metrics(team);','$&observe(team,measure);'),env);
+ assert.equal(Math.round(33*1.5)*2,100);
+ for(const [pot,camp] of [[33,true],[34,true],[33,false],[50,false]]){
+  const limit=(sun,x=0)=>Math.ceil((pot*(sun?2:1)+x)*(camp?1.5:1));
+  for(const size of new Set([limit(false),limit(false)+1,99,100,101])){
+   for(const chance of [0,.25,1]){
+    records.length=0;
+    const drawModel={...m1,potCast:()=>new Map([[0,1-chance],[1,chance]])};
+    const result=env.module.exports.selectTeams({...common,independent:true,expandedPot:true,
+     drawModel,slot:'morning',potCapacity:pot,camp,inventory:{apple:size},
+     recipes:[{id:'boundary',size,requirements:{apple:size},baseStrength:700}]});
+    assert.equal(result.status,'CANDIDATES_READY',result.reason);
+    assert(records.some(([skill])=>skill)&&records.some(([skill])=>!skill));
+    for(const [skill,credit] of records){
+     const fits=sun=>size<=limit(sun)?1:skill&&size<=limit(sun,1)?chance:0;
+     const expected=100*(6*1.1*fits(false)+1.6*fits(true));
+     assert(Math.abs(credit-expected)<1e-8,JSON.stringify({pot,camp,size,skill,chance,credit,expected}));
+    }
+   }
+  }
+ }
+});

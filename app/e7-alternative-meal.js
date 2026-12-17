@@ -61,28 +61,19 @@ function create(deps,live){
  function calculate(){
   if(!dialog.open||!check())return;
   const values=inputs.map(i=>number(i.value)),size=number(pot.value);
-  const ready=!values.includes(null),sum=values.reduce((n,x)=>n+x,0);
-  el('total').textContent='現在庫合計　'+(ready?sum+'個':'—');
-  result.textContent='';el('required').replaceChildren();
-  if(scanning)return;
-  if(inputs.some((i,n)=>i.value!==''&&(values[n]===null||values[n]>10000))){
-   result.textContent='食材数は0〜10,000の整数で入力してください';return;
-  }
-  if(pot.value!==''&&!size){result.textContent='鍋容量は1以上の整数で入力してください';return;}
-  if(session.pending?.size){
-   el('total').textContent+='　画像または全食材を再入力してください（残り'+session.pending.size+'欄）';
-   return;
-  }
-  if(!ready||!size)return;
-  if(sum>session.capacity){result.textContent='食材バッグの容量を超えています';return;}
+  const invalid=values.some(v=>v===null||v>10000),sum=values.reduce((n,x)=>n+x,0);
+  el('total').textContent=invalid||sum>session.capacity?'—':sum.toLocaleString('ja-JP')+'個';
+  el('required').replaceChildren();
+  const show=(text,state='error')=>{result.dataset.state=state;result.textContent=text;};
+  if(scanning)return show('画像を読み取り中です。','waiting');
+  if(invalid)return show('食材数は0〜10,000の整数で入力してください。');
+  if(sum>session.capacity)return show('食材バッグの容量を超えています。');
+  if(!size)return show('鍋容量は1以上の整数で入力してください。');
+  if(session.failed)return show('画像を読み取れませんでした。再選択するか、手入力してください。');
+  if(!session.started)return show('食材在庫を入力すると、代替料理を提案します。','waiting');
   const winner=best(session,Object.fromEntries(foods.map((k,i)=>[k,values[i]])),size);
-  if(winner===undefined)return;
-  if(!winner){
-   result.textContent='代替料理がありません';
-   el('required').textContent='今後の料理に必要な食材を確保すると、現在作れる料理がありません。';
-   return;
-  }
-  result.textContent=winner.name;
+  if(!winner)return show('現在の条件で作れる代替料理はありません。','none');
+  show(winner.name,'recipe');
   showFood(el('required'),winner.requirements);
  }
  function init(){
@@ -97,26 +88,31 @@ function create(deps,live){
     scanning=busy;
     // Only a failed read invalidates the retained inventory. Closing the
     // panel, cancelling or clearing the message cannot acknowledge it.
-    if(failed&&session)session.pending=new Map(inputs.map(i=>[i,i.value]));
+    if(failed&&session)session.failed=inputs.map(i=>number(i.value));
     calculate();
    },
    validate:(values,frames)=>values.reduce((a,b)=>a+b,0)<=session.capacity&&
     frames.every(f=>!f.bag||f.bag.capacity===session.capacity),
-   apply:values=>{inputs.forEach((i,n)=>i.value=values[n]);session.pending=null;calculate();}});
+   apply:values=>{inputs.forEach((i,n)=>i.value=values[n]);session.failed=null;session.started=true;calculate();}});
   for(const i of [...inputs,pot]){
    const edited=e=>{
-    const pending=session?.pending;
-    if(e.isTrusted&&pending?.has(i)&&!e.isComposing&&pending.get(i)!==i.value){
+    if(session&&i!==pot&&e.isTrusted&&!e.isComposing){
      const value=number(i.value);
-     if(value!==null&&value<=10000)pending.delete(i);
-     else pending.set(i,i.value);
+     if(value!==null&&value<=10000){
+      session.started=true;
+      if(session.failed&&value!==session.failed[inputs.indexOf(i)]&&
+         inputs.reduce((sum,input)=>sum+(number(input.value)??0),0)<=session.capacity)session.failed=null;
+     }
     }
     stop(); // cancel stale scans and recompute through the state callback
     if(e.isComposing){result.textContent='';el('required').replaceChildren();}
    };
    i.addEventListener('input',edited);
    i.addEventListener('compositionend',edited);
-   i.addEventListener('focus',()=>i.scrollIntoView({block:'center'}));
+   i.addEventListener('focus',()=>{i.select();i.scrollIntoView({block:'center'});});
+   if(i!==pot)i.addEventListener('blur',()=>{
+    if(i.value===''&&session){i.value='0';calculate();}
+   });
   }
   const reveal=()=>{
    const active=doc.activeElement;
@@ -134,6 +130,8 @@ function create(deps,live){
   if(!inputs)init();
   if(session?.key!==key){
    clear();
+   for(const i of inputs)i.value='0';
+   el('images').open=false;
    const m1=deps.m1Lite,event=m1.event(c,deps.master);
    if(event.status!=='EVENT_READY')return;
    const base=Math.floor(c.player.pot*event.potSize+1e-9);

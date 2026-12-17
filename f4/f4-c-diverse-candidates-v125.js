@@ -218,6 +218,10 @@
    const required=targets.map(r=>Object.entries(r.requirements).filter(([,v])=>v>0));
    const sparse=new Map()
    const zeroFood=Object.fromEntries(foods.map(k=>[k,0]))
+   // Start each limit from the event-adjusted pot, before camp rounding.
+   const basePot=independent?drawModel.potLimit(potCapacity,false,camp):0;
+   const sundayPot=independent?drawModel.potLimit(potCapacity,true,camp):0;
+   const openingCapacity=independent?drawModel.potLimit(potCapacity,false,camp,openingPot):0;
    function metrics(team){
     let berry=0,direct=0,magnet=0,support=0,tasty=0,pot=0,tastyCount=0,tastyPoints=0,potOdds=null,food={...zeroFood};
     const draws=[],teamCasts=[];
@@ -277,8 +281,6 @@
     const forecast=draws.length?Object.fromEntries(foods.map(k=>[k,(inventory[k]||0)+food[k]*6])):null;
     const ready=forecast?drawModel.collectDraws([],draws,bagCapacity-sum(forecast)):[];
     let drawGain=0,cookingPlan=0,tastyGain=0,potGain=0;
-    const basePot=Math.round(potCapacity*(camp?1.5:1));
-    const openingCapacity=Math.ceil((potCapacity+openingPot)*(camp?1.5:1)-1e-9);
     const recipe=targets.map((r,j)=>{
      let cover=1
      {
@@ -292,7 +294,7 @@
      drawGain=Math.max(drawGain,benefit);
      if(independent){
       const weekday=r.size<=basePot?1:potOdds?drawModel.potProbability(potOdds,r.size,potCapacity,false,camp):0;
-      const sunday=r.size<=basePot*2?1:potOdds?drawModel.potProbability(potOdds,r.size,potCapacity,true,camp):0;
+      const sunday=r.size<=sundayPot?1:potOdds?drawModel.potProbability(potOdds,r.size,potCapacity,true,camp):0;
       const readiness=Math.max(cover,r.baseStrength>0?benefit/r.baseStrength:0);
       const weekdayGain=(r.weekdaySuccess??r.baseStrength*2)-r.baseStrength;
       const sundayGain=(r.sundaySuccess??r.baseStrength*3)-r.baseStrength;

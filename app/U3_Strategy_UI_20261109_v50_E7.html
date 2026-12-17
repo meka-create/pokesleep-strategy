@@ -303,22 +303,41 @@ body{padding-bottom:calc(86px + env(safe-area-inset-bottom,0px))!important}
 #pick-grid .pick-select .pick-name{overflow-wrap:anywhere}
 </style>
 <link rel="stylesheet" href="e7-select.css"><script src="e7-select.js"></script><style>
-.alt-row{position:relative;min-width:0;width:100%}
-.alt-available .meal{padding-right:46px;min-height:44px;overflow-wrap:anywhere;align-items:center;padding-top:0}
-.alt-available .meal-details>summary.meal{display:flex;white-space:normal;align-items:center}
+.alt-row{position:relative;display:flow-root;min-width:0;width:100%}
+#slots .meal{display:flex;align-items:center;min-height:28px;padding-top:3px;white-space:normal;overflow-wrap:anywhere}
+.alt-available .meal{padding-right:46px}
 .alt-trigger{position:absolute;top:0;right:0;width:44px;height:44px;display:grid;place-items:center;background:transparent;border:0;padding:0}
 .alt-trigger svg{box-sizing:border-box;width:28px;height:28px;padding:4.5px;border:1px solid #526b81;border-radius:7px;background:#21384c;color:#b8cbd9}
 #alt-dialog{max-height:90dvh;overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere}
 #alt-dialog h3{font-size:14px;margin:12px 0 6px}
-#alt-dialog input{min-width:0;max-width:100%;font-size:16px}
-#alt-dialog input[inputmode]{background:#112335;border:1px solid #526b81;border-radius:7px;color:inherit;padding:5px;text-align:center;width:100%;scroll-margin:64px}
-#alt-dialog #alt-pot{width:6em}
-#alt-dialog img{width:27px;height:27px;object-fit:contain}
-#alt-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
-#alt-grid label{display:grid;min-width:0;justify-items:center;background:#21384c;border-radius:7px;padding:2px}
+#alt-name{display:block;color:var(--muted);font-size:13px;font-weight:500}
+#alt-name[data-state="recipe"]{font-size:18px;color:var(--gold);font-weight:800}
+#alt-name[data-state="error"]{color:var(--danger)}
+#alt-dialog input{min-width:0;max-width:100%}
+#alt-dialog input[inputmode]{background:#17293b;border:1px solid #91a4b7;border-radius:7px;color:#fff;padding:0 1px;text-align:center;font-size:12px;font-weight:800;height:25px;width:100%;scroll-margin:64px}
+#alt-dialog input[inputmode]:focus{outline:none;background:#102133;border-color:#f0ca78}
+#alt-dialog .alt-pot-row{display:flex;align-items:center;gap:9px;font-weight:700}
+#alt-dialog #alt-pot{width:74px;height:32px;font-size:16px}
+#alt-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;max-width:370px;margin:8px auto 7px}
+#alt-grid label{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(29px,1fr) 25px;place-items:center;min-width:0;width:100%;aspect-ratio:5/4;background:#263b4e;border:1px solid #516980;border-radius:13px;padding:2px 3px 3px;cursor:text}
+#alt-grid label:focus-within,#alt-dialog #alt-pot:focus{outline:2px solid #e8c478;outline-offset:1px;background:#334c62}
+#alt-grid img{width:clamp(29px,8.5vw,41px);height:100%;max-height:41px;object-fit:contain}
+@media(max-width:370px){
+ #alt-grid{gap:4px}
+ #alt-grid label{grid-template-rows:minmax(28px,1fr) 23px;padding:1px 2px}
+ #alt-grid img{width:clamp(28px,9vw,32px);max-height:32px}
+ #alt-grid input[inputmode]{height:23px}
+}
+.alt-icons img{width:27px;height:27px;object-fit:contain}
 .alt-icons,.alt-icons span{display:flex;align-items:center;gap:3px}
 .alt-icons{flex-wrap:wrap;margin-bottom:8px;font-size:13px}
-#alt-images summary{padding:10px 0;cursor:pointer}
+.alt-total-row{display:flex;align-items:center;justify-content:space-between;border-top:1px solid #3a5269;margin-top:10px;padding-top:12px}
+#alt-total{color:#f4ca77;font-size:22px;font-variant-numeric:tabular-nums}
+#alt-images{margin:6px 0;font-size:13px;color:#f1f5fa}
+#alt-images summary{cursor:pointer;padding:8px 0;color:inherit;list-style:revert;display:list-item}
+#alt-images p{margin:5px 0}
+#alt-files{width:100%;font:inherit;color:inherit}
+#alt-files::file-selector-button,#alt-cancel{background:#20394e;border:1px solid #61768c;color:#f1f5fa;padding:9px;border-radius:9px;font:inherit}
 </style></head>
 <body><div class="shell"><header class="header"><div><div class="smallcap">POKÉMON SLEEP</div><div class="brand">✦ ポケスリ作戦室</div></div><span class="mock-tag">U3 v51 / E7</span></header>
 <main>
@@ -618,8 +637,8 @@ function eventDisplayName(source){
 const EVENT_WEEK_KEY='pokesleep-strategy-event-start-v2';
 const DEFAULT_EVENT_WEEK='2026-11-09'; // internal placeholder, never a selected event
 const E3_SELECTED_KEY='pokesleep-strategy-u3-e3-v1:selected';
-let e3Selected=null;
-try{const x=JSON.parse(localStorage.getItem(E3_SELECTED_KEY)||'null');if(x&&typeof x.id==='string'&&x.id.length>0&&x.id.length<=160&&validWeek(x.weekStart))e3Selected=x;}catch(e){}
+let e3Selected=null,selectedRaw=null,ledgerRaw=null;
+try{selectedRaw=localStorage.getItem(E3_SELECTED_KEY);const x=JSON.parse(selectedRaw||'null');if(x&&typeof x.id==='string'&&x.id.length>0&&x.id.length<=160&&validWeek(x.weekStart))e3Selected=x;}catch(e){}
 const e3ConditionKey=e=>'pokesleep-strategy-u3-e3-v1:'+e.weekStart+':'+encodeURIComponent(e.id)+':conditions';
 function e3Ledger(){
  if(!e3Selected)return null;
@@ -768,12 +787,13 @@ function storeState(event){
  // Event deletion, switching and backup restore must not be undone by stale beforeunload saves.
  if(window.__pokesleepE7ResetRevoked)return false;
  if(!PokeF4CRealStoreV112.guardUndoScreen(window))return false;
- const key=strategyKey(eventInfo.start);
- if(event?.type==='beforeunload'&&storedStateKey===key&&localStorage.getItem(key)!==storedStateRaw)return false;
- if(!e3Selected)return false;
+ if(!e3Selected||!editorCurrent())return false;
+ if(eventPhase()==='ended')return true;
  try{
   const raw=serializeStrategyState();
-  localStorage.setItem(key,raw);storedStateKey=key;storedStateRaw=raw;return true;
+  PokeF4CRealStoreV112.commitLocal(localStorage,[[storedStateKey,storedStateRaw,raw]],null,
+   [[E3_SELECTED_KEY,selectedRaw],[e3ConditionKey(e3Selected),ledgerRaw]]);
+  storedStateRaw=raw;return true;
  }catch(e){return false;}
 }
 function restoreState(week,resetIfMissing=false){
@@ -807,7 +827,10 @@ function restoreState(week,resetIfMissing=false){
   return true;
  }catch(e){return false;}
 }
-if(e3Selected)restoreState(eventInfo.start);
+if(e3Selected){
+ try{ledgerRaw=localStorage.getItem(e3ConditionKey(e3Selected));}catch(_){}
+ restoreState(eventInfo.start);
+}
 $('#event-start').value=e3Selected?eventInfo.start:'';
 // E6 v38: candidate choice is a draft until the explicit Save click.
 const EVENT_UPSTREAM_URL='https://raw.githubusercontent.com/nitoyon/pokesleep-tool/main/src/data/event.json';
@@ -913,7 +936,7 @@ function readEventPrep(source,start){
  }catch(e){}
  return null;
 }
-function importPrepFromU2(){
+function latestPrepFromU2(){
  if(!e3Selected)return;
  const key='pokesleep-strategy-u2-e6-prep-v1:'+eventInfo.start+':'+encodeURIComponent(e3Selected.id);
  const records=[];
@@ -923,7 +946,11 @@ function importPrepFromU2(){
    v.eventId===e3Selected.id&&normalizePrep(v.prep))
    .sort((a,b)=>String(b.savedAt||'').localeCompare(String(a.savedAt||'')));
  if(!matched.length)return;
- const prep=normalizePrep(matched[0].prep);
+ return normalizePrep(matched[0].prep);
+}
+function importPrepFromU2(){
+ const prep=latestPrepFromU2();
+ if(!prep)return;
  if(JSON.stringify(eventInfo.prep||null)===JSON.stringify(prep))return;
  const previous={prep:eventInfo.prep,draft,stockPending};
  eventInfo.prep=prep;draft=null;stockPending=null;
@@ -1030,7 +1057,9 @@ function e6UpdateFieldArt(){
  if(file)card.style.setProperty('--field-art','url("https://meka-create.github.io/pokesleep-priority/assets/'+file+'")');
  else card.style.removeProperty('--field-art');
 }
+let priorWeekInputs=null;
 function syncEventControls(){
+ priorWeekInputs=null;
  $('#event-start').value=eventStartBeforeChange=eventInfo.start;
  $('#event-field').value=eventInfo.field;$('#event-food').value=eventInfo.food;
  setSwitch('event-camp',eventInfo.camp);
@@ -1146,6 +1175,42 @@ async function autoLoadEventCandidates(){
   // Network failure cannot clear the last validated catalog.
  }
 }
+// The loaded selection, ledger and UI plan form one editing basis. Never
+// advance it just because storage changed while an edit or review was open.
+function editorBasis(){return {owner:selectedRaw,ledger:ledgerRaw,plan:storedStateRaw};}
+function editorCurrent(basis=editorBasis()){
+ try{
+  if(window.__pokesleepE7ResetRevoked||basis.owner!==selectedRaw||basis.ledger!==ledgerRaw||
+    basis.plan!==storedStateRaw||localStorage.getItem(E3_SELECTED_KEY)!==selectedRaw)return false;
+  if(!e3Selected)return selectedRaw===null;
+  return storedStateKey===strategyKey(eventInfo.start)&&localStorage.getItem(storedStateKey)===storedStateRaw&&
+   localStorage.getItem(e3ConditionKey(e3Selected))===ledgerRaw&&!!e3Conditions();
+ }catch(_){return false;}
+}
+function editorDirty(){
+ return e3Selected?eventBlockers().includes('イベント条件の保存'):e7HasDraftInput();
+}
+function proposalCurrent(){
+ return editorCurrent()&&!editorDirty()&&!!storedStateRaw&&
+  JSON.parse(storedStateRaw).autoSleep===switchOn('auto-sleep');
+}
+function followSavedEvent(){
+ if(window.__pokesleepE7ResetRevoked||!e3Selected||editorCurrent()||editorDirty()||
+    $('#review-dialog').open||window.PokeF4CIntegratedUI?.isProposing()||
+    !$('#sleep-manual').hidden||sourceRepair)return;
+ try{
+  const pointer=localStorage.getItem(E3_SELECTED_KEY),owner=JSON.parse(pointer);
+  if(owner?.weekStart!==e3Selected.weekStart||owner.id!==e3Selected.id)return;
+  const ledger=localStorage.getItem(e3ConditionKey(e3Selected)),entry=JSON.parse(localStorage.getItem(storedStateKey));
+  if(!validStoredState(entry,owner.weekStart,owner.id)||typeof entry.autoSleep!=='boolean'||
+    JSON.stringify(e3Ledger()?.confirmed?.fields)!==JSON.stringify(eventConditionFields(entry.eventInfo)))return;
+  if(!restoreState(owner.weekStart))return;
+  ledgerRaw=ledger;selectedRaw=pointer;
+  syncEventControls();refreshInventory();render();
+ }catch(_){/* Leave the stale editor blocked until the saved pair is valid. */}
+}
+window.PokeEventEditor=Object.freeze({dirty:editorDirty,proposalCurrent,followSavedEvent,
+ refreshTarget:refreshSaveTarget});
 const sourceRepairConflict='別の画面でイベント条件が変更されました。この画面を再読み込みしてから保存してください。';
 function sourceRepairSnapshot(){
  try{
@@ -1161,6 +1226,7 @@ function sourceRepairSnapshot(){
  }catch(_){return null;}
 }
 $('#f2-update-source').addEventListener('click',()=>{
+ if(!editorCurrent()){showToast(sourceRepairConflict,true);return;}
  const old=eventInfo.source;
  const latest=old&&eventCandidates.find(x=>x.id===old.id&&x.start===eventInfo.start);
  if(!latest||!latest.upstreamRevision)return;
@@ -1431,6 +1497,13 @@ $('#edit-dialog').addEventListener('close',()=>{edit=null;});
 // No legacy demo fallback if the real sleep module cannot load.
 $('#edit-save').onclick=$('#sleep-open').onclick=()=>showToast('実ボックスの読込機能を確認できません。再読み込みしてください。',true);
 function setSleepMode(automatic){
+ const basis=editorBasis();
+ void Promise.resolve(PokeF4CRealStoreV112.boxLock(()=>{
+  if(!editorCurrent(basis)||!e3Selected||eventPhase()==='ended'){showToast(sourceRepairConflict,true);return;}
+  saveSleepMode(automatic);
+ })).catch(()=>showToast(sourceRepairConflict,true));
+}
+function saveSleepMode(automatic){
  const was=switchOn('auto-sleep');
  if(was===automatic)return;
  setSwitch('auto-sleep',automatic);
@@ -1545,18 +1618,51 @@ function eventBlockers(){
        $('#event-start').value=previous;
        e7RefreshEventActions();
       }))return;
+   if(e3Selected&&date!==previous&&validWeek(date)){
+    // Clear inherited values before editing. Returning to the saved week
+    // restores the original form, including berry choices.
+    if(date===eventInfo.start&&!pendingEventSource){
+     $('#event-field').value=priorWeekInputs?.field??eventInfo.field;
+     $('#event-food').value=priorWeekInputs?.food??eventInfo.food;
+     if(priorWeekInputs){
+      for(const [key,value] of priorWeekInputs.berries)$('#'+key).value=value;
+      showBerrySetup(true);priorWeekInputs=null;
+     }else applySavedBerryEntry();
+    }else{
+     priorWeekInputs??={field:$('#event-field').value,food:$('#event-food').value,
+      berries:[...BERRY_IDS,'e6-ex-effect'].map(key=>[key,$('#'+key).value])};
+     $('#event-field').value='';
+     $('#event-food').value=pendingEventSource?.foodAll?'all':'';
+    }
+    refreshSelect('event-field');refreshSelect('event-food');
+   }
    eventStartBeforeChange=date;
   }
   showBerrySetup();updateEventConditionSummary();e6UpdateFieldArt();render();
  }));
  ['e6-berry-main','e6-berry-sub1','e6-berry-sub2','e6-ex-effect'].forEach(id=>$('#'+id).addEventListener('change',()=>render()));
 $('#event-camp').addEventListener('click',()=>{toggleSwitch('event-camp');render();});
-function saveEventConditions(){
+function refreshSaveTarget(){
+ $('#event-save').disabled=!!registrationTarget()?.ended;
+}
+function registrationTarget(){
+ const weekStart=$('#event-start').value;
+ if(!validWeek(weekStart)||pendingEventSource&&pendingEventSource.start!==weekStart)return null;
+ const source=manualSourceRequested?null:pendingEventSource||(eventInfo.start===weekStart?eventInfo.source:null);
+ const id=source?.id||'manual:'+weekStart;
+ const ended=E1.phaseForEvent({weekStart,id},nowInJapan()+':00+09:00')==='ENDED';
+ return {weekStart,id,source,ended};
+}
+function saveEventConditions(basis,target){
  if(!PokeF4CRealStoreV112.guardUndoScreen(window))return;
- const d=$('#event-start').value;
- if(!validWeek(d)||(pendingEventSource&&pendingEventSource.start!==d)){
+ const live=registrationTarget();
+ if(!live||e3Selected&&live.weekStart!==eventStartBeforeChange){
   $('#event-details').dataset.validate='true';e6RevealConditionIssues('SET_EVENT');return;
  }
+ if(live.ended||JSON.stringify(live)!==target||!editorCurrent(basis)){
+  e7RefreshEventActions();showToast(live.ended?'終了した週は変更できません。':sourceRepairConflict,true);return;
+ }
+ const {weekStart:d,id}=live,source=clone(live.source||null);
  const rules=berryRules(formEventInfo());
  if(rules.fixed.some((type,i)=>type&&$('#'+BERRY_IDS[i]).value!==berryType(type))){
   showToast('イベントの確定きのみと選択値が一致しません。イベント条件を開き直してください。',true);return;
@@ -1569,24 +1675,15 @@ function saveEventConditions(){
   control?.scrollIntoView({block:'center',behavior:'instant'});control?.focus({preventScroll:true});
   showToast('同じきのみは選択できません。異なるきのみを選んでください。',true);return;
  }
- const source=manualSourceRequested?null:pendingEventSource?clone(pendingEventSource):
-  (eventInfo.start===d?clone(eventInfo.source||null):null);
- const id=source?.id||'manual:'+d;
  const same=d===eventInfo.start&&e3Selected?.id===id;
  // Defensive save gate: a missed/queued selection must never turn a recall
  // into an overwrite. Only an already-open owner can edit saved conditions.
  if(!same&&e7TryRecall({weekStart:d,id}))return;
  const repairing=Boolean(same&&pendingEventSource&&
   eventLite.inspectEvent(eventModelInput(eventInfo)).reason==='M1_EVENT_PROVENANCE_MISMATCH');
- // A repair writes the event pair below; importing prep here could write a stale plan first.
- if(!repairing)importPrepFromU2();
- const prep=same?normalizePrep(eventInfo.prep):readEventPrep(source,d);
+ const prep=same?(!repairing&&latestPrepFromU2()||normalizePrep(eventInfo.prep)):readEventPrep(source,d);
  const next={start:d,field:$('#event-field').value,food:$('#event-food').value,camp:switchOn('event-camp'),
   source,prep,berrySetup:readBerryEntry()};
- if(next.start!==eventInfo.start){
-  if(next.field===eventInfo.field){next.field='';next.berrySetup=null;}
-  if(next.food===eventInfo.food)next.food='';
- }
  const changed=JSON.stringify(next)!==JSON.stringify(eventInfo);
  const switching=!e3Selected||e3Selected.weekStart!==d||e3Selected.id!==id;
  const selection={id,weekStart:d};
@@ -1596,6 +1693,9 @@ function saveEventConditions(){
  try{
   oldPlan=localStorage.getItem(planKey);
   oldLedger=localStorage.getItem(ledgerKey);
+  if(same&&(oldPlan!==storedStateRaw||oldLedger!==ledgerRaw)){
+   showToast(sourceRepairConflict,true);return;
+  }
   if(repairing&&(sourceRepair?.ledgerKey!==ledgerKey||sourceRepair.planKey!==planKey||
    sourceRepair.ledger!==oldLedger||sourceRepair.plan!==oldPlan||
    sourceRepair.selected!==localStorage.getItem(E3_SELECTED_KEY))){
@@ -1610,9 +1710,9 @@ function saveEventConditions(){
   // orphaned data that the validated calendar deliberately cannot open.
   if(switching&&(oldPlan!==null||oldLedger!==null))throw Error('Existing event is not open');
  }catch(e){showToast('保存済みイベントを読み取れません。上書きせず保護しました。',true);return;}
- if(switching&&e3Selected&&!storeState()){
-  showToast('現在の作戦を保存できませんでした。イベント切替を中止しました。',true);return;
- }
+ const departing=switching&&e3Selected&&eventPhase()!=='ended'?
+  [[storedStateKey,storedStateRaw,serializeStrategyState()]]:[];
+ const priorKey=storedStateKey,priorRaw=storedStateRaw;
  const before={selected:e3Selected?clone(e3Selected):null,info:clone(eventInfo),
   applied:clone(applied),hasApplied,hasProposed,appliedEventStart,
   appliedEventInfo:appliedEventInfo?clone(appliedEventInfo):null,
@@ -1620,6 +1720,7 @@ function saveEventConditions(){
   stockConfirmed:stockConfirmed?clone(stockConfirmed):null,appliedInventoryAt,
   manualSleep:clone(manualSleep),autoSleep:switchOn('auto-sleep'),selectedDay,reviewDay};
  const rollbackRuntime=()=>{
+  storedStateKey=priorKey;storedStateRaw=priorRaw;
   e3Selected=before.selected;eventInfo=before.info;applied=before.applied;
   hasApplied=before.hasApplied;hasProposed=before.hasProposed;
   appliedEventStart=before.appliedEventStart;appliedEventInfo=before.appliedEventInfo;
@@ -1656,7 +1757,6 @@ function saveEventConditions(){
  if(!['curry','salad','dessert','all'].includes(info.food))missing.push('料理カテゴリ');
  if(info.field&&!validBerrySetup(info.berrySetup,info))
   missing.push(info.field.endsWith('EX')?'きのみ・EXの週条件':'きのみ');
- let wrotePlan=false,wroteLedger=false;
  try{
   const prev=priorLedger||E1.newConditionLedger(e3Selected);
   const fields=eventConditionFields(info);
@@ -1669,30 +1769,16 @@ function saveEventConditions(){
   const edited=E1.stageConditionEdits(prev,{fields,revision,
    savedAt:new Date().toISOString(),missingFields:missing});
   const confirmed=E1.confirmEventConditions(edited,{userConfirmed:true});
-  if(repairing){
-   const raw=serializeStrategyState();
-   PokeF4CRealStoreV112.commitLocal(localStorage,[[planKey,oldPlan,raw],
-    [ledgerKey,oldLedger,JSON.stringify(confirmed)],
-    [E3_SELECTED_KEY,sourceRepair.selected,JSON.stringify(selection)]]);
-   storedStateKey=planKey;storedStateRaw=raw;
-  }else{
-   if(!storeState())throw Error('Plan write failed');
-   wrotePlan=true;
-   localStorage.setItem(ledgerKey,JSON.stringify(confirmed));wroteLedger=true;
-   // Update selected-event pointer only after every dependent save succeeds.
-   localStorage.setItem(E3_SELECTED_KEY,JSON.stringify(selection));
-  }
+  const raw=serializeStrategyState(),ledger=JSON.stringify(confirmed),pointer=JSON.stringify(selection);
+  if(E1.phaseForEvent(selection,nowInJapan()+':00+09:00')==='ENDED')throw Error('STORAGE_CHANGED');
+  PokeF4CRealStoreV112.commitLocal(localStorage,[...departing,[planKey,oldPlan,raw],
+   [ledgerKey,oldLedger,ledger],[E3_SELECTED_KEY,selectedRaw,pointer]],null,
+   switching&&before.selected?[[e3ConditionKey(before.selected),ledgerRaw]]:[]);
+  storedStateKey=planKey;storedStateRaw=raw;ledgerRaw=ledger;selectedRaw=pointer;
  }catch(e){
-  let undoOk=true;
-  const undo=(key,raw)=>{try{
-   if(raw===null)localStorage.removeItem(key);else localStorage.setItem(key,raw);
-  }catch(err){undoOk=false;}};
-  if(wroteLedger)undo(ledgerKey,oldLedger);
-  if(wrotePlan)undo(planKey,oldPlan);
-  rollbackRuntime();
+  rollbackRuntime();refreshInventory();
   showToast(e.message==='STORAGE_CHANGED'?sourceRepairConflict:
-   undoOk?'イベント条件を保存できませんでした。以前の作戦を保持しました。':
-   '保存に失敗しました。保存領域を確認し再読み込みしてください。',true);
+   'イベント条件を保存できませんでした。保存内容を確認してください。',true);
   render();return;
  }
  pendingEventSource=null;manualSourceRequested=false;sourceRepair=null;
@@ -1706,7 +1792,8 @@ function saveEventConditions(){
 }
 // Share the save lock with condition repair, adoption and input undo.
 $('#event-save').onclick=async()=>{
- try{await PokeF4CRealStoreV112.boxLock(saveEventConditions);}
+ const basis=editorBasis(),target=JSON.stringify(registrationTarget());
+ try{await PokeF4CRealStoreV112.boxLock(()=>saveEventConditions(basis,target));}
  catch(_){showToast('イベント条件を保存できませんでした。再読み込みして確認してください。',true);}
 };
 
@@ -1755,7 +1842,7 @@ function e7SavedEvents(){
  // never to an earlier selected event while the form describes a new draft.
 function e7CanDeleteCurrentEvent(){
  const selected=e3Selected;
- if(!selected||selected.weekStart!==eventInfo.start||
+ if(!selected||!editorCurrent()||selected.weekStart!==eventInfo.start||
     selected.id!==(eventInfo.source?.id||'manual:'+eventInfo.start))return false;
  if(manualSourceRequested||pendingEventSource)return false;
  if($('#event-source-select').value!==(eventInfo.source?.id||''))return false;
@@ -1777,6 +1864,7 @@ function e7RefreshEventActions(){
  const canSave=!canDelete&&(!!e3Selected||e7HasDraftInput());
  $('#e7-event-action-row').hidden=!(canDelete||canSave);
  $('#event-save').hidden=!canSave;
+ refreshSaveTarget();
  $('#e7-event-delete').hidden=!canDelete;
 }
 // Date text editing may emit input before change (and before normal rerender).
@@ -1846,37 +1934,34 @@ function e7TryRecall(selection,restoreControl){
 async function e7OpenSavedEvent(selection){
  // Revalidate immediately before switching: storage may have changed
  // since the month was painted by another browser tab.
+ const basis=editorBasis();
  const item=e7SavedEvents().find(e=>e.selection.weekStart===selection.weekStart&&
   e.selection.id===selection.id);
  if(!item){showToast('保存データを確認できません。イベントは切り替えませんでした。',true);renderE7Calendar();return;}
  const same=e3Selected?.weekStart===selection.weekStart&&e3Selected.id===selection.id;
  // An untouched first-run form is not a dirty event. The old eventStart
  // placeholder is internal, while the visible start input is intentionally empty.
- const dirty=e3Selected?eventBlockers().includes('イベント条件の保存'):
-  Boolean($('#event-start').value||$('#event-field').value||$('#event-food').value||
-   !switchOn('event-camp')||pendingEventSource||manualSourceRequested||
-   readBerryEntry()?.types?.some(Boolean));
+ const dirty=editorDirty();
+ if(!editorCurrent(basis)){showToast(sourceRepairConflict,true);return;}
  if(same&&!dirty){$('#event-details').scrollIntoView({block:'start',behavior:'instant'});return;}
  if(dirty&&!(await PokeUI.confirm('未保存のイベント条件があります。変更を破棄して保存済みイベントを開きますか？',{title:'変更を破棄しますか？',okText:'破棄して開く',danger:true})))return;
- // Revalidate the saved target after awaiting the confirmation.
- if(!e7SavedEvents().some(e=>e.selection.weekStart===selection.weekStart&&e.selection.id===selection.id)){
-  showToast('保存済みイベントが変更されました。切り替えを中止しました。',true);renderE7Calendar();return;
- }
- if(e3Selected&&!storeState()){
-  showToast('現在の作戦を保存できませんでした。切り替えを中止しました。',true);return;
- }
+ // A delayed confirmation must not save a departing stale form.
  let previous;
  try{
-  previous=localStorage.getItem(E3_SELECTED_KEY);
-  localStorage.setItem(E3_SELECTED_KEY,JSON.stringify(selection));
- }catch(e){showToast('イベントの選択を保存できませんでした。切り替えを中止しました。',true);return;}
+  await PokeF4CRealStoreV112.boxLock(()=>{
+   if(!editorCurrent(basis)||!e7SavedEvents().some(e=>e.selection.weekStart===selection.weekStart&&
+      e.selection.id===selection.id))throw Error('STORAGE_CHANGED');
+   previous=selectedRaw;
+   const writes=e3Selected&&eventPhase()!=='ended'?[[storedStateKey,storedStateRaw,serializeStrategyState()]]:[];
+   PokeF4CRealStoreV112.commitLocal(localStorage,[...writes,[E3_SELECTED_KEY,previous,JSON.stringify(selection)]],
+    null,e3Selected?[[e3ConditionKey(e3Selected),ledgerRaw]]:[]);
+   window.__pokesleepE7ResetRevoked=true;
+  });
+ }catch(e){showToast(sourceRepairConflict,true);renderE7Calendar();return;}
  const url=new URL(location.href);
  url.searchParams.set('eventStart',selection.weekStart);
  url.searchParams.set('eventId',selection.id);
  for(const key of ['pokesleepStock','pokesleepPrep','pokesleepPlanWatch'])url.searchParams.delete(key);
- // The departing iframe has already saved the old week's plan. Prevent its
- // beforeunload handler from rewriting data after the selection changes.
- window.__pokesleepE7ResetRevoked=true;
  try{location.replace(url.href);}catch(e){
   window.__pokesleepE7ResetRevoked=false;
   try{
@@ -1932,10 +2017,11 @@ $('#e7-cal-next').addEventListener('click',()=>e7MoveMonth(1));
 $('#e7-cal-today').addEventListener('click',()=>{
  e7CalendarMonth=nowInJapan().slice(0,7);renderE7Calendar();
 });
-window.addEventListener('pageshow',()=>renderE7Calendar());
+window.addEventListener('pageshow',()=>{followSavedEvent();renderE7Calendar();});
+window.addEventListener('e7-calculation-input-saved',followSavedEvent);
 window.addEventListener('storage',e=>{
  if(e.key===null||e.key===E3_SELECTED_KEY||
-  (typeof e.key==='string'&&e.key.startsWith(E7_CAL_PREFIX)))renderE7Calendar();
+  (typeof e.key==='string'&&e.key.startsWith(E7_CAL_PREFIX))){followSavedEvent();renderE7Calendar();}
 });
 
 $('#review-dialog').addEventListener('close',()=>{
@@ -2127,7 +2213,6 @@ render=function(){
  $('#e3-update-stock').hidden=!adopted||state.phase!=='DURING'||!hasFuture;
  const sleepControls=document.querySelector('.sleep-settings');
  sleepControls.hidden=!selected||state.phase==='ENDED';
- $('#event-save').disabled=state.phase==='ENDED';
  e7RefreshEventActions();
  // Same-document localStorage updates do not emit storage events. Reflect
  // an event save/switch in the real-Box read-only pane immediately.
@@ -2167,11 +2252,12 @@ autoLoadEventCandidates();
  <strong id="alt-name" aria-live="polite"></strong>
  <div id="alt-required" class="alt-icons"></div>
  <h3>最低残す食材</h3><div id="alt-keep" class="alt-icons"></div>
- <label>鍋容量 <input id="alt-pot" inputmode="numeric" autocomplete="off"></label>
+ <label class="alt-pot-row">鍋容量<input id="alt-pot" inputmode="numeric" autocomplete="off"></label>
  <h3>食材在庫</h3><div id="alt-grid"></div>
- <p id="alt-total"></p>
- <details id="alt-images"><summary>スクリーンショット一括入力</summary>
- <input id="alt-files" type="file" accept="image/*" multiple>
+ <div class="alt-total-row"><span>現在庫の合計</span><strong id="alt-total"></strong></div>
+ <details id="alt-images"><summary>スクリーンショットから一括入力</summary>
+ <p id="alt-hint">食材バッグ全体を1枚または複数枚で撮影してください。</p>
+ <input id="alt-files" type="file" accept="image/png,image/webp,image/jpeg" multiple aria-label="食材バッグの画像を選択" aria-describedby="alt-hint">
  <button id="alt-cancel" class="btn small ghost" type="button" hidden>中止</button></details>
  <div role="status" id="alt-status"></div>
 </dialog>
