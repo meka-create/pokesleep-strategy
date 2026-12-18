@@ -5,7 +5,7 @@
 (function(root){'use strict';
 const doc=root.document,q=id=>doc.getElementById(id);
 const store=root.PokeF4CRealStoreV112,mid=root.PokeF5MidweekV119;
-const generation='v200/2',reloadMessage='更新を確認できません。すべての作戦室を閉じてから開き直してください。';
+const generation='v201/2',reloadMessage='更新を確認できません。すべての作戦室を閉じてから開き直してください。';
 if(![store,mid,root.PokeCollection,root.PokeF4CAutoV112,root.PokeM1LiteEnergyV128]
  .every(api=>api?.generation===generation)||
  root.frameElement?.id==='view-plan'&&root.parent.strategyGeneration!==generation){
@@ -422,11 +422,11 @@ function scheduleMeal(){
  if(new URLSearchParams(location.search).has('previewNow'))return;
  const now=Date.now();
  const start=Date.parse(data.weekStart+'T04:00:00+09:00');
- if(!shownMeal&&!(start>now))return;
+ if(!plan||plan.history||plan.frozen||now>=Date.parse(data.clock.endsAt))return;
  // Before Monday breakfast there is no meal index yet. Arm the same
  // one-shot timer, including when the selected week is far in the future.
  const day=86400000,local=(now+9*3600000)%day;
- const next=[4,12,18,24].find(h=>h*3600000>local);
+ const next=[4,7.5,12,18,24].find(h=>h*3600000>local);
  const wait=start>now?start-now:next*3600000-local;
  mealTimer=setTimeout(()=>{refreshAdoptedDay();checkMeal();scheduleMeal();},Math.min(wait,2147483647));
 }
@@ -643,12 +643,23 @@ function syncTargetDay(sel=selected()){
  if(targetDay===next)return false;
  targetDay=next;return true;
 }
+// Use the adopted week's JST windows, including the truncated Sunday night.
+// At an exact start the planning state may still be FUTURE.
+function markCurrentSlot(){
+ const now=Date.parse(instant());
+ const current=!plan.history&&!plan.frozen&&data.clock?.windows?.find(w=>
+  w.day===targetDay&&Date.parse(w.startsAt)<=now&&now<Date.parse(w.endsAt));
+ for(const card of q('slots').children){
+  card.classList.toggle('current-slot',card.dataset.slot===current?.slot);
+ }
+}
 function drawAdoptedDay(){
  scheduleMeal();alt.check();
  q('day-label').textContent=DAYS[targetDay]+'曜日';
  q('day-date').textContent=dateOf(targetDay);
  nav('day-nav',targetDay,day=>{syncTargetDay();targetDay=day;drawAdoptedDay();});
  drawSlots(q('slots'),plan,targetDay);
+ markCurrentSlot();
 }
 // Date-only updates must not run synchronize(), adopt, write storage,
 // refresh notifications or dismiss a modal/unsaved preparation skill edit.
@@ -657,6 +668,7 @@ function refreshAdoptedDay(){
  if(!sel||sel.weekStart!==data?.weekStart||sel.id!==data?.eventId||
     !['ADOPTED','STALE_ADOPTED'].includes(plan?.status))return;
  if(syncTargetDay(sel))drawAdoptedDay();
+ else markCurrentSlot();
 }
 function drawAdopted(){
  if(!['ADOPTED','STALE_ADOPTED'].includes(plan?.status))return;
