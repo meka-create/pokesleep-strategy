@@ -431,6 +431,25 @@ def main():
         def expect_slot(slot=None):
             assert frame.locator('#slots .current-slot').evaluate_all(
                 'cards=>cards.map(c=>c.dataset.slot)')==([slot] if slot else [])
+            # Normalize the approved gradient with the same browser CSS engine.
+            styles=frame.locator('#slots .slot').evaluate_all("""cards=>{
+              const probe=document.createElement('div');
+              probe.style.backgroundImage='linear-gradient(180deg, rgba(104,178,229,.18), rgba(104,178,229,0) min(72%,112px))';
+              document.body.append(probe);
+              const gradient=getComputedStyle(probe).backgroundImage;
+              probe.remove();
+              return cards.map(card=>{
+                const s=getComputedStyle(card);
+                return [card.dataset.slot,s.borderTopColor,s.boxShadow,
+                  s.backgroundImage==='none'?'none':s.backgroundImage===gradient?'approved':s.backgroundImage,
+                  getComputedStyle(card.querySelector('.slot-title')).color];
+              });
+            }""")
+            for name,border,shadow,background,title in styles:
+                normal='rgb(96, 121, 140)' if name=='sleep' else 'rgb(54, 80, 105)'
+                expected=('rgb(120, 170, 206)','approved','rgb(222, 242, 255)') if name==slot else (
+                    normal,'none','rgb(195, 211, 227)')
+                assert shadow=='none' and (border,background,title)==expected,(slot,styles)
         expect_day('月曜日','11/16')
         expect_slot('evening')
         frame.locator('#day-nav [aria-label="火曜日"]').click()
@@ -453,7 +472,6 @@ def main():
         expect_slot()
         frame.locator('#day-nav [aria-label="月曜日"]').click()
         expect_slot('sleep')
-        expect(frame.locator('#slots .current-slot')).to_have_css('border-top-color','rgb(180, 139, 75)')
         frame.locator('#day-nav [aria-label="金曜日"]').click()
         # Actual shell activation (persistent iframe) must retain a manual day.
         day_page.locator('#tab-box').click()
