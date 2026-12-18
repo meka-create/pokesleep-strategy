@@ -14,7 +14,8 @@ const names=['U2_Prep_Local_Ingredients_20261109_v50_E7.html',
 // v199 R1: reviewed U3 queued event edits and manual food restoration. U2/U4 unchanged.
 // v200: adopted meal spacing and disclosure refresh.
 // v201: U3 adopted current slot border only.
-const auditedSHA=['a99a334555c5fae6f4cbdefe0d8b795759371db4', '405a32753ad5929b30ca33232d95e03c5bdc5f3d', '54967ce243621aa2dadb1149da4b5938fa69871d'];
+// v202: U3 current slot border, gradient and title only.
+const auditedSHA=['a99a334555c5fae6f4cbdefe0d8b795759371db4', 'a6073e6080cf584739781e0dd26ab0acda9acdcd', '54967ce243621aa2dadb1149da4b5938fa69871d'];
 const gitBlobSHA=text=>{
  const bytes=Buffer.from(text,'utf8');
  return crypto.createHash('sha1').update(Buffer.from('blob '+bytes.length+'\0','utf8')).update(bytes).digest('hex');
