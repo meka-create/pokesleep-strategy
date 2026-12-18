@@ -428,9 +428,14 @@ def main():
               team:[...row.querySelectorAll('.mon-name')].map(n=>n.textContent),
               meal:row.querySelector('.meal')?.textContent??null
             }))""")
+        def expect_slot(slot=None):
+            assert frame.locator('#slots .current-slot').evaluate_all(
+                'cards=>cards.map(c=>c.dataset.slot)')==([slot] if slot else [])
         expect_day('月曜日','11/16')
+        expect_slot('evening')
         frame.locator('#day-nav [aria-label="火曜日"]').click()
         expect_day('火曜日','11/17')
+        expect_slot()
         tuesday=snapshot_day()
         frame.locator('#day-nav [aria-label="金曜日"]').click()
         expect_day('金曜日','11/20')
@@ -445,6 +450,11 @@ def main():
         day_page.clock.fast_forward(60000)
         expect_day('金曜日','11/20')
         assert snapshot_day()==friday,(snapshot_day(),friday)
+        expect_slot()
+        frame.locator('#day-nav [aria-label="月曜日"]').click()
+        expect_slot('sleep')
+        expect(frame.locator('#slots .current-slot')).to_have_css('border-top-color','rgb(180, 139, 75)')
+        frame.locator('#day-nav [aria-label="金曜日"]').click()
         # Actual shell activation (persistent iframe) must retain a manual day.
         day_page.locator('#tab-box').click()
         day_page.locator('#tab-plan').click()
@@ -461,6 +471,7 @@ def main():
         # Let the actual periodic handler fire across 04:00, not a forced reload.
         day_page.clock.fast_forward(60000)
         expect_day('火曜日','11/17')
+        expect_slot()
         assert snapshot_day()==tuesday,(snapshot_day(),tuesday)
         assert frame.locator('#pokemon-dialog').is_visible()
         assert read_protected()==before_tick==day_saved
@@ -468,6 +479,13 @@ def main():
         frame.locator('#pokemon-dialog').evaluate('(el)=>el.close()')
         frame.locator('#day-nav [aria-label="月曜日"]').click()
         expect_day('月曜日','11/16')
+        expect_slot('sleep')
+        frame.locator('#day-nav [aria-label="火曜日"]').click()
+        day_page.clock.set_system_time(datetime.fromisoformat('2026-11-17T07:29:30+09:00'))
+        frame.locator('body').evaluate("()=>window.dispatchEvent(new Event('pageshow'))")
+        expect_slot()
+        day_page.clock.fast_forward(30000)
+        expect_slot('morning')
         # Simulate a suspended tab resuming at the next game day, independently
         # of timers. visibilitychange must refresh the day without a reload.
         day_page.clock.set_system_time(datetime.fromisoformat('2026-11-18T04:01:00+09:00'))
@@ -490,6 +508,7 @@ def main():
         day_page.clock.set_system_time(datetime.fromisoformat('2026-11-23T04:01:00+09:00'))
         frame.locator('body').evaluate("()=>document.dispatchEvent(new Event('visibilitychange'))")
         expect_day('日曜日','11/22')
+        expect_slot()
         frame.locator('#day-nav [aria-label="水曜日"]').click()
         expect_day('水曜日','11/18')
         assert read_protected()==day_saved
@@ -497,6 +516,7 @@ def main():
         day_page.goto(shell+'&previewNow=2026-11-17T07:23',wait_until='domcontentloaded')
         frame.locator('#week-plan-body').wait_for(state='visible',timeout=30000)
         expect_day('火曜日','11/17')
+        expect_slot()
         assert snapshot_day()==tuesday,(snapshot_day(),tuesday)
         assert not day_errors,day_errors
         day_context.close()
@@ -780,10 +800,12 @@ def main():
         page.reload(wait_until='domcontentloaded')
         page.locator('#e3-next[data-action="F5_REPROPOSE"]:not([disabled])').click()
         page.locator('#review-dialog').wait_for(state='visible',timeout=90000)
+        expect(page.locator('#review-slots .current-slot')).to_have_count(0)
         page.locator('#review-adopt').click()
         partial_key='pokesleep-strategy-f5-v119:partial:'+week+':'+quote(event,safe="~!*'()-._")
         page.wait_for_function('k=>Boolean(localStorage.getItem(k))',arg=partial_key)
         expect(page.locator('#e3-next')).to_be_hidden()
+        expect(page.locator('#slots .current-slot')).to_have_attribute('data-slot','morning')
         partial=page.evaluate('k=>JSON.parse(localStorage.getItem(k))',partial_key)
         old=json.loads(before_plan)
         assert all(a['teamIds']==b['teamIds'] and a['recipeId']==b['recipeId']
@@ -802,6 +824,7 @@ def main():
         assert page.evaluate('k=>JSON.parse(localStorage.getItem(k))',partial_key)==partial
         page.goto(BASE.replace('2026-11-16T00:10','2026-11-17T00:00'),wait_until='domcontentloaded')
         page.locator('#sleep-open').click()
+        expect(page.locator('#slots .current-slot')).to_have_attribute('data-slot','sleep')
         page.locator('#sleep-day-nav [aria-label="月曜日"]').click()
         assert page.locator('#sleep-change').is_disabled()
         page.locator('#sleep-day-nav [aria-label="火曜日"]').click()
