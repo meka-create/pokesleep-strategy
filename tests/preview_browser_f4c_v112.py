@@ -453,7 +453,7 @@ def main():
         expect_slot()
         frame.locator('#day-nav [aria-label="月曜日"]').click()
         expect_slot('sleep')
-        expect(frame.locator('#slots .current-slot')).to_have_css('border-top-color','rgb(216, 173, 105)')
+        expect(frame.locator('#slots .current-slot')).to_have_css('border-top-color','rgb(180, 139, 75)')
         frame.locator('#day-nav [aria-label="金曜日"]').click()
         # Actual shell activation (persistent iframe) must retain a manual day.
         day_page.locator('#tab-box').click()
