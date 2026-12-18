@@ -1,13 +1,14 @@
 # ポケスリ作戦室・正式ロードマップ（2026-12-18 JST）
 
-**現行運用版・正式安定版はv201。直前の正式安定版はv200。** 2026-12-18 JST、ユーザーがPixel 7aでAndroid実機受入の必須5/5項目を確認し、すべてPASS。v201を正式安定版として承認した。未解決の必須修正0件、追加必須検証0件。
+**現行運用版・正式安定版はv202。直前の正式安定版はv201。** 2026-12-18 JST、ユーザーがGoogle Pixel 7a／Android 17で必須受入5/5項目のPASSを報告し、v202を正式安定版として承認した。未解決の必須修正0件、追加必須検証0件。
 
-[正式公開先](https://meka-create.github.io/pokesleep-strategy/) ／ [製品PR #392](https://github.com/meka-create/pokesleep-strategy/pull/392) ／ [正式製品commit e6c0baba95c530fe2018760e6aa546287d913bc4](https://github.com/meka-create/pokesleep-strategy/commit/e6c0baba95c530fe2018760e6aa546287d913bc4)、tree `d30260be837ebbcf6b3280fbe4763b738ac0af29`。管理資料を統合してmainが進んでも、v201の正式製品基準はこのcommitとtreeを維持する。
+[正式公開先](https://meka-create.github.io/pokesleep-strategy/) ／ [製品PR #395](https://github.com/meka-create/pokesleep-strategy/pull/395) ／ [正式製品commit df887ccb4b685fa1e7a7ed44a37e507f349cc027](https://github.com/meka-create/pokesleep-strategy/commit/df887ccb4b685fa1e7a7ed44a37e507f349cc027)、tree `dae6ce43d7759ef124b58c4e334ef2b1ff7ca226`。管理資料の統合後も、v202の正式製品基準はこのcommitとtreeを維持する。
 
 ## 通常保守の決定と次の案件
 
 - [保守22　週間編成のエナジー貢献度順表示](MAINTENANCE_22_DECISION_20261218.md) は調査・審議完了。ユーザー承認により実装見送り確定。必須残存工程なし。
 - [保守24　週間編成の現在時間帯カード強調表示](MAINTENANCE_24_COMPLETION_20261218.md) はv201で正式完了。採用済み作戦の現在枠を強調する。
+- [保守25　週間編成の現在時間帯カード強調デザイン改善](MAINTENANCE_25_COMPLETION_20261218.md) はv202で正式完了。保守24の対象・時刻判定を維持し、現在枠を空色の枠と上部の淡い青のグラデーションに変更した。
 
 ### 保守23　ポケモンの新規追加・既存性能変更に関する標準実装手順確立
 
