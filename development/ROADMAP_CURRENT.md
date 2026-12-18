@@ -1,12 +1,27 @@
 # ポケスリ作戦室・正式ロードマップ（2026-12-18 JST）
 
-**現行運用版・正式安定版 v200。6大工程は6/6完了承認、最終総合判定 PASS。** Android実機受入は確認範囲でPASS。未解決の必須修正0件、追加必須検証0件。直前の正式安定版はv197。v198・v199は公開済みの中間版。
+**現行運用版・正式安定版はv201。直前の正式安定版はv200。** 2026-12-18 JST、ユーザーがPixel 7aでAndroid実機受入の必須5/5項目を確認し、すべてPASS。v201を正式安定版として承認した。未解決の必須修正0件、追加必須検証0件。
 
-[6大工程の総括・保守方針](SIX_PHASE_FINAL_SUMMARY_20261218.md) ／ [第6工程の監査・修正・公開・受入記録](PHASE_6_COMPLETION_20261218.md) ／ [正式公開先](https://meka-create.github.io/pokesleep-strategy/)
+[正式公開先](https://meka-create.github.io/pokesleep-strategy/) ／ [製品PR #392](https://github.com/meka-create/pokesleep-strategy/pull/392) ／ [正式製品commit e6c0baba95c530fe2018760e6aa546287d913bc4](https://github.com/meka-create/pokesleep-strategy/commit/e6c0baba95c530fe2018760e6aa546287d913bc4)、tree `d30260be837ebbcf6b3280fbe4763b738ac0af29`。管理資料を統合してmainが進んでも、v201の正式製品基準はこのcommitとtreeを維持する。
 
-[製品PR #390](https://github.com/meka-create/pokesleep-strategy/pull/390) の固定製品commit [acb36f4766cfa0ac16817ff6fa6caa16eb5a913e](https://github.com/meka-create/pokesleep-strategy/commit/acb36f4766cfa0ac16817ff6fa6caa16eb5a913e)、tree `cced9e91012e92750aff418462d0b1a08bb1d356`。管理資料更新後もこの組を正式製品基準とする。
+## 通常保守の決定と次の案件
 
-## 通常保守への移行
+- [保守22　週間編成のエナジー貢献度順表示](MAINTENANCE_22_DECISION_20261218.md) は調査・審議完了。ユーザー承認により実装見送り確定。必須残存工程なし。
+- [保守24　週間編成の現在時間帯カード強調表示](MAINTENANCE_24_COMPLETION_20261218.md) はv201で正式完了。採用済み作戦の現在枠を強調する。
+
+### 次の通常保守　保守23　未対応・新規ポケモンの実装手順確立
+
+**登録のみ・未着手。** ユーザーが任意のタイミングで対象を指定して追加できるよう、標準実装手順と再利用可能なCodex Local依頼用プロンプトを整備する。データ参照先、計算式の確認方法、既存計算モデルの流用基準、特殊スキルの採否、実装規模に応じた検証方法を整理する。
+
+主要参照先は [pokesleep-tool](https://github.com/nitoyon/pokesleep-tool)、公式情報は [Pokémon Sleep ニュース](https://www.pokemonsleep.net/news/)。従来の承認方針に従い、計算式や確率が公式に未公開の場合も、pokesleep-toolのデータ・計算式・合理的近似を主要根拠にできる。
+
+個体・種族の追加はユーザーの対象指定時に行う。自動検出、定期監視、上流データの自動更新、未対応ポケモンの一括実装、全種族対応状況管理システム、新規管理UIは対象外。
+
+## 6大工程の完了時点と保守方針
+
+**6大工程はv200で6/6正式完了、最終総合判定 PASS。** 完了時の製品基準は[製品PR #390](https://github.com/meka-create/pokesleep-strategy/pull/390) のcommit [acb36f4766cfa0ac16817ff6fa6caa16eb5a913e](https://github.com/meka-create/pokesleep-strategy/commit/acb36f4766cfa0ac16817ff6fa6caa16eb5a913e)、tree `cced9e91012e92750aff418462d0b1a08bb1d356`。v200の直前の正式安定版はv197。v198・v199は公開済みの中間版。
+
+[6大工程の総括・保守方針](SIX_PHASE_FINAL_SUMMARY_20261218.md) ／ [第6工程の監査・修正・公開・受入記録](PHASE_6_COMPLETION_20261218.md)
 
 新規大規模開発工程は未設定。実運用の報告や仕様変更に応じて影響範囲を確認し、修正の採否を決める。重要変更では実装と独立検証を分ける。過去資料の「現行」「次工程」「未着手」「受入待ち」は各記録日時点の状態であり、進捗・版の判定は本冒頭を優先する。
 
