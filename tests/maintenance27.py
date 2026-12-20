@@ -134,20 +134,91 @@ def exercise():
     assert old['prep']['categories']==new['categories'] and len(new['categories'])==3
     assert old['savedAt']==new['savedAt']
     print('rollback, owner removed, dual write PASS',prefs())
-    page.route('**/e7-unified-bridge-v51.js',lambda route:route.abort())
+    bridge_checks([old,new])
+
+def select_tab(tab):
+    page.locator('#tab-'+tab).click()
+    expect(page.locator('#tab-'+tab)).to_have_attribute('aria-current','page')
+    # The child alert can be laid out behind the parent's loading surface.
+    expect(page.locator('#status')).to_be_hidden()
+    expect(page.locator('#view-'+tab)).to_be_visible()
+
+def failed_tab(tab):
+    select_tab(tab)
+    frame=page.frame_locator('#view-'+tab)
+    warning=frame.get_by_text('画面を読み込めません。再読み込みしてください。',exact=True)
+    expect(warning).to_be_visible()
+    expect(warning).to_be_in_viewport()
+    expect(frame.locator(OLD)).to_have_count(0)
+    expect(frame.locator('#review-adopt:visible,#prep-save:visible,#box-commit:visible')).to_have_count(0)
+    roots=frame.locator('body>header.mast,body>main' if tab=='box' else 'body>.shell')
+    expect(roots).to_have_count(2 if tab=='box' else 1)
+    assert roots.evaluate_all("""nodes=>nodes.every(e=>e.hidden && e.inert &&
+        getComputedStyle(e).display==='none' && !e.getClientRects().length)"""),tab
+    assert warning.evaluate("e=>e.ownerDocument.body.innerText.trim()===e.textContent")
+    controls={'box':'#box-registration,#box-import-title,#upload,#box-query,#box-list,.box-entry,#box-clear',
+              'plan':'#week-content,#slots,#e3-next,#review-adopt',
+              'prep':'#btn-inventory,#save-inventory,#prep-save'}
+    assert frame.locator('body').evaluate("""(body,selectors)=>selectors.split(',').every(q=>{
+        const el=body.querySelector(q);
+        if(!el || !el.closest('[inert]') || el.getClientRects().length)return false;
+        el.focus();
+        return body.ownerDocument.activeElement!==el;
+    })""",controls[tab]),tab
+
+def healthy_tab(tab):
+    select_tab(tab)
+    frame=view(tab)
+    expect(frame.locator('body>p[role=alert]')).to_have_count(0)
+    expect(frame.locator('.e7-more-btn')).to_be_visible()
+    control={'box':'#box-query','plan':'#e3-next','prep':'#btn-inventory'}[tab]
+    el=frame.locator(control)
+    expect(el).to_be_visible()
+    expect(el).to_be_enabled()
+    assert el.evaluate("e=>!e.closest('[inert],[hidden]')")
+    if tab=='box':
+        count=len(json.loads(DATA['pokesleep-strategy-e7-box-v1'])['items'])
+        expect(frame.locator('#box-list .box-entry')).to_have_count(count)
+        el.fill('missing-example')
+        expect(frame.locator('#box-list .box-entry:visible')).to_have_count(0)
+        el.fill('')
+        frame.locator('.box-avatar').first.click()
+        frame.locator('#box-detail-close').click()
+    return frame
+
+def bridge_checks(settings):
+    script='**/e7-unified-bridge-v51.js'
     page.reload()
     for tab in FILES:
-        page.locator('#tab-'+tab).click()
-        frame=page.frame_locator('#view-'+tab)
-        expect(frame.get_by_text('画面を読み込めません。再読み込みしてください。')).to_be_visible()
-        expect(frame.locator(OLD)).to_have_count(0)
-        expect(frame.locator('#review-adopt:visible,#prep-save:visible,#box-commit:visible')).to_have_count(0)
-        assert list(map(json.loads,prefs()))==[old,new]
-        shot('bridge-'+tab)
-    page.unroute('**/e7-unified-bridge-v51.js')
-    page.reload()
-    view('box')
-    print('bridge, recovery PASS')
+        healthy_tab(tab)
+    def snapshot():
+        assert list(map(json.loads,prefs()))==settings
+        return page.evaluate('({...localStorage})')
+    saved=snapshot()
+    for mode in ('box','plan','prep','all'):
+        def block(route):
+            if mode=='all' or FILES[mode] in route.request.frame.url:
+                route.abort()
+            else:
+                route.continue_()
+        page.route(script,block)
+        page.reload()
+        for tab in FILES if mode=='all' else [mode]:
+            failed_tab(tab)
+            assert snapshot()==saved
+            shot('bridge-'+mode+'-'+tab)
+        if mode!='all':
+            for tab in FILES:
+                if tab!=mode:
+                    healthy_tab(tab)
+            failed_tab(mode)
+            assert snapshot()==saved
+        page.unroute(script)
+        page.reload()
+        for tab in FILES:
+            healthy_tab(tab)
+        assert snapshot()==saved
+        print('bridge, recovery PASS',mode)
 
 with ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Quiet,directory=str(ROOT))) as server:
     Thread(target=server.serve_forever,daemon=True).start()

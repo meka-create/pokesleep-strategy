@@ -16,7 +16,8 @@ const names=['U2_Prep_Local_Ingredients_20261109_v50_E7.html',
 // v201: U3 adopted current slot border only.
 // v202: U3 current slot border, gradient and title only.
 // v204: shell entry, no local footer/editor, real strategy rendering and stock settings only.
-const auditedSHA=['bbfa83542c8277734b922ca3482caf553658cd3a','86721320d72c918bebc3280d6a05c3409a3a0b72','cfd5964da9868ccfa348ecbbc2481168ea9b4480'];
+// M27-C1: U4 bridge failure only, suppress hidden inert header and main.
+const auditedSHA=['bbfa83542c8277734b922ca3482caf553658cd3a','86721320d72c918bebc3280d6a05c3409a3a0b72','3fce446fed32a6b94c2076d4ccf659651cb5206c'];
 const gitBlobSHA=text=>{
  const bytes=Buffer.from(text,'utf8');
  return crypto.createHash('sha1').update(Buffer.from('blob '+bytes.length+'\0','utf8')).update(bytes).digest('hex');
