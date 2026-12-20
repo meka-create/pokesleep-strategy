@@ -56,7 +56,8 @@
     if(!target){unsupported++;continue;}
     // Stored Lv101–150 rows retain their original indices but cannot be evaluated.
     if(!valid(row)||!Number.isSafeInteger(row.level)||
-     (row.level>=101&&row.level<=150)){
+     (row.level>=101&&row.level<=150)||
+     (target.upstreamName==='Mew'&&(row.level<1||row.level>100))){
      invalid++;continue;
     }
     // Same documented treatment as F1-D for optional fields. Mark the
