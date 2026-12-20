@@ -7,14 +7,8 @@ function viewport(){
  const v=window.visualViewport;
  const left=v?.offsetLeft||0,top=v?.offsetTop||0;
  const right=left+(v?.width||document.documentElement.clientWidth);
- let bottom=top+(v?.height||window.innerHeight);
- // Direct U2/U3 preview has its own fixed footer; the unified shell
- // instead limits the child viewport and hides that footer.
- const footer=document.getElementById('e6-footer');
- if(footer?.getClientRects().length&&getComputedStyle(footer).position==='fixed'){
-  const r=footer.getBoundingClientRect();
-  if(r.top>top&&r.bottom>=bottom-1)bottom=Math.min(bottom,r.top);
- }
+ // The shell already excludes its tab bar from the child viewport.
+ const bottom=top+(v?.height||window.innerHeight);
  return {left,top,right,bottom};
 }
 function triggerVisible(item){

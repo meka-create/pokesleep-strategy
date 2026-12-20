@@ -1,8 +1,25 @@
-<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#101a29"><title>ポケスリ作戦室 U2 v51（準備・備蓄カテゴリ）</title><style>
-:root{--bg:#0f1c2c;--card:#1b2d40;--card2:#22374e;--line:#3a5269;--ink:#f1f5fa;--muted:#b4c2d1;--gold:#f4ca77;--focus:#ffe0a5}
+<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#101a29"><title>ポケスリ作戦室</title>
+<script id="shell-entry">
+// A direct navigation must not initialize a second storage owner while
+// location.replace is pending. Parse the remaining markup as inert content.
+if(window===top&&/^https?:$/.test(location.protocol)){
+ const dest=new URL('../',location.href),q=new URLSearchParams(location.search);
+ dest.searchParams.set('tab','prep');
+ dest.searchParams.set('entry','1');
+ for(const key of ['eventStart','eventId','previewNow','e6Reset']){
+  if(q.getAll(key).length>1)dest.searchParams.set('invalid','1');
+  if(q.has(key))dest.searchParams.set(key,key==='e6Reset'?'1':q.get(key));
+ }
+ if(q.getAll('tab').length>1)dest.searchParams.set('invalid','1');
+ if(q.get('tab')==='inventory')dest.searchParams.set('inventory','1');
+ document.write('<template>');
+ location.replace(dest.href);
+}else if(window!==top)document.documentElement.inert=true;
+</script><style>
+:root{--bg:#0f1c2c;--card:#1b2d40;--line:#3a5269;--ink:#f1f5fa;--muted:#b4c2d1;--gold:#f4ca77;--focus:#ffe0a5}
 *{box-sizing:border-box}html{background:var(--bg)}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,"Noto Sans JP",sans-serif}
 button,input{font:inherit}button{cursor:pointer}button:focus-visible,input:focus-visible{outline:3px solid var(--focus);outline-offset:2px}[hidden]{display:none!important}
-.shell{max-width:500px;margin:auto;padding:0 12px 28px}.mast{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);padding:18px 2px 15px}.brand{font-weight:800;font-size:17px}.subbrand{color:var(--muted);font-size:10px;letter-spacing:.12em}.muted{color:var(--muted)}.pill{color:var(--gold);font-size:10px;border:1px solid #665a41;border-radius:99px;padding:5px 9px}h1{font-size:25px;margin:18px 0 4px}h2{font-size:16px;margin:0}.event{font-size:12px;color:var(--muted);margin:0 0 16px}
+.shell{max-width:500px;margin:auto;padding:0 12px 28px}.mast{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);padding:18px 2px 15px}.brand{font-weight:800;font-size:17px}.muted{color:var(--muted)}h1{font-size:25px;margin:18px 0 4px}h2{font-size:16px;margin:0}.event{font-size:12px;color:var(--muted);margin:0 0 16px}
 main{padding-top:10px}
 .tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;background:#17263a;border:1px solid var(--line);padding:5px;border-radius:13px;margin-bottom:8px}.tab{padding:8px 4px;font-size:12px;border:0;border-radius:10px;background:transparent;color:var(--muted);min-height:44px;font-weight:750}.tab[aria-selected=true]{background:#344961;color:var(--gold);box-shadow:inset 0 0 0 1px #806c49}
 .card{border:1px solid var(--line);background:var(--card);border-radius:16px;padding:13px 11px;margin-bottom:13px}.card-heading{display:flex;align-items:baseline;justify-content:space-between;gap:7px}.micro{font-size:11px;color:var(--muted)}.conditions{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:12px}.condition{background:#293f55;border-radius:11px;text-align:center;padding:9px 5px}.condition span{display:block;color:var(--muted);font-size:11px}.condition b{display:block;color:var(--gold);font-size:22px}.note{font-size:11px;color:var(--muted);margin:10px 0 0}
@@ -56,7 +73,6 @@ main{padding-top:10px}
 #actual-panel .card,#current-panel .card{padding-bottom:9px}
 #actual-panel .card-heading,#current-panel .card-heading{margin-bottom:4px}
 #actual-panel .card-heading h2,#current-panel .card-heading h2{font-size:15px}
-.u2-transfer{display:block;text-align:center;text-decoration:none;margin:8px 0 0;padding:9px;min-height:38px}
 @media(max-width:370px){.actual-grid{gap:4px}.actual-grid .food{min-height:94px;padding:3px 2px 4px;grid-template-rows:36px 23px 26px;gap:1px 2px}.actual-grid .food .pic{width:39px;height:36px}.actual-grid .food .name{font-size:8.5px}.actual-grid .food input{font-size:11px}.actual-grid .food .target-chip{padding:1px 2px}.actual-grid .food .target-chip b{font-size:10px}.prep-fixed{font-size:10px;gap:3px 6px}}
 @media(max-height:900px){.actual-grid .food{grid-template-rows:32px 20px 24px;min-height:85px;padding:3px 2px;gap:1px}.actual-grid .food .pic{height:32px;width:35px}.actual-grid .food .name{height:20px;min-height:20px;font-size:8.5px}.actual-grid .food input{height:24px}.tabs{margin-bottom:6px}.prep-fixed{margin-bottom:5px}}
 
@@ -101,10 +117,6 @@ main{padding-top:10px}
 
 /* Invalid numbers are marked in their fields as well as notified in a toast. */
 .actual-grid .food .input-wrap input[aria-invalid="true"]{border:2px solid #eda59b;box-shadow:0 0 0 1px #eda59b55}
-.ui-toast.is-error{border-color:#b57970;background:#492f37;color:#ffe6e1}
-/* Fixed bottom toast, aligned with the existing navy / slate visual theme. */
-.ui-toast{position:fixed;z-index:110;left:50%;bottom:calc(18px + env(safe-area-inset-bottom, 0px));transform:translateX(-50%);width:max-content;max-width:calc(100vw - 26px);border:1px solid #67869e;background:#2b455b;color:#f3f7fd;border-radius:12px;box-shadow:0 7px 20px #071321aa;padding:11px 15px;font-weight:750;font-size:13px;line-height:1.4;text-align:center;pointer-events:none}
-@media(prefers-reduced-motion:no-preference){.ui-toast:not([hidden]){animation:toast-in .16s ease-out}}@keyframes toast-in{from{opacity:0;transform:translate(-50%,9px)}to{opacity:1;transform:translate(-50%,0)}}
 
 /* v23: unified inventory; goal-only, custom (non-browser) skill popover. */
 .card-heading{position:relative;align-items:center;min-height:34px}
@@ -120,21 +132,10 @@ main{padding-top:10px}
 /* Keep save + U3 navigation in one row on short mobile viewports. */
 .inventory-actions{display:flex;flex-direction:column;gap:6px;margin-top:7px}
 .inventory-actions>.btn{margin:0;min-height:36px;padding:6px 7px;font-size:12px}
-.inventory-actions>.u2-transfer{margin:0}
 @media(max-height:800px){.inventory-actions{flex-direction:row;gap:6px}.inventory-actions>.btn{flex:1 1 0;min-width:0;font-size:11px;min-height:36px;padding:5px 3px}}
 </style>
-<style id="e6-v35-foot-style">
+<style id="view-layout">
 html{scroll-padding-bottom:90px}
-body{padding-bottom:calc(86px + env(safe-area-inset-bottom,0px))!important}
-#e6-footer{position:fixed;left:50%;bottom:0;transform:translateX(-50%);z-index:60;width:100%;max-width:680px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;border-top:1px solid #485a6f;background:#142234;box-shadow:0 -4px 18px #09121f88;padding:4px 6px calc(5px + env(safe-area-inset-bottom,0px));font-family:system-ui,-apple-system,"Noto Sans JP",sans-serif}
-#e6-footer a{position:relative;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:1px;min-width:0;min-height:56px;border-radius:11px;text-decoration:none!important;color:#96aabe;font-size:11px;font-weight:750;line-height:1.2;padding:5px 1px;outline-offset:-3px;border:1px solid transparent}
-#e6-footer a small{font-size:10px;font-weight:500;color:inherit;opacity:.88;white-space:nowrap}
-#e6-footer a[aria-current="page"]{background:#344761;color:#ffd680;border-color:#677d92}
-#e6-footer a:focus-visible{outline:2px solid #ffdf93}
-#e6-footer .e6-ico{height:24px;width:24px;display:block;margin-bottom:1px;flex:0 0 24px}
-#e6-footer-plan[data-reproposal="true"]::after{content:"";position:absolute;top:7px;left:calc(50% + 7px);width:8px;height:8px;background:#f5bc53;border:2px solid #142234;border-radius:50%;box-sizing:content-box;pointer-events:none}
-.u2-transfer,#phase-intro-u2,#e3-update-stock{display:none!important}
-@media(max-width:360px){#e6-footer a{font-size:11px}#e6-footer a small{font-size:9px}}
 </style>
 
 <style id="e6-v41-prep-style">
@@ -150,8 +151,8 @@ body{padding-bottom:calc(86px + env(safe-area-inset-bottom,0px))!important}
 .e6-prep-count button[aria-pressed="true"],.e6-prep-types button[aria-pressed="true"]{background:#425b72;color:#fff;border-color:#d5b57c}
 .e6-prep-count button:disabled,.e6-prep-types button:disabled{opacity:.45}
 .e6-prep-types{margin-top:8px}
-#e6-prep-save{margin-top:9px;min-height:44px}
-#e6-prep-save:disabled{opacity:.45}
+#prep-save{margin-top:9px;min-height:44px}
+#prep-save:disabled{opacity:.45}
 .e6-prep-message{font-size:11px;line-height:1.45;color:#d7dfe8;margin:7px 0 0;min-height:0}
 .e6-prep-message:empty{display:none}
 </style>
@@ -352,18 +353,18 @@ body{padding-bottom:calc(86px + env(safe-area-inset-bottom,0px))!important}
 #stock-files {width:100%;font:inherit;color:var(--ink)}
 #stock-files::file-selector-button,#stock-cancel {background:#20394e;border:1px solid #61768c;color:var(--ink);padding:9px;border-radius:9px;font:inherit}
 #stock-status:empty {display:none}
-</style></head><body><div class="shell"><header class="mast"><div><div class="subbrand">POKÉMON SLEEP</div><div class="brand">✦ ポケスリ作戦室</div></div><span class="pill" id="u2-week-label" title="現在のイベント週">11/9週</span></header><main>
+</style></head><body><div class="shell"><header class="mast"><div><div class="brand">ポケスリ作戦室</div></div></header><main>
 <div class="tabs" role="tablist" aria-label="準備の画面切替"><button id="btn-goal" role="tab" class="tab" aria-selected="true" aria-controls="goal-panel">準備目標</button><button id="btn-inventory" role="tab" class="tab" aria-selected="false" aria-controls="inventory-panel">食材在庫</button></div>
 <section id="goal-panel" role="tabpanel" aria-labelledby="btn-goal"><div class="card"><div class="card-heading"><h2>集めておく食材</h2></div><div class="grid goal-grid">
 <div class="food not-needed"><span class="food-media"><img class="pic" src="assets/ingredients/ingredient-01.png" alt="" draggable="false" loading="lazy" decoding="async"></span><span class="name">ふといながねぎ</span><div class="goal-value"><span class="dash">―</span></div></div>
 <div class="food not-needed"><span class="food-media"><img class="pic" src="assets/ingredients/ingredient-02.png" alt="" draggable="false" loading="lazy" decoding="async"></span><span class="name">あじわいキノコ</span><div class="goal-value"><span class="dash">―</span></div></div>
 <div class="food not-needed"><span class="food-media"><img class="pic" src="assets/ingredients/ingredient-03.png" alt="" draggable="false" loading="lazy" decoding="async"></span><span class="name">とくせんエッグ</span><div class="goal-value"><span class="dash">―</span></div></div>
-<div class="food needed"><span class="food-media"><img class="pic" src="assets/ingredients/ingredient-04.png" alt="" draggable="false" loading="lazy" decoding="async"></span><span class="name">ほっこりポテト</span><div class="goal-value"><b>24</b><small>個</small></div></div>
-<div class="food needed"><span class="food-media"><img class="pic" src="assets/ingredients/ingredient-05.png" alt="" draggable="false" loading="lazy" decoding="async"></span><span class="name">とくせんリンゴ</span><div class="goal-value"><b>90</b><small>個</small></div></div>
+<div class="food not-needed"><span class="food-media"><img class="pic" src="assets/ingredients/ingredient-04.png" alt="" draggable="false" loading="lazy" decoding="async"></span><span class="name">ほっこりポテト</span><div class="goal-value"><span class="dash">―</span></div></div>
+<div class="food not-needed"><span class="food-media"><img class="pic" src="assets/ingredients/ingredient-05.png" alt="" draggable="false" loading="lazy" decoding="async"></span><span class="name">とくせんリンゴ</span><div class="goal-value"><span class="dash">―</span></div></div>
 <div class="food not-needed"><span class="food-media"><img class="pic" src="assets/ingredients/ingredient-06.png" alt="" draggable="false" loading="lazy" decoding="async"></span><span class="name">げきからハーブ</span><div class="goal-value"><span class="dash">―</span></div></div>
-<div class="food needed"><span class="food-media"><img class="pic" src="assets/ingredients/ingredient-07.png" alt="" draggable="false" loading="lazy" decoding="async"></span><span class="name">マメミート</span><div class="goal-value"><b>36</b><small>個</small></div></div>
-<div class="food needed"><span class="food-media"><img class="pic" src="assets/ingredients/ingredient-08.png" alt="" draggable="false" loading="lazy" decoding="async"></span><span class="name">モーモーミルク</span><div class="goal-value"><b>42</b><small>個</small></div></div>
-<div class="food needed"><span class="food-media"><img class="pic" src="assets/ingredients/ingredient-09.png" alt="" draggable="false" loading="lazy" decoding="async"></span><span class="name">あまいミツ</span><div class="goal-value"><b>18</b><small>個</small></div></div>
+<div class="food not-needed"><span class="food-media"><img class="pic" src="assets/ingredients/ingredient-07.png" alt="" draggable="false" loading="lazy" decoding="async"></span><span class="name">マメミート</span><div class="goal-value"><span class="dash">―</span></div></div>
+<div class="food not-needed"><span class="food-media"><img class="pic" src="assets/ingredients/ingredient-08.png" alt="" draggable="false" loading="lazy" decoding="async"></span><span class="name">モーモーミルク</span><div class="goal-value"><span class="dash">―</span></div></div>
+<div class="food not-needed"><span class="food-media"><img class="pic" src="assets/ingredients/ingredient-09.png" alt="" draggable="false" loading="lazy" decoding="async"></span><span class="name">あまいミツ</span><div class="goal-value"><span class="dash">―</span></div></div>
 <div class="food not-needed"><span class="food-media"><img class="pic" src="assets/ingredients/ingredient-10.png" alt="" draggable="false" loading="lazy" decoding="async"></span><span class="name">ピュアなオイル</span><div class="goal-value"><span class="dash">―</span></div></div>
 <div class="food not-needed"><span class="food-media"><img class="pic" src="assets/ingredients/ingredient-11.png" alt="" draggable="false" loading="lazy" decoding="async"></span><span class="name">あったかジンジャー</span><div class="goal-value"><span class="dash">―</span></div></div>
 <div class="food not-needed"><span class="food-media"><img class="pic" src="assets/ingredients/ingredient-12.png" alt="" draggable="false" loading="lazy" decoding="async"></span><span class="name">あんみんトマト</span><div class="goal-value"><span class="dash">―</span></div></div>
@@ -375,8 +376,8 @@ body{padding-bottom:calc(86px + env(safe-area-inset-bottom,0px))!important}
 <div class="food not-needed"><span class="food-media"><img class="pic" src="assets/ingredients/ingredient-18.png" alt="" draggable="false" loading="lazy" decoding="async"></span><span class="name">ずっしりカボチャ</span><div class="goal-value"><span class="dash">―</span></div></div>
 <div class="food not-needed"><span class="food-media"><img class="pic" src="assets/ingredients/ingredient-19.png" alt="" draggable="false" loading="lazy" decoding="async"></span><span class="name">つやつやアボカド</span><div class="goal-value"><span class="dash">―</span></div></div>
 <div class="food not-needed"><span class="food-media"><img class="pic" src="assets/ingredients/ingredient-20.png" alt="" draggable="false" loading="lazy" decoding="async"></span><span class="name">ひとくちナッツ</span><div class="goal-value"><span class="dash">―</span></div></div>
-</div><div class="row total"><span>目標食材の合計</span><strong>210個</strong></div></div>
-<section class="card prep-category-card" id="e6-prep-category-card" aria-label="備蓄する料理カテゴリ">
+</div><div class="row total"><span>目標食材の合計</span><strong>―</strong></div></div>
+<section inert class="card prep-category-card" id="e6-prep-category-card" aria-label="備蓄する料理カテゴリ">
  <div class="card-heading"><h2>備蓄する料理</h2></div>
  <div class="e6-prep-count" role="group" aria-label="備蓄するカテゴリ数">
   <button type="button" data-stock-count="3" aria-pressed="false">3カテゴリ</button>
@@ -388,20 +389,20 @@ body{padding-bottom:calc(86px + env(safe-area-inset-bottom,0px))!important}
   <button type="button" data-stock-type="salad" aria-pressed="false">サラダ</button>
   <button type="button" data-stock-type="dessert" aria-pressed="false">デザート</button>
  </div>
- <button type="button" id="e6-prep-save" class="btn secondary full">備蓄カテゴリを保存</button>
- <p class="e6-prep-message" id="e6-prep-message" role="status" aria-live="polite"></p>
+ <button type="button" id="prep-save" disabled class="btn secondary full">料理・食数を変更</button>
+ <p class="e6-prep-message" id="prep-message" role="status" aria-live="polite"></p>
 </section>
 </section>
 <section id="inventory-panel" role="tabpanel" aria-labelledby="btn-inventory" hidden><div class="card"><div class="card-heading"><h2>食材在庫</h2></div><div class="grid actual-grid">
 <label class="food not-needed" data-item="leek"><span class="food-media"><img class="pic" src="assets/ingredients/ingredient-01.png" alt="" draggable="false" loading="lazy" decoding="async"></span><span class="name">ふといながねぎ</span><span class="input-wrap"><input name="stock_leek" data-key="leek" type="text" inputmode="numeric" min="0" max="10000" step="1" placeholder="—" aria-label="ふといながねぎの数"></span></label>
 <label class="food not-needed" data-item="mushroom"><span class="food-media"><img class="pic" src="assets/ingredients/ingredient-02.png" alt="" draggable="false" loading="lazy" decoding="async"></span><span class="name">あじわいキノコ</span><span class="input-wrap"><input name="stock_mushroom" data-key="mushroom" type="text" inputmode="numeric" min="0" max="10000" step="1" placeholder="—" aria-label="あじわいキノコの数"></span></label>
 <label class="food not-needed" data-item="egg"><span class="food-media"><img class="pic" src="assets/ingredients/ingredient-03.png" alt="" draggable="false" loading="lazy" decoding="async"></span><span class="name">とくせんエッグ</span><span class="input-wrap"><input name="stock_egg" data-key="egg" type="text" inputmode="numeric" min="0" max="10000" step="1" placeholder="—" aria-label="とくせんエッグの数"></span></label>
-<label class="food needed" data-item="potato"><span class="food-media"><img class="pic" src="assets/ingredients/ingredient-04.png" alt="" draggable="false" loading="lazy" decoding="async"><span class="target-chip" aria-label="目標 24個"><span class="target-word">目標</span><b>24</b><small>個</small></span></span><span class="name">ほっこりポテト</span><span class="input-wrap"><input name="stock_potato" data-key="potato" type="text" inputmode="numeric" min="0" max="10000" step="1" placeholder="—" aria-label="ほっこりポテトの数"></span></label>
-<label class="food needed" data-item="apple"><span class="food-media"><img class="pic" src="assets/ingredients/ingredient-05.png" alt="" draggable="false" loading="lazy" decoding="async"><span class="target-chip" aria-label="目標 90個"><span class="target-word">目標</span><b>90</b><small>個</small></span></span><span class="name">とくせんリンゴ</span><span class="input-wrap"><input name="stock_apple" data-key="apple" type="text" inputmode="numeric" min="0" max="10000" step="1" placeholder="—" aria-label="とくせんリンゴの数"></span></label>
+<label class="food not-needed" data-item="potato"><span class="food-media"><img class="pic" src="assets/ingredients/ingredient-04.png" alt="" draggable="false" loading="lazy" decoding="async"></span><span class="name">ほっこりポテト</span><span class="input-wrap"><input name="stock_potato" data-key="potato" type="text" inputmode="numeric" min="0" max="10000" step="1" placeholder="—" aria-label="ほっこりポテトの数"></span></label>
+<label class="food not-needed" data-item="apple"><span class="food-media"><img class="pic" src="assets/ingredients/ingredient-05.png" alt="" draggable="false" loading="lazy" decoding="async"></span><span class="name">とくせんリンゴ</span><span class="input-wrap"><input name="stock_apple" data-key="apple" type="text" inputmode="numeric" min="0" max="10000" step="1" placeholder="—" aria-label="とくせんリンゴの数"></span></label>
 <label class="food not-needed" data-item="herb"><span class="food-media"><img class="pic" src="assets/ingredients/ingredient-06.png" alt="" draggable="false" loading="lazy" decoding="async"></span><span class="name">げきからハーブ</span><span class="input-wrap"><input name="stock_herb" data-key="herb" type="text" inputmode="numeric" min="0" max="10000" step="1" placeholder="—" aria-label="げきからハーブの数"></span></label>
-<label class="food needed" data-item="sausage"><span class="food-media"><img class="pic" src="assets/ingredients/ingredient-07.png" alt="" draggable="false" loading="lazy" decoding="async"><span class="target-chip" aria-label="目標 36個"><span class="target-word">目標</span><b>36</b><small>個</small></span></span><span class="name">マメミート</span><span class="input-wrap"><input name="stock_sausage" data-key="sausage" type="text" inputmode="numeric" min="0" max="10000" step="1" placeholder="—" aria-label="マメミートの数"></span></label>
-<label class="food needed" data-item="milk"><span class="food-media"><img class="pic" src="assets/ingredients/ingredient-08.png" alt="" draggable="false" loading="lazy" decoding="async"><span class="target-chip" aria-label="目標 42個"><span class="target-word">目標</span><b>42</b><small>個</small></span></span><span class="name">モーモーミルク</span><span class="input-wrap"><input name="stock_milk" data-key="milk" type="text" inputmode="numeric" min="0" max="10000" step="1" placeholder="—" aria-label="モーモーミルクの数"></span></label>
-<label class="food needed" data-item="honey"><span class="food-media"><img class="pic" src="assets/ingredients/ingredient-09.png" alt="" draggable="false" loading="lazy" decoding="async"><span class="target-chip" aria-label="目標 18個"><span class="target-word">目標</span><b>18</b><small>個</small></span></span><span class="name">あまいミツ</span><span class="input-wrap"><input name="stock_honey" data-key="honey" type="text" inputmode="numeric" min="0" max="10000" step="1" placeholder="—" aria-label="あまいミツの数"></span></label>
+<label class="food not-needed" data-item="sausage"><span class="food-media"><img class="pic" src="assets/ingredients/ingredient-07.png" alt="" draggable="false" loading="lazy" decoding="async"></span><span class="name">マメミート</span><span class="input-wrap"><input name="stock_sausage" data-key="sausage" type="text" inputmode="numeric" min="0" max="10000" step="1" placeholder="—" aria-label="マメミートの数"></span></label>
+<label class="food not-needed" data-item="milk"><span class="food-media"><img class="pic" src="assets/ingredients/ingredient-08.png" alt="" draggable="false" loading="lazy" decoding="async"></span><span class="name">モーモーミルク</span><span class="input-wrap"><input name="stock_milk" data-key="milk" type="text" inputmode="numeric" min="0" max="10000" step="1" placeholder="—" aria-label="モーモーミルクの数"></span></label>
+<label class="food not-needed" data-item="honey"><span class="food-media"><img class="pic" src="assets/ingredients/ingredient-09.png" alt="" draggable="false" loading="lazy" decoding="async"></span><span class="name">あまいミツ</span><span class="input-wrap"><input name="stock_honey" data-key="honey" type="text" inputmode="numeric" min="0" max="10000" step="1" placeholder="—" aria-label="あまいミツの数"></span></label>
 <label class="food not-needed" data-item="oil"><span class="food-media"><img class="pic" src="assets/ingredients/ingredient-10.png" alt="" draggable="false" loading="lazy" decoding="async"></span><span class="name">ピュアなオイル</span><span class="input-wrap"><input name="stock_oil" data-key="oil" type="text" inputmode="numeric" min="0" max="10000" step="1" placeholder="—" aria-label="ピュアなオイルの数"></span></label>
 <label class="food not-needed" data-item="ginger"><span class="food-media"><img class="pic" src="assets/ingredients/ingredient-11.png" alt="" draggable="false" loading="lazy" decoding="async"></span><span class="name">あったかジンジャー</span><span class="input-wrap"><input name="stock_ginger" data-key="ginger" type="text" inputmode="numeric" min="0" max="10000" step="1" placeholder="—" aria-label="あったかジンジャーの数"></span></label>
 <label class="food not-needed" data-item="tomato"><span class="food-media"><img class="pic" src="assets/ingredients/ingredient-12.png" alt="" draggable="false" loading="lazy" decoding="async"></span><span class="name">あんみんトマト</span><span class="input-wrap"><input name="stock_tomato" data-key="tomato" type="text" inputmode="numeric" min="0" max="10000" step="1" placeholder="—" aria-label="あんみんトマトの数"></span></label>
@@ -419,11 +420,7 @@ body{padding-bottom:calc(86px + env(safe-area-inset-bottom,0px))!important}
 <p id="stock-status" role="status"></p>
 <button type="button" id="stock-cancel" hidden>読み取りを中止</button></details><p id="error" class="msg" role="alert" hidden></p><div class="inventory-actions"><button type="button" class="btn" id="save-inventory">食材在庫を保存</button></div><p id="preview-result" class="preview-result" role="status" hidden></p></div></section>
 
-</main></div><nav id="e6-footer" aria-label="メインナビゲーション">
-<a id="e6-footer-plan" href="U3_Strategy_UI_20261109_v50_E7.html"><svg class="e6-ico" viewBox="60 60 392 392" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="23" stroke-linejoin="round" stroke-linecap="round"><rect x="103" y="125" width="306" height="272" rx="34"/><path d="M170 92v62m172-62v62M107 200h301"/></g><g fill="currentColor" stroke="none"><circle cx="178" cy="270" r="19"/><circle cx="257" cy="270" r="19"/><circle cx="335" cy="270" r="19"/><circle cx="178" cy="337" r="19"/><circle cx="257" cy="337" r="19"/></g></svg><span>作戦</span></a>
-<a id="e6-footer-prep" href="U2_Prep_Local_Ingredients_20261109_v50_E7.html" aria-current="page"><svg class="e6-ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M3.3 2.8v5.7c0 1.8 1.1 3 2.7 3s2.7-1.2 2.7-3V2.8M6 2.8v5.7M6 11.5v9.6" stroke-width="2.05"/><path d="M17 2c-2.25 0-3.55 2.3-3.55 5.2 0 2.5 1.06 4.48 2.55 5.1v8.65a1 1 0 0 0 2 0v-8.65c1.49-.62 2.55-2.6 2.55-5.1C20.55 4.3 19.25 2 17 2Z" fill="currentColor" stroke="none"/></svg><span>準備</span></a>
-<a id="e6-footer-box" href="U4_Box_Preview_20261109_v50_E7.html"><svg class="e6-ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.8 3.5 7.4v9.2L12 21.3l8.5-4.7V7.4L12 2.8z"/><path d="M3.5 7.4 12 12l8.5-4.6M12 12v9.3"/></svg><span>ボックス</span></a>
-</nav><div id="ui-toast" class="ui-toast" role="status" aria-live="polite" aria-atomic="true" hidden></div>
+</main></div>
 <script id="e6-dev-reset-bootstrap">
 (()=>{
 'use strict';
@@ -456,8 +453,7 @@ const selectedEventId=query.get('eventId');
 const validEventId=PokeE7InventoryScope.validEventId(selectedEventId);
 const week=E1.validWeekStart(requestedWeek)?requestedWeek:null,requestedValid=requestedWeek===null||!!week;
 const selectionKey='pokesleep-strategy-u3-e3-v1:selected';
-// A direct URL may explicitly edit a different event than the shell. Only
-// preserve that initial standalone contract while its selection stays put.
+// Only isolated file previews can lack a parent. HTTP navigations enter the shell.
 let standaloneSelection;
 if(window===window.top){
  try{standaloneSelection=localStorage.getItem(selectionKey);}catch{}
@@ -471,9 +467,9 @@ function currentOwner(raw){
  return (owner.weekStart===week&&owner.id===selectedEventId)||
   (validEventId&&raw===standaloneSelection);
 }
-const mock=query.get('previewNow'),returnToPlan=query.get('return')==='plan';
+const mock=query.get('previewNow');
 const key=w=>'pokesleep-strategy-u2-e2-v1:'+w+':timeline',oldKey=w=>'pokesleep-strategy-u2-v3:'+w+':inventory';
-let timeline=null,packet=null,blocked=false,toastTimeout=null;
+let timeline=null,blocked=false;
 const foodName=i=>i.closest('.food').querySelector('.name').textContent.trim();
 const zeros=()=>Object.fromEntries(E1.INGREDIENT_NAMES.map(n=>[n,0]));
 function now(){
@@ -535,43 +531,24 @@ function load(){
  if(raw.eventId)clean.eventId=raw.eventId;
  return clean;
 }
-function v29Packet(s){
- const snap=s?.currentInventory;
- return snap?{version:3,weekStart:week,source:'inventory',savedAt:snap.savedAt,values:snap.values,eventId:s.eventId||null,initialValues:s.startInventory?.values??null}:null;
-}
-function clearLink(){panels.inventory.querySelector('.u2-transfer')?.remove();}
-function showLink(){
- clearLink();if(blocked||!week||!packet)return;
- const a=document.createElement('a');a.className='btn secondary u2-transfer';
- a.textContent=returnToPlan?'作戦へ戻る':'作戦へ';
- const u=new URL('U3_Strategy_UI_20261109_v50_E7.html',location.href);
- u.searchParams.set('eventStart',week);
- // Old U3 receiver needs the validated payload across file:// storage origins.
- u.searchParams.set('pokesleepStock',JSON.stringify(packet));
- if(mock)u.searchParams.set('previewNow',mock);
- if(validEventId)u.searchParams.set('eventId',selectedEventId);
- u.searchParams.delete('tab');u.searchParams.delete('return');
- a.href=u.href;panels.inventory.querySelector('.inventory-actions').append(a);
-}
 function message(s){const p=q('#preview-result');p.textContent=s;p.hidden=!s;}
 function restore(){
  stopImport();
  q('#stock-files').disabled=true;
  if(!PokeF4CRealStoreV112.guardUndoScreen(window))return;
- blocked=false;timeline=null;packet=null;clearLink();q('#error').hidden=true;
+ blocked=false;timeline=null;q('#error').hidden=true;
  if(!requestedValid||!week||(selectedEventId!==null&&!validEventId)){
   blocked=true;q('#save-inventory').disabled=true;
   for(const i of inputs){i.value='0';i.removeAttribute('aria-invalid');}
   read();message(!requestedValid?'イベント週の指定が不正です。':!week?'イベント週が未選択です。':'イベントの指定が不正です。');return;
  }
  try{
-  timeline=load();packet=v29Packet(timeline);
+  timeline=load();
   const values=(phase()==='BEFORE'?timeline.startInventory?.values:timeline.currentInventory?.values)??zeros();
   for(const i of inputs){i.value=String(values[foodName(i)]);i.removeAttribute('aria-invalid');}
   read();const ended=phase()==='ENDED';
   q('#save-inventory').disabled=ended;message(ended?'イベントは終了しました。':'');
   q('#stock-files').disabled=ended||!window.PokeStockImport;
-  showLink();
  }catch(e){
   blocked=true;q('#save-inventory').disabled=true;
   inputs.forEach(i=>i.value='0');read();
@@ -614,8 +591,8 @@ function save(){
   if(validEventId)updated.eventId=selectedEventId;
   // One event-owned atomic write, preserving historical week-only inventory.
   localStorage.setItem(destination,JSON.stringify(updated));
-  timeline=updated;packet=v29Packet(updated);q('#error').hidden=true;message('');
-  showLink();toast('食材在庫を保存しました');
+  timeline=updated;q('#error').hidden=true;message('');
+  toast('食材在庫を保存しました');
  }catch(e){toast('保存できませんでした。元のデータは保持されています。',true);}
 }
 function show(which,focus=false){
@@ -639,7 +616,7 @@ for(const i of inputs){
  const select=()=>{if(i.value==='0')i.select();};
  i.addEventListener('focus',select);i.addEventListener('click',select);
  i.addEventListener('blur',()=>{if(i.value.trim()==='')i.value='0';read();});
- i.addEventListener('input',()=>{stopImport();q('#error').hidden=true;i.removeAttribute('aria-invalid');read();clearLink();});
+ i.addEventListener('input',()=>{stopImport();q('#error').hidden=true;i.removeAttribute('aria-invalid');read();});
 }
 // A scan only drafts input. Storage ownership, timestamps and revisions remain in save().
 const stopImport=window.PokeStockImport?.bind({
@@ -682,83 +659,31 @@ window.addEventListener('storage',e=>{
  e.key===PokeF4CRealStoreV112.UNDO_PENDING||
   (validEventId&&e.key===PokeE7InventoryScope.scopedKey(week,selectedEventId))
  ))restore();});
-const badge=q('#u2-week-label');
-if(week){const d=new Date(week+'T12:00:00Z');badge.textContent=(d.getUTCMonth()+1)+'/'+d.getUTCDate()+'週';badge.title='イベント開始日 '+week;}
-else{badge.textContent='未選択';badge.title='イベント未選択';}
 restore();show(query.get('tab')==='inventory'?'inventory':'goal');
 })();
 
 </script>
 
-<script id="e6-v41-prep-category">
-(()=>{
-'use strict';
-if(!PokeF4CRealStoreV112.guardUndoScreen(window))return;
-// Event-specific stockpile choice belongs to U2; never infer one from a past event.
-const panel=document.getElementById('e6-prep-category-card');
-const qs=new URLSearchParams(location.search);
-const weekly=/^\d{4}-\d{2}-\d{2}$/;
-const fromUrl=qs.get('eventStart');
-let selected=null;
-try{selected=JSON.parse(localStorage.getItem('pokesleep-strategy-u3-e3-v1:selected')||'null');}catch(e){}
-const week=weekly.test(fromUrl||'')?fromUrl:(weekly.test(selected?.weekStart||'')?selected.weekStart:null);
-const id=qs.get('eventId')||(selected?.weekStart===week?selected.id:null);
-const valid=!!week&&new Date(week+'T12:00:00Z').getUTCDay()===1&&typeof id==='string'&&id.length>0&&id.length<=180;
-const key=valid?'pokesleep-strategy-u2-e6-prep-v1:'+week+':'+encodeURIComponent(id):null;
-const TYPES=['curry','salad','dessert'];
-const msg=document.getElementById('e6-prep-message');
-const save=document.getElementById('e6-prep-save');
-let draft=null;
-function normalize(v){
- if(!v||!Number.isInteger(v.count)||v.count<1||v.count>3||
- !Array.isArray(v.categories)||v.categories.length!==v.count||new Set(v.categories).size!==v.count||
- v.categories.some(x=>!TYPES.includes(x)))return null;
- return {count:v.count,categories:TYPES.filter(x=>v.categories.includes(x))};
-}
-function confirmed(v){return !!v&&v.version===1&&v.weekStart===week&&v.eventId===id&&!!normalize(v.prep);}
-function render(){
- const count=draft?.count||0,types=draft?.categories||[];
- panel.querySelectorAll('[data-stock-count]').forEach(b=>{
-  b.setAttribute('aria-pressed',String(Number(b.dataset.stockCount)===count));b.disabled=!valid;
- });
- document.getElementById('e6-prep-types').hidden=count<1||count===3;
- panel.querySelectorAll('[data-stock-type]').forEach(b=>{
-  const on=types.includes(b.dataset.stockType);
-  b.setAttribute('aria-pressed',String(on||count===3));
-  b.disabled=!valid||count===3||(!on&&types.length>=count);
- });
- save.disabled=!valid||!normalize(draft);
-}
-try{
- const own=valid?JSON.parse(localStorage.getItem(key)||'null'):null;
- const inherited=JSON.parse(qs.get('pokesleepPrep')||'null');
- const record=confirmed(own)?own:confirmed(inherited)?inherited:null;
- if(record)draft=normalize(record.prep);
-}catch(e){}
-msg.textContent=valid?'':'作戦でイベントを選択すると設定できます。';
-panel.querySelectorAll('[data-stock-count]').forEach(b=>b.addEventListener('click',()=>{
- const count=Number(b.dataset.stockCount);
- if(!valid||![1,2,3].includes(count))return;
- draft={count,categories:count===3?[...TYPES]:[]};
- msg.textContent='';render();
-}));
-panel.querySelectorAll('[data-stock-type]').forEach(b=>b.addEventListener('click',()=>{
- if(!valid||!draft||draft.count===3)return;
- const name=b.dataset.stockType,at=draft.categories.indexOf(name);
- if(at>=0)draft.categories.splice(at,1);
- else if(draft.categories.length<draft.count)draft.categories.push(name);
- msg.textContent='';render();
-}));
-save.addEventListener('click',()=>{
- const prep=normalize(draft);
- if(!valid||!prep){msg.textContent='備蓄対象を選択してください。';return;}
- const record={version:1,weekStart:week,eventId:id,prep,savedAt:new Date().toISOString()};
- try{localStorage.setItem(key,JSON.stringify(record));msg.textContent='';PokeUI.toast('備蓄カテゴリを保存しました');}
- catch(e){msg.textContent='';PokeUI.toast('備蓄カテゴリを保存できませんでした。設定は変更されていません。',{error:true});}
-});
-render();
-})();
-</script>
 <script src="e7-prep-settings-v120.js"></script>
+<script>
+if(!window.PokeF3PrepPrefsV120){
+ const panel=document.getElementById('e6-prep-category-card');
+ panel.hidden=true;
+ const warning=document.createElement('p');
+ warning.setAttribute('role','alert');
+ warning.textContent='料理・食数設定を読み込めません。再読み込みしてください。';
+ panel.after(warning);
+}
+</script>
 <script src="e7-f3-prep-goals-v88.js"></script>
-<script src="e7-footer-nav-v84.js"></script><script id="e6-v35-footer-nav">PokeE7FooterNav.attach('prep');</script><script src="e7-unified-bridge-v51.js"></script></body></html>
+<script src="e7-unified-bridge-v51.js"></script>
+<script>
+if(window!==top&&!window.__e7BridgeReady){
+ for(const node of document.body.children){node.inert=true;node.hidden=true;}
+ const warning=document.createElement('p');
+ warning.setAttribute('role','alert');
+ warning.textContent='画面を読み込めません。再読み込みしてください。';
+ document.body.prepend(warning);
+ document.documentElement.inert=false;
+}
+</script></body></html>

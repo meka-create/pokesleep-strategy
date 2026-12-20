@@ -21,7 +21,8 @@ test('E7 v59 retains E7 v58 UI invariants and adds safe compact Box',()=>{
  assert.match(box,/const keep=box.items.map\(\(_,i\)=>i\).filter\(i=>i!==index\)/);
  assert.match(box,/await saveBox\(\{\.\.\.box,items:\[\]\},\[\],expected\)/);
  assert.match(box,/PokeF4CRealStoreV112\.replaceBox\(localStorage,expected,next,indices/);
- assert.match(bridge,/#u2-week-label\{display:none!important\}/);
+ assert.doesNotMatch(read('U2_Prep_Local_Ingredients_20261109_v50_E7.html'),/u2-week-label/);
+ assert.doesNotMatch(bridge,/u2-week-label/);
  assert.match(bridge,/header.mast \.brand,header.header \.brand/);
  assert.match(sw,/const CACHE='pokesleep-strategy-root-v[0-9]+'/ );
  assert.match(sw,/'e7-species-v59\.js','e7-sprites-v59\.js'/);

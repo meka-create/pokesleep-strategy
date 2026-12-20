@@ -5,7 +5,8 @@ from playwright.sync_api import sync_playwright
 import functools, threading
 
 ROOT=Path(__file__).resolve().parents[1]
-class Quiet(SimpleHTTPRequestHandler):
+from isolated_views import IsolatedViews
+class Quiet(IsolatedViews):
     def log_message(self,*args): pass
 server=ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Quiet,directory=str(ROOT)))
 threading.Thread(target=server.serve_forever,daemon=True).start()

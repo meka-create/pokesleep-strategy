@@ -91,8 +91,7 @@ test('E7 v78 every event-aware screen and shared footer imports the same resolve
   const s=read(p);
   assert.match(s,/<script src="e7-inventory-scope-v78\.js"><\/script>/,p);
   if(p.startsWith('U4_')){
-   assert.match(s,/<script src="e7-footer-nav-v84\.js"><\/script>/,p);
-   assert.match(read('e7-footer-nav-v84.js'),/PokeE7InventoryScope\.read\(localStorage/,p);
+   assert.doesNotMatch(s,/e7-footer-nav|PokeE7InventoryScope\.read/,p);
   }else assert.match(s,/PokeE7InventoryScope\.read\(localStorage/,p);
  }
  const u2=read(paths[0]),u3=read(paths[1]);

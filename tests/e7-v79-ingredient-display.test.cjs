@@ -76,7 +76,7 @@ test('E7 v81 both views use the one ingredient icon + quantity renderer',()=>{
  const box=read('app/e7-box-detail-v60.js');
  const u4=read('app/U4_Box_Preview_20261109_v50_E7.html');
  const shared=read('app/e7-pokemon-detail-shared-v81.js');
- assert.match(u3,/PokeE7PokemonDetail\.render\('plan'/);
+ assert.match(read('app/e7-f4c-integrated-v112.js'),/PokeE7PokemonDetail\.render\('plan'/);
  assert.match(box,/detail\.render\('box'/);
  assert.match(shared,/frame\.append\(badge\)/);
  assert.match(shared,/ingredient\.append\(frame\);group\.append\(ingredient\)/);

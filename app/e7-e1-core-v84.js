@@ -255,18 +255,6 @@ function validateConditionLedger(raw) {
     editing:conditionEntry(raw.editing,raw.weekStart,raw.eventId,'editing'),
     confirmed:conditionEntry(raw.confirmed,raw.weekStart,raw.eventId,'confirmed')};
 }
-function stageConditionCandidate(ledger,{fields,revision,savedAt,missingFields=[]}) {
-  const prev=validateConditionLedger(ledger);
-  const entry=conditionEntry({weekStart:prev.weekStart,eventId:prev.eventId,
-    status:'CANDIDATE',fields,revision,savedAt,missingFields},
-    prev.weekStart,prev.eventId,'candidate');
-  return {...prev,candidate:entry};
-}
-function applyConditionCandidate(ledger,{userApplied=false}={}) {
-  const prev=validateConditionLedger(ledger);
-  if(!userApplied||!prev.candidate)throw Error('User must explicitly apply an available candidate.');
-  return {...prev,editing:{...prev.candidate,status:'EDITING'}};
-}
 function stageConditionEdits(ledger,{fields,revision,savedAt,missingFields=[]}) {
   const prev=validateConditionLedger(ledger);
   return {...prev,editing:conditionEntry({weekStart:prev.weekStart,eventId:prev.eventId,

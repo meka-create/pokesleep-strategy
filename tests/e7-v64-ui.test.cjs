@@ -35,8 +35,6 @@ test('E7 v64 calendar looks proportionate without enlarging nav targets',()=>{
  assert.match(svg,/stroke-width="23"/);
  assert.match(svg,/x="103" y="125" width="306" height="272"/);
  for(const filename of ['U2_Prep_Local_Ingredients_20261109_v50_E7.html','U3_Strategy_UI_20261109_v50_E7.html','U4_Box_Preview_20261109_v50_E7.html']){
-  const source=get(filename),p=source.indexOf('id="e6-footer-plan"');
-  const fragment=source.slice(source.indexOf('<svg',p),source.indexOf('</svg>',p)+6);
-  assert.match(fragment,/viewBox="60 60 392 392"/,filename);
+  assert.doesNotMatch(get(filename),/e6-footer/,filename);
  }
 });

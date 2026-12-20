@@ -47,7 +47,8 @@ test('E7 v66: temporary results use toast; user-editable and persistent issues s
  assert.match(U3,/function showToast\(message,isError=false\)\{PokeUI\.toast/);
  assert.match(U4,/const message=\(msg,error=false\)=>\{PokeUI\.toast/);
  assert.doesNotMatch(U4,/id="e7-message"/);
- assert.match(U4,/id="e7-player-error" role="alert"/);
+ assert.doesNotMatch(U4,/e7-player-error/);
+ assert.match(read('e7-settings-v56.js'),/id="e7-player-status" class="settings-status" role="status" aria-live="polite"/);
  assert.match(U2,/id="error" class="msg" role="alert"/);
  assert.match(U4,/id="e7-blocked" hidden role="alert"/);
  assert.match(read('e7-settings-v56.js'),/node\.textContent=error\?message:''/);

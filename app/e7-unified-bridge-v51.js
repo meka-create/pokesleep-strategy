@@ -1,6 +1,4 @@
 /* E7 v69: common two-line header and navigation adapter for the U5 shell.
- * Standalone U2/U3/U4 continue to navigate normally.
- * Never transfer inventory snapshots through the app-shell navigation URL.
  */
 (()=>{
  'use strict';
@@ -18,14 +16,11 @@
   document.documentElement.dataset.e7FilePreview='true';
  }
  const style=document.createElement('style');
- style.textContent='#e6-footer{display:none!important} body{padding-bottom:18px!important}'+
+ style.textContent='body{padding-bottom:18px!important}'+
   '[hidden]{display:none!important}'+
-  '.mast .ver,.header .mock-tag{display:none!important}'+
   'header.mast,header.header{position:relative;z-index:35;overflow:visible;box-sizing:border-box;min-height:76px;padding:12px 16px;border-bottom:1px solid #3b5269;display:flex;align-items:center;justify-content:space-between;gap:8px}'+
    '.shell>header.mast,.shell>header.header{width:min(100vw,680px);max-width:none;margin-left:50%;transform:translateX(-50%)}'+
    'header.mast .brand,header.header .brand{font:800 19px/1.32 system-ui,-apple-system,"Noto Sans JP",sans-serif;letter-spacing:0;white-space:nowrap;color:#f2f5fa}'+
-   'header.mast .sub,header.mast .subbrand,header.header .smallcap{font:700 9px/1.2 system-ui,-apple-system,"Noto Sans JP",sans-serif;letter-spacing:2px;color:#a5c3da}'+
-   '#u2-week-label{display:none!important}'+
   /* Shared two-line identity for all three tabs. Only the subtitle may clip. */
   'header.mast>.e7-header-identity,header.header>.e7-header-identity{display:flex;align-items:center;gap:10px;min-width:0;flex:1 1 0}'+
   '.e7-header-icon{display:block;flex:0 0 44px;width:44px;height:44px;object-fit:cover;border-radius:11px}'+
@@ -90,7 +85,6 @@
   const titleWrap=titleNode?.parentElement;
   if(!titleNode||!titleWrap)throw new Error('E7 header brand is missing');
   titleNode.textContent='ポケスリ作戦室';
-  titleWrap.querySelector('.sub,.subbrand,.smallcap')?.remove();
   titleWrap.classList.add('e7-header-identity');
   const icon=document.createElement('img');
   icon.className='e7-header-icon';
@@ -216,10 +210,6 @@
    }
   });
  }
- // Keep the old player editor intact for standalone compatibility only.
- // In the unified app, the player editor lives in the parent Settings dialog.
- const playerCard=document.getElementById('player-title')?.closest('section.card');
- if(playerCard)playerCard.hidden=true;
  document.addEventListener('click',event=>{
   if(event.defaultPrevented)return;
   const link=event.target?.closest?.('a[href]');if(!link)return;
@@ -246,9 +236,11 @@
  // All synchronous screen scripts and saved-state restoration have finished
  // by DOMContentLoaded. The shell may show this screen before images finish.
  function announceInteractive(){
+  document.documentElement.inert=false;
   window.parent.postMessage({protocol:'pokesleep-e7-v51',action:'interactive-ready',
    documentUrl:location.href},location.protocol==='file:'?'*':location.origin);
  }
+ window.__e7BridgeReady=true;
  if(document.readyState==='loading')
   document.addEventListener('DOMContentLoaded',announceInteractive,{once:true});
  else announceInteractive();

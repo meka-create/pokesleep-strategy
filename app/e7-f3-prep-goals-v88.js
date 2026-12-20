@@ -122,7 +122,7 @@ function resolveSelection(){
  try{selected=JSON.parse(localStorage.getItem('pokesleep-strategy-u3-e3-v1:selected')||'null');}
  catch(e){}
  const week=fromUrl||selected?.weekStart;
- const id=eventId||(selected?.weekStart===week?selected.id:null);
+ const id=eventId||(selected?.weekStart===week?selected?.id:null);
  if(!Scope.validWeek(week)||!Scope.validEventId(id))
   throw Error('作戦タブでイベントを選択してください。');
  return {week,id};
@@ -263,7 +263,6 @@ function render(){
 const rerender=()=>queueMicrotask(render);
  window.addEventListener('pokesleep-prep-v120-saved',rerender);
  window.addEventListener('pokesleep-prep-v121-preview',rerender);
-q('#e6-prep-save')?.addEventListener('click',rerender);
 q('#save-inventory')?.addEventListener('click',rerender);
 // Only preparation inputs drive goals; adopted-plan changes do not.
 window.addEventListener('storage',e=>{

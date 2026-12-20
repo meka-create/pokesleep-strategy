@@ -6,7 +6,8 @@ from urllib.parse import quote
 import functools, json, threading
 
 ROOT=Path(__file__).resolve().parents[1]
-class Quiet(SimpleHTTPRequestHandler):
+from isolated_views import Fixtures
+class Quiet(Fixtures):
     def log_message(self,*args): pass
 
 server=ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Quiet,directory=str(ROOT)))

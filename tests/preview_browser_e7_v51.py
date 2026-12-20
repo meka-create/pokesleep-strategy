@@ -55,7 +55,7 @@ try:
         assert page.locator('#view-prep').is_hidden()
         assert page.locator('#view-box').is_hidden()
         assert page.locator('#e7-frame').count()==0,'old single iframe returned'
-        assert plan.locator('#e6-footer').is_hidden(),'old footer still visible'
+        assert plan.locator('#e6-footer').count()==0,'old footer still visible'
         marker('plan','keep-plan')
         select(plan,'event-start','2026-11-09')
         select(plan,'event-field','シアンの砂浜')
@@ -71,7 +71,7 @@ try:
             '(f)=>f.contentWindow.location.href')
         assert 'pokesleepStock=' not in page.locator('#view-prep').evaluate(
             '(f)=>f.contentWindow.location.href')
-        assert prep.locator('#e6-footer').is_hidden()
+        assert prep.locator('#e6-footer').count()==0
         marker('prep','keep-prep')
         prep.locator('#btn-inventory').click()
         cells=prep.locator('#inventory-panel [data-key]')
@@ -112,9 +112,9 @@ try:
         assert page.locator('#tab-plan').get_attribute('aria-current')=='page'
 
         box=tab('box')
-        assert box.locator('#e6-footer').is_hidden()
+        assert box.locator('#e6-footer').count()==0
         marker('box','keep-box')
-        assert box.locator('#player-title').is_hidden(), 'Player card should live in Settings'
+        assert box.locator('#player-title').count()==0, 'Player card should live in Settings'
         box.locator('#e7-more-open').click()
         box.locator('#e7-more-player').click()
         page.wait_for_function("""()=>document.getElementById('e7-settings-dialog')?.open &&

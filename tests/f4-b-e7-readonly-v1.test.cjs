@@ -235,7 +235,7 @@ test('F4-B rejects future stock and current midweek stock as full-week initial i
  assert.equal(mid.writes.length,0);
 });
 test('F4-B isolated read-only browser diagnostics reference only approved assets',()=>{
- const page=read('f4b-preview/index.html');
+ const page=require('./released-fixture.cjs')('f4b-preview/index.html');
  assert(page.includes('f4-b-e7-readonly-v1.js'));
  assert(page.includes('f4-b-game-week-v1.js'));
  assert(page.includes('e7-e1-core-v84.js'));

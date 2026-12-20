@@ -43,7 +43,7 @@ try:
                player.hidden===(section!=='player')&&backup.hidden===(section!=='backup');
             }""",arg=section,timeout=10000)
         box=open_tab('box')
-        assert box.locator('#player-title').is_hidden(),'Player editor must be outside unified Box'
+        assert box.locator('#player-title').count()==0,'Player editor must be outside unified Box'
         assert box.locator('#e7-more-open').is_visible()
         assert page.locator('#e7-settings-dialog').is_hidden()
         assert box.locator('#e7-more-menu').is_hidden()
@@ -295,7 +295,7 @@ try:
         assert page.evaluate("""()=>localStorage.getItem(
           'unrelated-pwa-token')""")=='must-not-export-or-delete'
         box=page.frame_locator('#view-box')
-        assert box.locator('#player-title').is_hidden()
+        assert box.locator('#player-title').count()==0
         open_settings(box)
         assert page.locator('#e7-settings-pot').input_value()=='57'
         assert page.locator('#e7-settings-bag').input_value()=='700'

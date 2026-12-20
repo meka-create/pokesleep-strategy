@@ -4,7 +4,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const html=fs.readFileSync(path.resolve(__dirname,'../app/U4_Box_Preview_20261109_v50_E7.html'),'utf8');
 const start=html.indexOf(' const boxKeys=[');
-const end=html.indexOf(' let player,box,blocked=',start);
+const end=html.indexOf(' let box,blocked=',start);
 assert.ok(start>0&&end>start,'U4 validator location changed; review test before proceeding');
 const validate=vm.runInNewContext('(()=>{'+html.slice(start,end)+';return validBox;})()');
 const seed=()=>Object.assign(Object.fromEntries([

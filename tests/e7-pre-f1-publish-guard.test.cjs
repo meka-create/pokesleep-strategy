@@ -54,7 +54,7 @@ test('E7 offline installation precaches every local script, stylesheet and image
  }
  await invoke('install');
  assert.equal(claims,0);
- assert.equal(urls.length,91);
+ assert.equal(urls.length,90);
  assert.equal(proof[0],scope+'.installed-sha256');
  assert.deepEqual(Object.keys(proof[1].hashes).sort(),[...urls].sort());
  await invoke('activate');
@@ -112,7 +112,7 @@ test('v157: entire precache manifest and installed-app icons exist, not only dir
  vm.runInNewContext(source+';globalThis.auditFiles=FILES;',sandbox,{filename:'e7-sw-v50.js'});
  const files=Array.from(sandbox.auditFiles);
  assert.equal(new Set(files).size,files.length,'duplicate precache paths');
- assert(files.length===91,'do not silently drop the supported offline files');
+ assert(files.length===90,'do not silently drop the supported offline files');
  for(const rel of files){
   const file=path.resolve(root,rel);
   assert(file.startsWith(root+path.sep),'asset outside repository: '+rel);

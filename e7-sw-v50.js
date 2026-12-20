@@ -1,5 +1,5 @@
 /* App shell and versioned offline assets for the official project root. */
-const CACHE='pokesleep-strategy-root-v203';
+const CACHE='pokesleep-strategy-root-v204';
 const IMAGE_FILES=Array.from({length:20},(_,i)=>
  'assets/ingredients/ingredient-'+String(i+1).padStart(2,'0')+'.png');
 const APP_FILES=[
@@ -8,7 +8,7 @@ const APP_FILES=[
  'U3_Strategy_UI_20261109_v50_E7.html',
  'U4_Box_Preview_20261109_v50_E7.html',
  'e7-select.css','e7-select.js','e7-feedback-v66.js','e7-feedback-v66.css','e7-event-delete-v71.js','e7-inventory-scope-v78.js',
- 'e7-e1-core-v84.js','e7-footer-nav-v84.js','e7-f2-event-catalog-v1.js',
+ 'e7-e1-core-v84.js','e7-f2-event-catalog-v1.js',
  'e7-master-v122.js','e7-recipes-v122.js','../f3/f3-stockpile-v120.js','../f3/f3-m3-event-v131.js','e7-prep-settings-v120.js','e7-f3-prep-goals-v88.js',
  '../f1/f1-b-legal-build-v2.js','../f1/f1-b-base-rates-v1.js',
  '../f1/f1-b-target-source-v1.json','../f1/f1-b-help-traits-v1.json',
@@ -102,7 +102,7 @@ self.addEventListener('fetch',event=>{
 
 self.addEventListener('message', event => {
  if(event.data?.type==='strategy-generation'){
-  event.ports[0]?.postMessage('v203/2');
+  event.ports[0]?.postMessage('v204/2');
   return;
  }
  if (event.data?.type !== 'retire-legacy-cache' || !event.source?.url) return;

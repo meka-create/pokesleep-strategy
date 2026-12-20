@@ -97,13 +97,12 @@ function ensureToast(){
  return toastNode;
 }
 // The shell reserves footer height outside each child iframe, so an embedded
-// toast needs only a 1px bottom offset. Standalone U2/U3/U4 pages keep their
-// own footer and must measure its actual top edge (including safe-area inset).
+// toast needs only a 1px bottom offset. The shell measures its own safe-area inset.
 function toastFooterOffset(){
  try{
   if(window.parent!==window&&window.frameElement?.matches('iframe.view'))return 1;
  }catch(e){/* Cross-origin parent: inspect only the visible local footer. */}
- const footer=document.getElementById('tabbar')||document.getElementById('e6-footer');
+ const footer=document.getElementById('tabbar');
  if(footer&&footer.getClientRects().length&&
     getComputedStyle(footer).visibility!=='hidden'){
   return Math.max(1,window.innerHeight-footer.getBoundingClientRect().top+1);

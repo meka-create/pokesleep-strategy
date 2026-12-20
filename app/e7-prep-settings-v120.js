@@ -20,7 +20,7 @@
  const key=(w,e)=>'pokesleep-strategy-f3-v120:prep:'+w+':'+encodeURIComponent(e);
  const oldKey=valid?'pokesleep-strategy-u2-e6-prep-v1:'+week+':'+encodeURIComponent(id):null;
  const newKey=valid?key(week,id):null;
- const saveButton=q('#e6-prep-save'),legacyMsg=q('#e6-prep-message');
+ const saveButton=q('#prep-save'),message=q('#prep-message');
  const countGroup=card.querySelector('.e6-prep-count');
  const typeGroup=q('#e6-prep-types');
  const title=card.querySelector('.card-heading');
@@ -123,7 +123,7 @@
  const label={curry:'カレー',salad:'サラダ',dessert:'デザート'};
  let saved=null;
  try{if(valid)saved=read(week,id);}catch(_){}
- let recipes={},meals={},editing=false,needsReview=false,warning='',restoring=false;
+ let recipes={},meals={},editing=false,needsReview=false,warning='';
  // One editor is opened automatically only when the event lacks a saved category.
  editing=valid&&oldCategories().length===0;
  function resetDraft(){
@@ -133,16 +133,23 @@
   needsReview=false;warning='';
  }
  try{resetDraft();}catch(_){saved=null;recipes={};meals={};warning='保存データの形式を確認してください。';}
- function restoreButtons(){
-  const cats=oldCategories();
-  if(!cats.length)return;
-  restoring=true;
-  try{
-   card.querySelector('[data-stock-count="'+cats.length+'"]')?.click();
-   if(cats.length<3)for(const c of cats)
-    card.querySelector('[data-stock-type="'+c+'"]')?.click();
-  }finally{restoring=false;}
+ // One editor owns selection, preview and the atomic two-key save.
+ let count=0,chosen=[];
+ function reflect(){
+  for(const b of countGroup.querySelectorAll('[data-stock-count]')){
+   b.setAttribute('aria-pressed',String(Number(b.dataset.stockCount)===count));b.disabled=!valid;
+  }
+  typeGroup.hidden=count===0||count===3;
+  for(const b of typeGroup.querySelectorAll('[data-stock-type]')){
+   const active=chosen.includes(b.dataset.stockType);
+   b.setAttribute('aria-pressed',String(active||count===3));
+   b.disabled=!valid||count===3||(!active&&chosen.length>=count);
+  }
  }
+ function restoreButtons(){
+  chosen=oldCategories();count=chosen.length;reflect();
+ }
+ restoreButtons();
  function recipeOptions(type,settings){
   const ranked=calc.catalog(allRecipes,type,settings.potCapacity,settings.camp);
   // Keep a previously saved smaller dish available when editing its plan.
@@ -206,7 +213,7 @@
   cancel.hidden=!editing||oldCategories().length===0;
   saveButton.textContent=editing?'料理・食数を保存':'料理・食数を変更';
   saveButton.disabled=!valid;
-  legacyMsg.textContent='';
+  message.textContent='';
   section.querySelectorAll('.prep-v121-row').forEach(n=>n.remove());
   const p=editing?preview():null;
   const result=p?p.result:savedResult();
@@ -288,14 +295,28 @@
   try{resetDraft();}catch(_){warning='保存データを読み込めません。';}
   draw();
  }
- for(const b of card.querySelectorAll('[data-stock-count],[data-stock-type]'))
-  b.addEventListener('click',()=>queueMicrotask(()=>{
-   if(restoring||!editing)return;
-   warning='';needsReview=false;draw();
-  }));
+ card.addEventListener('click',e=>{
+  const b=e.target.closest('[data-stock-count],[data-stock-type]');
+  if(!b||!editing||!valid||b.disabled)return;
+  if(b.dataset.stockCount){
+   count=Number(b.dataset.stockCount);chosen=[];
+  }else{
+   const name=b.dataset.stockType;
+   if(chosen.includes(name))chosen=chosen.filter(c=>c!==name);
+   else if(chosen.length<count)chosen.push(name);
+  }
+  reflect();warning='';needsReview=false;draw();
+ });
  cancel.addEventListener('click',closeEditor);
  saveButton.addEventListener('click',e=>{
-  e.preventDefault();e.stopImmediatePropagation();
+  if(!root.PokeF3PrepPrefsV120||card.inert)return;
+  if(root.parent!==root){
+   let owner;
+   try{owner=JSON.parse(localStorage.getItem(selectedKey));}catch(_){}
+   if(owner?.weekStart!==week||owner?.id!==id){
+    notice.textContent='イベントの選択が変わりました。準備を開き直してください。';return;
+   }
+  }
   if(root.PokeF4CRealStoreV112&&!root.PokeF4CRealStoreV112.guardUndoScreen(root))return;
   if(!valid)return;
   if(!editing){openEditor();return;}
@@ -328,7 +349,7 @@
    }catch(_){}
    warning='保存できませんでした。既存のデータは保護しています。';draw();
   }
- },true);
+ });
  const refresh=()=>draw();
  root.addEventListener('storage',e=>{
   if(e.key===oldKey||e.key===newKey||
@@ -341,7 +362,8 @@
   }
  });
  q('#save-inventory')?.addEventListener('click',()=>queueMicrotask(draw));
+ draw();
  root.PokeF3PrepPrefsV120=Object.freeze({key,read,build,categories,refresh,preview,
   isEditing:()=>editing});
- draw();
+ card.inert=false;
 })(window);

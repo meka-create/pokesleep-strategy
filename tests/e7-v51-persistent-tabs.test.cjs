@@ -15,7 +15,8 @@ const names=['U2_Prep_Local_Ingredients_20261109_v50_E7.html',
 // v200: adopted meal spacing and disclosure refresh.
 // v201: U3 adopted current slot border only.
 // v202: U3 current slot border, gradient and title only.
-const auditedSHA=['a99a334555c5fae6f4cbdefe0d8b795759371db4', 'a6073e6080cf584739781e0dd26ab0acda9acdcd', '54967ce243621aa2dadb1149da4b5938fa69871d'];
+// v204: shell entry, no local footer/editor, real strategy rendering and stock settings only.
+const auditedSHA=['bbfa83542c8277734b922ca3482caf553658cd3a','86721320d72c918bebc3280d6a05c3409a3a0b72','cfd5964da9868ccfa348ecbbc2481168ea9b4480'];
 const gitBlobSHA=text=>{
  const bytes=Buffer.from(text,'utf8');
  return crypto.createHash('sha1').update(Buffer.from('blob '+bytes.length+'\0','utf8')).update(bytes).digest('hex');
@@ -66,10 +67,10 @@ test('E7 v120 pins reviewed prep imports, integrated F4-C U3 and accepted Box',(
  assert.match(box,/const boxOptionalText=/);
  assert.match(box,/function validBox\(v\)/);
 });
-test('E7 v51 bridge navigates only trusted internal child pages; hides duplicated footer',()=>{
+test('E7 v51 bridge navigates only trusted internal child pages; removes duplicated footer',()=>{
  const s=read('e7-unified-bridge-v51.js');
  assert.match(s,/if\(window\.parent===window\)return/);
- assert.match(s,/#e6-footer\{display:none!important\}/);
+ for(const p of names)assert.doesNotMatch(read(p),/e6-footer|player-title/);
  assert.doesNotMatch(s,/e6-dev|data-e6-stage|devOpen|dev-clock|dev-reset/);
  assert.match(s,/event\.preventDefault\(\);event\.stopImmediatePropagation\(\)/);
  assert.match(s,/window\.parent\.postMessage\(\{protocol:'pokesleep-e7-v51'/);

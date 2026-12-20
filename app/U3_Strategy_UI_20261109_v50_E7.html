@@ -1,10 +1,25 @@
 <!doctype html>
 <html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#101b2b"><meta name="color-scheme" content="dark">
-<title>ポケスリ作戦室 U3 v51（事前作戦・全カテゴリ）</title>
+<title>ポケスリ作戦室</title>
+<script id="shell-entry">
+// A direct navigation must not initialize a second storage owner while
+// location.replace is pending. Parse the remaining markup as inert content.
+if(window===top&&/^https?:$/.test(location.protocol)){
+ const dest=new URL('../',location.href),q=new URLSearchParams(location.search);
+ dest.searchParams.set('tab','plan');
+ dest.searchParams.set('entry','1');
+ for(const key of ['eventStart','eventId','previewNow','e6Reset']){
+  if(q.getAll(key).length>1)dest.searchParams.set('invalid','1');
+  if(q.has(key))dest.searchParams.set(key,key==='e6Reset'?'1':q.get(key));
+ }
+ document.write('<template>');
+ location.replace(dest.href);
+}else if(window!==top)document.documentElement.inert=true;
+</script>
 <style>
 :root{--bg:#0e1929;--panel:#1b2c40;--panel2:#253a4f;--line:#344e63;--text:#edf3f8;--muted:#afc0d0;--gold:#f5ca78;--danger:#f8aba3;--green:#9dd3bf}
 *{box-sizing:border-box}html{background:var(--bg);scroll-behavior:smooth}body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Noto Sans JP",sans-serif;font-size:14px;line-height:1.48}button,input,select{font:inherit}button{cursor:pointer}button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid #ffe6b4;outline-offset:2px}button:disabled{opacity:.45;cursor:not-allowed}h1,h2,h3,p{margin:0}h1{font-size:25px}h2{font-size:16px}h3{font-size:15px}.muted{color:var(--muted)}[hidden]{display:none!important}
-.shell{max-width:520px;margin:0 auto;padding:0 13px 35px}.header{display:flex;justify-content:space-between;align-items:center;padding:17px 1px 15px;border-bottom:1px solid var(--line)}.smallcap{font-size:10px;letter-spacing:.14em;color:var(--muted)}.brand{font-size:17px;font-weight:850;letter-spacing:-.03em}.mock-tag{border:1px solid #7b6644;border-radius:99px;color:var(--gold);font-size:10px;padding:5px 9px}main{padding-top:10px}
+.shell{max-width:520px;margin:0 auto;padding:0 13px 35px}.header{display:flex;justify-content:space-between;align-items:center;padding:17px 1px 15px;border-bottom:1px solid var(--line)}.brand{font-size:17px;font-weight:850;letter-spacing:-.03em}main{padding-top:10px}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:15px;margin-bottom:12px;padding:13px}.card-flat{background:#18283a}.section-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:9px}.hint{color:var(--muted);font-size:11px}.event-details{margin-bottom:12px}.event-details>summary{cursor:pointer;display:flex;align-items:center;justify-content:space-between;list-style:none;padding:10px 0;min-height:44px;font-weight:700}.event-details>summary::-webkit-details-marker{display:none}.event-details>summary::after{content:"";display:block;width:9px;height:9px;flex:0 0 9px;margin-right:5px;border-right:2px solid #cbd9e7;border-bottom:2px solid #cbd9e7;transform:rotate(45deg) translateY(-2px);transition:transform .15s}.event-details[open]>summary::after{transform:rotate(225deg) translate(-2px,-1px)}.event-fields{padding:2px 0 13px;border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.field{display:flex;flex-direction:column;gap:5px;font-size:12px;color:var(--muted);min-width:0}.field.wide{grid-column:1/-1}.field>input,.field>select{width:100%;background:#112237;color:var(--text);border:1px solid #64778a;border-radius:9px;min-height:44px;padding:9px}.field input[type=checkbox]{width:18px;height:18px}.checkline{display:flex;align-items:center;gap:9px;min-height:44px;color:var(--text)}.btn{border:1px solid #c79a55;border-radius:10px;min-height:44px;padding:9px 12px;background:var(--gold);color:#282319;font-weight:850}.btn.secondary{background:#2a4057;border-color:#5b7188;color:var(--text)}.btn.ghost{background:transparent;border-color:#60778c;color:var(--text)}.btn.danger{color:#f8b6ab;border-color:#a36b63;background:transparent}.btn.small{font-size:12px;min-height:36px;padding:6px 10px}.btn.full{width:100%}.btn.textbutton{background:transparent;border:0;min-height:36px;padding:6px 8px;color:var(--muted);font-size:12px}
 .controls{display:grid;gap:10px}
 .control-toggle{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:48px;padding:8px 0;border:0;background:transparent;color:var(--text);font-weight:750;text-align:left;cursor:pointer;touch-action:manipulation}
@@ -15,8 +30,7 @@
 .control-toggle:focus-visible{outline:2px solid #ffe6b4;outline-offset:3px;border-radius:8px}
 .camp-toggle{font-size:14px}
 .hint-inline{font-size:11px;color:var(--gold);display:block;margin-top:2px}
-.state-nav{display:grid;grid-template-columns:1fr 1fr;gap:5px;background:#15273a;border:1px solid var(--line);padding:4px;border-radius:12px;margin-bottom:10px}.state-nav button{min-height:38px;border:0;background:none;color:var(--muted);border-radius:9px;font-weight:800}.state-nav button[aria-selected=true]{background:#334b60;color:var(--gold);box-shadow:inset 0 0 0 1px #6e6a5b}.proposal-actions{display:grid;grid-template-columns:1fr auto;gap:7px;margin:10px 0}.proposal-actions .btn{min-width:0}.status-message{font-size:12px;color:var(--green);margin:6px 1px 12px;min-height:0}.status-message:empty{display:none}.status-message.error{color:var(--danger)}
-.week-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:4px 1px 9px}.energy{font-size:11px;color:var(--muted)}.energy b{font-size:15px;color:var(--text)}.daynav{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;margin-bottom:12px}.daybtn{min-width:0;min-height:51px;position:relative;background:#1d3044;border:1px solid #3b546c;border-radius:10px;color:#c5d4e2;font-size:14px;font-weight:850;padding:6px 0}.daybtn[aria-selected=true]{background:#554a39;border:1px solid #d8ad69;color:#ffe5b4}.daybtn .daydate{display:block;font-size:9px;font-weight:550;color:inherit;opacity:.7}.daybtn .modified-dot{position:absolute;top:4px;right:5px;width:5px;height:5px;border-radius:50%;background:#f1c782}.daybtn:not([aria-selected=true]) .modified-dot{background:#87a4b9}.day-title{font-size:17px;font-weight:800;display:flex;align-items:baseline;gap:8px}.day-title small{font-size:11px;color:var(--muted);font-weight:500}
+.week-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:4px 1px 9px}.daynav{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;margin-bottom:12px}.daybtn{min-width:0;min-height:51px;position:relative;background:#1d3044;border:1px solid #3b546c;border-radius:10px;color:#c5d4e2;font-size:14px;font-weight:850;padding:6px 0}.daybtn[aria-selected=true]{background:#554a39;border:1px solid #d8ad69;color:#ffe5b4}.daybtn .daydate{display:block;font-size:9px;font-weight:550;color:inherit;opacity:.7}.daybtn .modified-dot{position:absolute;top:4px;right:5px;width:5px;height:5px;border-radius:50%;background:#f1c782}.daybtn:not([aria-selected=true]) .modified-dot{background:#87a4b9}.day-title{font-size:17px;font-weight:800;display:flex;align-items:baseline;gap:8px}.day-title small{font-size:11px;color:var(--muted);font-weight:500}
 .slot{background:#1e3146;border:1px solid #365069;border-radius:13px;margin-top:10px;padding:11px}.slot-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:7px;gap:6px}.slot-title{font-size:13px;font-weight:740;color:#c3d3e3}.slot-time{font-size:10px;color:var(--muted);margin-left:7px;font-weight:450}.slot.editing{border-color:#cba76c}.mini-roster{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}.mon{display:flex;flex-direction:column;align-items:center;min-width:0;gap:3px}.avatar{height:45px;width:45px;max-width:100%;aspect-ratio:1;display:flex;align-items:center;justify-content:center;border-radius:11px;font-size:12px;font-weight:850;letter-spacing:-.04em;background:color-mix(in srgb,var(--tone),#111f30 74%);color:var(--ink,#eef5f9);border:1px solid color-mix(in srgb,var(--tone),#4d657a 60%);position:relative}.avatar:after{content:"";display:block;position:absolute;bottom:0;left:8px;right:8px;border-bottom:2px solid var(--tone);opacity:.7}.avatar-tap{padding:0;cursor:pointer}.avatar-tap:hover{border-color:var(--gold)}.sprite-img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;opacity:0;transition:opacity .12s;image-rendering:auto}.sprite-fallback{position:relative;z-index:1}.sprite-stage.is-loaded .sprite-img{opacity:1}.sprite-stage.is-loaded .sprite-fallback{display:none}.pick-status .sprite-img{width:100%;height:100%}.mon-name{font-size:9px;text-align:center;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;color:#cfdbe6}.meal{border-top:1px solid #314b60;padding-top:8px;margin-top:9px;font-size:11px;color:#c6d3df;display:flex;gap:6px;align-items:start}.meal:before{content:"▸";color:var(--gold);font-weight:900}.sleep-footer{display:flex;justify-content:flex-end;margin-top:8px}.sleep-footer button{font-size:12px;min-height:42px;color:#f0f4f8;border-color:#7f91a4;box-shadow:inset 0 0 0 1px #384f64;white-space:nowrap}.slot .btn.small{font-weight:700}.block-title{font-size:12px;color:var(--muted)}
 .modal{position:fixed;inset:auto 0 0;max-height:min(92dvh,890px);width:min(540px,100%);border:1px solid #748aa0;border-radius:20px 20px 0 0;background:#17283c;color:var(--text);padding:17px 15px 23px;box-shadow:0 -18px 80px #0008;overflow:auto}/* v117: preserve horizontal centering and 12px side gutters for all sheets,
    including the seven-night sleep roster picker. */
@@ -31,7 +45,6 @@ dialog.modal:not(.pokemon-detail-modal){inset:auto auto 0 50%;margin:0;transform
 
 
 /* U3 v14: 睡眠のみ手動設定・在庫入力から未来の編成を再提案 */
-.plan-actions{display:grid;gap:8px}
 /* Maintenance 02 v172: move the existing prep-skills overlay to the weekly heading. */
 #m5-pot-control{position:relative;flex:0 0 36px;display:flex;justify-content:center;align-items:center}
 #week-content #e3-primary:not([hidden]){margin-top:8px}
@@ -46,8 +59,6 @@ dialog.modal:not(.pokemon-detail-modal){inset:auto auto 0 50%;margin:0;transform
 #m5-pot-popover input::-webkit-inner-spin-button,#m5-pot-popover input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
 #m5-pot-popover input:focus{background:#102133;border-color:#f0ca78}
 @media(max-width:370px){#m5-pot-popover input{height:23px;min-height:23px}}
-.plan-actions .btn{width:100%}
-.plan-actions .hint{margin-top:1px}
 .review-note,.forecast-panel{font-size:11px;color:var(--muted);margin:3px 0 11px;line-height:1.5}
 .forecast-heading{display:flex;align-items:baseline;justify-content:space-between;gap:6px;font-size:12px;font-weight:700;color:var(--text)}
 .forecast-total{font-size:22px;color:var(--gold);font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -82,22 +93,13 @@ dialog.modal:not(.pokemon-detail-modal){inset:auto auto 0 50%;margin:0;transform
 @media(max-width:360px){.stock-grid{gap:5px}.stock-row{gap:5px;padding:5px}.stock-row img{width:26px;height:26px;flex-basis:26px}}
 
 .u2-nav{display:block;text-align:center;color:#badcf4;text-decoration:underline;text-underline-offset:3px;min-height:30px;padding:5px}
-#inventory-notice{color:var(--gold);text-align:center;font-size:11px}
 /* Keep errors visible at their input and announce them in the bottom toast. */
 #event-start[aria-invalid="true"]{border:2px solid #eda59b;box-shadow:0 0 0 1px #eda59b55}
-.ui-toast.is-error{border-color:#b57970;background:#492f37;color:#ffe6e1}
-/* Success messages float above the bottom edge; persistent re-proposal state remains in #status. */
-.ui-toast{position:fixed;z-index:110;left:50%;bottom:calc(18px + env(safe-area-inset-bottom, 0px));transform:translateX(-50%);width:max-content;max-width:calc(100vw - 26px);border:1px solid #67869e;background:#2b455b;color:#f3f7fd;border-radius:12px;box-shadow:0 7px 20px #071321aa;padding:11px 15px;font-weight:750;font-size:13px;line-height:1.4;text-align:center;pointer-events:none}
-@media(prefers-reduced-motion:no-preference){.ui-toast:not([hidden]){animation:toast-in .16s ease-out}}@keyframes toast-in{from{opacity:0;transform:translate(-50%,9px)}to{opacity:1;transform:translate(-50%,0)}}
-
-/* v24 additive styling, v23 UI remains unchanged outside event settings */
-#event-gate{color:var(--gold);text-align:center;font-size:12px}
 
 /* U3-A: layout changes only; keep the v26 UI assets, inputs and actions intact. */
 .phase-intro{padding:13px 14px}
 .phase-intro h2{font-size:15px;line-height:1.4;margin:0 0 5px;font-weight:700}
 .phase-intro p{font-size:12px;color:var(--muted);margin:0 0 10px;line-height:1.5}
-.phase-intro .btn{display:block;text-align:center;width:100%;min-height:44px;align-content:center}
 main[data-phase-stage="active"] #week-content,
 main[data-phase-stage="ended"] #week-content{scroll-margin-top:10px}
 
@@ -114,7 +116,6 @@ main[data-phase-stage="ended"] #week-content{scroll-margin-top:10px}
 #slots .slot.current-slot .slot-title {
   color: #def2ff;
 }
-#e3-update-stock{width:100%;display:block;margin:8px 0 0;min-height:44px;align-content:center}
 #e3-primary{scroll-margin-top:12px}
 /* Event condition form stays expanded during prep. */
 main:not([data-has-proposed="true"]) #event-details>summary{display:none!important}
@@ -159,21 +160,10 @@ main:not([data-has-proposed="true"]) #event-details .e6-conditions-label{display
 .square-action[hidden]{display:none}
 .square-action svg{width:20px;height:20px}
 </style>
-<style id="e6-v35-foot-style">
+<style id="view-layout">
 html{scroll-padding-bottom:90px}
-body{padding-bottom:calc(86px + env(safe-area-inset-bottom,0px))!important}
-#e6-footer{position:fixed;left:50%;bottom:0;transform:translateX(-50%);z-index:60;width:100%;max-width:680px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;border-top:1px solid #485a6f;background:#142234;box-shadow:0 -4px 18px #09121f88;padding:4px 6px calc(5px + env(safe-area-inset-bottom,0px));font-family:system-ui,-apple-system,"Noto Sans JP",sans-serif}
-#e6-footer a{position:relative;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:1px;min-width:0;min-height:56px;border-radius:11px;text-decoration:none!important;color:#96aabe;font-size:11px;font-weight:750;line-height:1.2;padding:5px 1px;outline-offset:-3px;border:1px solid transparent}
-#e6-footer a small{font-size:10px;font-weight:500;color:inherit;opacity:.88;white-space:nowrap}
-#e6-footer a[aria-current="page"]{background:#344761;color:#ffd680;border-color:#677d92}
-#e6-footer a:focus-visible{outline:2px solid #ffdf93}
-#e6-footer .e6-ico{height:24px;width:24px;display:block;margin-bottom:1px;flex:0 0 24px}
-#e6-footer-plan[data-reproposal="true"]::after{content:"";position:absolute;top:7px;left:calc(50% + 7px);width:8px;height:8px;background:#f5bc53;border:2px solid #142234;border-radius:50%;box-sizing:content-box;pointer-events:none}
 #event-details [aria-invalid="true"].custom-trigger,#event-details input[aria-invalid="true"],#event-details select[aria-invalid="true"],#event-save[data-attention="true"]{border:2px solid #eda59b!important;box-shadow:0 0 0 1px #eda59b55!important}
 #event-save[data-attention="true"]{outline-offset:2px}
-@media(max-width:360px){#e6-footer a{font-size:11px}}
-.u2-transfer,#phase-intro-u2,#e3-update-stock{display:none!important}
-@media(max-width:360px){#e6-footer a{font-size:11px}#e6-footer a small{font-size:9px}}
 #event-details[data-field-art] {overflow:hidden;--field-shade:linear-gradient(90deg,rgba(8,18,30,.84),rgba(8,18,30,.63) 56%,rgba(8,18,30,.5))}
 #event-details[data-field-art][data-ex="true"] {--field-shade:linear-gradient(90deg,rgba(18,15,55,.91),rgba(35,29,81,.57),rgba(34,28,72,.58));--field-ring:inset 0 0 0 2px #b9abf777}
 #event-details[data-field-art]>.field-heading {position:relative;isolation:isolate;gap:8px}
@@ -354,13 +344,11 @@ body{padding-bottom:calc(86px + env(safe-area-inset-bottom,0px))!important}
 #alt-files{width:100%;font:inherit;color:inherit}
 #alt-files::file-selector-button,#alt-cancel{background:#20394e;border:1px solid #61768c;color:#f1f5fa;padding:9px;border-radius:9px;font:inherit}
 </style></head>
-<body><div class="shell"><header class="header"><div><div class="smallcap">POKÉMON SLEEP</div><div class="brand">✦ ポケスリ作戦室</div></div><span class="mock-tag">U3 v51 / E7</span></header>
+<body><div class="shell"><header class="header"><div><div class="brand">ポケスリ作戦室</div></div></header>
 <main>
 <p id="e3-warning" class="hint" role="status" aria-live="polite" hidden></p>
 <section class="phase-intro card" id="phase-intro" hidden aria-label="イベントの進行段階">
- <h2 id="phase-intro-title">準備週</h2>
- <p id="phase-intro-message">食材の備蓄目標を確認しましょう。</p>
- <a class="btn secondary u2-nav" id="phase-intro-u2" href="U2_Prep_Local_Ingredients_20261109_v50_E7.html">準備目標・食材在庫へ</a>
+ <h2>イベント終了</h2><p>この週の作戦提案は終了しました。</p>
 </section>
 <details class="event-details card" id="event-details"><summary class="field-heading"><span>イベント条件</span></summary><div class="e6-conditions-label field-heading">イベント条件</div><div class="event-fields">
 <div class="field wide e6-event-selector"><span>イベント</span>
@@ -411,15 +399,10 @@ body{padding-bottom:calc(86px + env(safe-area-inset-bottom,0px))!important}
   </div>
  </div>
 </section>
-<section class="card plan-actions" aria-label="週間作戦の操作"><button type="button" id="generate" class="btn full">7日間の作戦を提案</button><button type="button" id="repropose" class="btn secondary full" hidden>作戦を再提案</button><button type="button" id="resume-draft" class="btn secondary full" hidden>未採用の提案を確認</button><p class="hint" id="event-gate" role="status" aria-live="polite" hidden></p><p class="hint" id="stock-gate" hidden>食材在庫を保存すると提案できます。<a class="u2-nav" href="U2_Prep_Local_Ingredients_20261109_v50_E7.html">食材在庫へ</a></p><p class="hint" id="inventory-notice" hidden></p><a class="hint u2-nav" href="U2_Prep_Local_Ingredients_20261109_v50_E7.html">準備で在庫を編集</a><p class="hint" id="mock-note">このプレビューの編成と料理は操作確認用の例です。</p><div id="status" class="status-message" role="status" aria-live="polite"></div></section>
-<section class="card" id="week-content" hidden><div class="section-head"><h2 id="current-state-title">週間編成</h2><span class="energy" id="e4-result-energy" hidden aria-hidden="true">週間エナジー <b>—</b></span><button type="button" class="forecast-toggle" id="e161-energy-toggle" aria-controls="e159-adopted-energy" aria-expanded="false" aria-label="予測エナジーを表示" hidden disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 18 9 12l4 4 8-10M17 6h4v4"/><path d="M3 22v-5m6 5v-6m6 6v-4m6 4V12"/></svg></button></div><div id="e3-primary" hidden><button type="button" class="btn secondary square-action" id="e3-undo" aria-label="変更を元に戻す" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 5 4 10l5 5M4 10h10a5 5 0 0 1 0 10h-3" stroke-linejoin="round" stroke-linecap="round"/></svg></button><button type="button" id="e3-next" class="btn full" hidden></button></div><div class="forecast-panel" id="e159-adopted-energy" hidden></div><div id="week-plan-body" hidden><a class="hint u2-nav" id="e3-update-stock" href="U2_Prep_Local_Ingredients_20261109_v50_E7.html" hidden>食材在庫を更新</a><div class="week-head"><div class="day-title"><span id="day-label">月曜日</span><small id="day-date">11/9</small></div></div><div class="daynav" id="day-nav" role="tablist" aria-label="曜日を選択"></div><div id="slots"></div></div></section></main></div><nav id="e6-footer" aria-label="メインナビゲーション">
-<a id="e6-footer-plan" href="U3_Strategy_UI_20261109_v50_E7.html" aria-current="page"><svg class="e6-ico" viewBox="60 60 392 392" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="23" stroke-linejoin="round" stroke-linecap="round"><rect x="103" y="125" width="306" height="272" rx="34"/><path d="M170 92v62m172-62v62M107 200h301"/></g><g fill="currentColor" stroke="none"><circle cx="178" cy="270" r="19"/><circle cx="257" cy="270" r="19"/><circle cx="335" cy="270" r="19"/><circle cx="178" cy="337" r="19"/><circle cx="257" cy="337" r="19"/></g></svg><span>作戦</span></a>
-<a id="e6-footer-prep" href="U2_Prep_Local_Ingredients_20261109_v50_E7.html"><svg class="e6-ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M3.3 2.8v5.7c0 1.8 1.1 3 2.7 3s2.7-1.2 2.7-3V2.8M6 2.8v5.7M6 11.5v9.6" stroke-width="2.05"/><path d="M17 2c-2.25 0-3.55 2.3-3.55 5.2 0 2.5 1.06 4.48 2.55 5.1v8.65a1 1 0 0 0 2 0v-8.65c1.49-.62 2.55-2.6 2.55-5.1C20.55 4.3 19.25 2 17 2Z" fill="currentColor" stroke="none"/></svg><span>準備</span></a>
-<a id="e6-footer-box" href="U4_Box_Preview_20261109_v50_E7.html"><svg class="e6-ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.8 3.5 7.4v9.2L12 21.3l8.5-4.7V7.4L12 2.8z"/><path d="M3.5 7.4 12 12l8.5-4.6M12 12v9.3"/></svg><span>ボックス</span></a>
-</nav><div id="ui-toast" class="ui-toast" role="status" aria-live="polite" aria-atomic="true" hidden></div>
+<section class="card" id="week-content" hidden><div class="section-head"><h2 id="current-state-title">週間編成</h2><button type="button" class="forecast-toggle" id="e161-energy-toggle" aria-controls="e159-adopted-energy" aria-expanded="false" aria-label="予測エナジーを表示" hidden disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 18 9 12l4 4 8-10M17 6h4v4"/><path d="M3 22v-5m6 5v-6m6 6v-4m6 4V12"/></svg></button></div><div id="e3-primary" hidden><button type="button" class="btn secondary square-action" id="e3-undo" aria-label="変更を元に戻す" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 5 4 10l5 5M4 10h10a5 5 0 0 1 0 10h-3" stroke-linejoin="round" stroke-linecap="round"/></svg></button><button type="button" id="e3-next" class="btn full" hidden></button></div><div class="forecast-panel" id="e159-adopted-energy" hidden></div><div id="week-plan-body" hidden><div class="week-head"><div class="day-title"><span id="day-label"></span><small id="day-date"></small></div></div><div class="daynav" id="day-nav" role="tablist" aria-label="曜日を選択"></div><div id="slots"></div></div></section></main></div>
 
 
-<dialog class="modal review-modal" id="review-dialog" aria-labelledby="review-title"><div class="modal-head"><h2 id="review-title">作戦の提案</h2><button type="button" class="btn small ghost" id="review-close">閉じる</button></div><div class="review-note">この画面の編成は表示用の仮提案です。実ゲームの最適化計算は未接続です。採用するまで現在の作戦は変わりません。</div><div class="daynav" id="review-day-nav" role="tablist" aria-label="提案を確認する曜日"></div><div id="review-slots"></div><div class="modal-footer"><button type="button" class="btn ghost" id="review-cancel">キャンセル</button><button type="button" class="btn" id="review-adopt">この作戦を採用</button></div></dialog>
+<dialog class="modal review-modal" id="review-dialog" aria-labelledby="review-title"><div class="modal-head"><h2 id="review-title">作戦の提案</h2><button type="button" class="btn small ghost" id="review-close">閉じる</button></div><div class="review-note"></div><div class="daynav" id="review-day-nav" role="tablist" aria-label="提案を確認する曜日"></div><div id="review-slots"></div><div class="modal-footer"><button type="button" class="btn ghost" id="review-cancel">キャンセル</button><button type="button" class="btn" id="review-adopt">この作戦を採用</button></div></dialog>
 <dialog class="modal" id="edit-dialog" aria-labelledby="edit-title"><div class="modal-head"><h2 id="edit-title">睡眠編成</h2><button type="button" class="btn small ghost" id="edit-close" aria-label="編集を閉じる">閉じる</button></div><div class="section-head"><h3>パーティ</h3><span class="select-count" id="select-count">5 / 5</span></div><div class="pick-grid" id="pick-grid"></div><p id="edit-error" class="modal-error" role="alert"></p><div class="modal-footer"><button type="button" class="btn ghost" id="edit-cancel">キャンセル</button><button type="button" class="btn" id="edit-save">この夜を保存</button></div></dialog>
 <dialog class="pokemon-detail-modal modal stat-modal" id="pokemon-dialog" aria-labelledby="pokemon-status-title"></dialog>
 <script>PokeE7PokemonDetail.mount('plan');</script>
@@ -450,165 +433,24 @@ const $=selector=>document.querySelector(selector);
 const E1=window.PokeE7E1;
 
 
-// PokéAPI sprites loader: same policy as the app's src/sprites.js.
-// Verifiable species only, IntersectionObserver, CacheStorage, max 3 in flight,
-// 150ms start gap, Retry-After and at most 2 retries, URL deduplication.
-const SpritePreview=(()=>{
- const BASE='https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/';
- const CACHE='pokesleep-strategy-sprites-v1',MAX_ACTIVE=3,GAP_MS=150,MAX_RETRIES=2;
- const loaded=new Map(),pending=new Map(),queue=[];
- let active=0,lastStarted=0,timer=null;
- const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
- const observer=typeof IntersectionObserver==='function'?new IntersectionObserver(entries=>{
-  for(const e of entries)if(e.isIntersecting){observer.unobserve(e.target);enqueue(e.target);}
- },{rootMargin:'220px 0px'}):null;
- function url(p){return Number.isInteger(p?.dex)&&p.dex>0?BASE+p.dex+'.png':'';}
- function retryDelay(r,attempt){const h=r?.headers?.get('Retry-After');let ms=NaN;
-  if(h){const num=Number(h);ms=Number.isFinite(num)?num*1000:Date.parse(h)-Date.now();}
-  return Number.isFinite(ms)&&ms>=0?Math.min(60000,Math.max(1000,ms)):1000*(2**attempt);
- }
- async function load(address){if(loaded.has(address))return loaded.get(address);if(pending.has(address))return pending.get(address);
-  const task=(async()=>{
-   let store=null;try{if('caches' in window)store=await caches.open(CACHE);
-    const saved=await store?.match(address);
-    if(saved?.ok){const blob=await saved.blob();if(blob.size&&blob.type.startsWith('image/')){
-      const object=URL.createObjectURL(blob);loaded.set(address,object);return object;
-    }await store.delete(address);}
-   }catch{store=null;}
-   for(let i=0;i<=MAX_RETRIES;i++)try{
-    const res=await fetch(address,{mode:'cors',cache:'force-cache'});
-    if(res.ok){const mime=(res.headers?.get('Content-Type')||'').toLowerCase();if(!mime.startsWith('image/'))return null;
-     const blob=await res.blob();if(!blob.size||blob.size>2*1024*1024)return null;
-     if(store)try{await store.put(address,new Response(blob,{status:200,headers:{'Content-Type':blob.type}}));}catch{}
-     const object=URL.createObjectURL(blob);loaded.set(address,object);return object;
-    }
-    if([400,403,404].includes(res.status)||(res.status!==429&&res.status<500)||i===MAX_RETRIES)return null;
-    await wait(retryDelay(res,i));
-   }catch{if(i===MAX_RETRIES)return null;await wait(1000*(2**i));}
-   return null;
-  })().finally(()=>pending.delete(address));pending.set(address,task);return task;
- }
- function apply(img,object){if(!img.isConnected)return;
-  if(!object){img.dataset.spriteState='failed';return;}
-  img.onload=()=>img.closest('.sprite-stage')?.classList.add('is-loaded');
-  img.onerror=()=>{img.closest('.sprite-stage')?.classList.remove('is-loaded');img.dataset.spriteState='failed';};
-  img.src=object;img.dataset.spriteState='loaded';
- }
- function pump(){if(timer||active>=MAX_ACTIVE)return;while(queue.length&&!queue[0].isConnected)queue.shift();if(!queue.length)return;
-  const delay=Math.max(0,lastStarted+GAP_MS-Date.now());timer=setTimeout(()=>{
-   timer=null;if(active>=MAX_ACTIVE){pump();return;}
-   const img=queue.shift();if(!img?.isConnected){pump();return;}
-   active++;lastStarted=Date.now();
-   load(img.dataset.spriteUrl).then(result=>apply(img,result),()=>apply(img,null)).finally(()=>{active--;pump();});pump();
-  },delay);
- }
- function enqueue(img){if(!img?.isConnected||img.dataset.spriteState)return;img.dataset.spriteState='queued';queue.push(img);pump();}
- function enhance(root){if(!root||typeof fetch!=='function'||typeof URL.createObjectURL!=='function')return;
-  for(const img of root.querySelectorAll('img[data-sprite-url]')){
-   if(img.dataset.spriteState)continue;
-   if(loaded.has(img.dataset.spriteUrl)){apply(img,loaded.get(img.dataset.spriteUrl));continue;}
-   if(observer)observer.observe(img);else enqueue(img);
-  }
- }
- return {url,enhance};
-})();
-function appendSprite(stage,p){const address=SpritePreview.url(p);
- const fallback=document.createElement('span');fallback.className='sprite-fallback';fallback.textContent=p.short;
- if(address){const img=document.createElement('img');img.className='sprite-img';img.setAttribute('data-sprite-url',address);
-  img.alt='';img.decoding='async';img.referrerPolicy='no-referrer';stage.append(img);}
- stage.append(fallback);
-}
-// All status numbers below are sample only; the real app will display the imported box's individual data.
-const INGREDIENT_ICONS=window.PokeE7PokemonDetail.ingredientIcons;
-const MOCK_STATUS={
- gardevoir:['60','おだやか','げんきオールS','6','とくせんリンゴ／ワカクサコーン／とくせんリンゴ'],
- sylveon:['55','なまいき','げんきオールS','6','モーモーミルク／リラックスカカオ／モーモーミルク'],
- dedenne:['57','ようき','料理チャンスS','6','とくせんリンゴ／ピュアなオイル／とくせんリンゴ'],
- magnezone:['60','ひかえめ','料理パワーアップS','6','ピュアなオイル／げきからハーブ／ピュアなオイル'],
- blastoise:['60','ゆうかん','食材ゲットS','6','モーモーミルク／リラックスカカオ／モーモーミルク'],
- raichu:['60','いじっぱり','エナジーチャージS','6','とくせんリンゴ／あったかジンジャー／とくせんリンゴ'],
- typhlosion:['60','やんちゃ','エナジーチャージS','6','げきからハーブ／あったかジンジャー／げきからハーブ'],
- dragonite:['60','おっとり','げんきチャージS','6','げきからハーブ／ワカクサコーン／げきからハーブ'],
- venusaur:['60','おっとり','食材ゲットS','6','あまいミツ／あんみんトマト／あまいミツ'],
- espeon:['57','ひかえめ','エナジーチャージM','6','モーモーミルク／リラックスカカオ／モーモーミルク'],
- vaporeon:['57','しんちょう','食材ゲットS','6','モーモーミルク／リラックスカカオ／モーモーミルク'],
- ampharos:['60','おだやか','エナジーチャージM','6','げきからハーブ／とくせんエッグ／げきからハーブ']
-};
-// The U3 preview uses illustrative amounts only; real amounts come from registered Pokémon data.
-const MOCK_INGREDIENT_COUNTS={
- gardevoir:[1,3,2],sylveon:[2,3,4],dedenne:[1,2,3],
- magnezone:[2,3,4],blastoise:[2,3,4],raichu:[1,2,3],
- typhlosion:[2,3,4],dragonite:[2,3,4],venusaur:[2,3,4],
- espeon:[1,2,3],vaporeon:[2,3,4],ampharos:[2,3,4]
-};
-/* E7 v81: show only the Strategy's illustrative input; all presentation and
-   status metadata are shared with the real Box renderer. */
-function showPokemon(id){
- const p=POOL[id],details=MOCK_STATUS[id]||['60','—','—','1','—'];
- if(!p)return;
- const names=String(details[4]||'').split('／').map(name=>name.trim());
- const counts=MOCK_INGREDIENT_COUNTS[id]||[];
- PokeE7PokemonDetail.render('plan',{
-  pokemon:p.name,nickname:p.nickname||p.name,level:Number(details[0]),
-  nature:details[1],mainSkill:details[2],skillLevel:details[3],
-  ingredients:names.map((name,i)=>({name,count:counts[i]})),
-  subskills:['おてつだいボーナス','スキル確率アップM','おてつだいスピードM',
-   '最大所持数アップL','げんき回復ボーナス'],
-  ribbon:null,helpTime:'—',carry:'—'
- },stage=>appendSprite(stage,p));
- const modal=$('#pokemon-dialog');modal.showModal();SpritePreview.enhance(modal);
-}
-$('#pokemon-close').addEventListener('click',()=>$('#pokemon-dialog').close());
 // Custom dropdowns, no native select UI; keyboard and outside-dismiss support.
 const {buildSelect,refreshSelect,closeSelect,customMenus}=PokeSelect;
 [['event-source-select','イベント'],['event-food','イベント週の料理'],['event-field','フィールド'],['e6-berry-main','好みのきのみ 1'],['e6-berry-sub1','好みのきのみ 2'],['e6-berry-sub2','好みのきのみ 3'],['e6-ex-effect','EXの週替わり効果']].forEach(([id,label])=>buildSelect(id,label));
 
 
-const DAY=['月','火','水','木','金','土','日'];
 const switchStateAttribute=id=>id==='auto-sleep'?'aria-pressed':'aria-checked';
 const switchOn=id=>$('#'+id).getAttribute(switchStateAttribute(id))==='true';
 function setSwitch(id,on){$('#'+id).setAttribute(switchStateAttribute(id),String(!!on));}
 function toggleSwitch(id){setSwitch(id,!switchOn(id));}
-const FULL=['月曜日','火曜日','水曜日','木曜日','金曜日','土曜日','日曜日'];
-const SLOT_KEYS=['morning','noon','evening','sleep'];
-const SLOT_LABELS={morning:'朝',noon:'昼',evening:'夜',sleep:'睡眠'};
-const SLOT_TIMES={morning:'7:30–12:00',noon:'12:00–18:00',evening:'18:00–0:00',sleep:'睡眠枠'};
-const POKE=[
- {id:'gardevoir',dex:282,name:'サーナイト',short:'サナ',color:'#89d7be'},
- {id:'sylveon',dex:700,name:'ニンフィア',short:'ニン',color:'#e5a5d3'},
- {id:'dedenne',dex:702,name:'デデンネ',short:'デデ',color:'#eccb6c'},
- {id:'magnezone',dex:462,name:'ジバコイル',short:'ジバ',color:'#a0bddd'},
- {id:'blastoise',dex:9,name:'カメックス',short:'カメ',color:'#89c6de'},
- {id:'raichu',dex:26,name:'ライチュウ',short:'ライ',color:'#e2c57d'},
- {id:'typhlosion',dex:157,name:'バクフーン',short:'バク',color:'#dd9b84'},
- {id:'dragonite',dex:149,name:'カイリュー',short:'カイ',color:'#a7d294'},
- {id:'venusaur',dex:3,name:'フシギバナ',short:'フシ',color:'#81c49e'},
- {id:'espeon',dex:196,name:'エーフィ',short:'エー',color:'#c4a3e7'},
- {id:'vaporeon',dex:134,name:'シャワーズ',short:'シャ',color:'#8db8e5'},
- {id:'ampharos',dex:181,name:'デンリュウ',short:'デン',color:'#edcc84'}
- ];
-const POOL=Object.fromEntries(POKE.map(p=>[p.id,p]));
-const IDS=POKE.map(p=>p.id);
-const RECIPES={
- curry:['とくせんリンゴカレー','サンパワートマトカレー','ぜったいねむりバターカレー','ニンジャカレー'],
- salad:['マメハムサラダ','ゆきかきシーザーサラダ','ニンジャサラダ','ワカクササラダ'],
- dessert:['とくせんリンゴジュース','クラフトサイコソーダ','プリンのプリンアラモード','あくまのキッスフルーツオレ']
-};
-// E6 illustrative entries; F will optimize across the real complete recipe catalog.
-RECIPES.all=[RECIPES.curry[0],RECIPES.salad[0],RECIPES.dessert[0],RECIPES.curry[1]];
-const BASE_SLEEP=['dragonite','dedenne','blastoise','sylveon','gardevoir'];
-const BASE_DAY=['dedenne','blastoise','magnezone','dragonite','gardevoir'];
 const clone=value=>structuredClone(value);
-function arrangeHealers(team){
- const main=team.includes('gardevoir')?'gardevoir':null;
- const secondary=team.includes('sylveon')?'sylveon':null;
- const others=team.filter(id=>id!==main&&id!==secondary);
- if(secondary)others.push(secondary);
- if(main)others.push(main);
- return others;
+// These IDs and seven-row default belong only to the v1 save schema.
+const legacyIds=new Set(['gardevoir','sylveon','dedenne','magnezone','blastoise','raichu',
+ 'typhlosion','dragonite','venusaur','espeon','vaporeon','ampharos']);
+function legacySleepForSave(){
+ if(manualSleep)return manualSleep;
+ return Array.from({length:7},()=>['dragonite','dedenne','blastoise','sylveon','gardevoir']);
 }
-function makeBase(){return {days:Array.from({length:7},()=>({morning:arrangeHealers(BASE_DAY),noon:arrangeHealers(BASE_DAY),evening:arrangeHealers(BASE_DAY),sleep:arrangeHealers(BASE_SLEEP),recipes:[0,0,0]})),edited:[],autoSleep:false,foodMode:'curry'};}
-let applied=makeBase(),draft=null,view='active',selectedDay=0,edit=null,hasApplied=false,hasProposed=false;
+let applied=null,draft=null,selectedDay=0,hasApplied=false,hasProposed=false;
 let reviewDay=0,stockConfirmed=null,stockPending=null;
 // Player-wide illustrative manual setting. The real-Box setting uses stable IDs
 // in F4-C's independent global key and is never overwritten by these mock IDs.
@@ -624,10 +466,9 @@ function readGlobalManualSleep(){
  }catch(_){return null;}
 }
 // Manually selected sleep teams survive proposals generated with auto-sleep ON.
-let manualSleep=readGlobalManualSleep()||Array.from({length:7},()=>arrangeHealers(BASE_SLEEP));
+let manualSleep=readGlobalManualSleep();
 // Snapshots distinguish pending settings from the already-adopted plan.
 let appliedEventStart=null,appliedEventInfo=null;
-// Transfer is URL-based so the two offline HTML previews can work in the same folder.
 /* Offline snapshot of nitoyon/pokesleep-tool/src/i18n/ja/events.json.
    Source blob ac7dea16071443f0504ef0dd5b06ca6b98e382ed; event.json blob c13698296c5c2378bc42c1d3a9c08bffed21a926.
    Preview's fetch action uses local fixture data. */
@@ -706,76 +547,28 @@ function persistEventWeek(){
   if(!['https:','http:','file:'].includes(url.protocol))return;
   url.searchParams.set('eventStart',eventInfo.start);
   url.searchParams.set('eventId',e3Selected.id);
-  const raw=url.searchParams.get('pokesleepStock');
-  if(raw){
-   try{if((()=>{const v=JSON.parse(raw);return v.weekStart!==eventInfo.start||v.eventId!==e3Selected.id;})())url.searchParams.delete('pokesleepStock');}
-   catch(e){url.searchParams.delete('pokesleepStock');}
-  }
-  for(const key of ['pokesleepPrep','pokesleepPlanWatch']){
-   const raw=url.searchParams.get(key);if(!raw)continue;
-   try{const v=JSON.parse(raw);
-    if(v.weekStart!==eventInfo.start||v.eventId!==e3Selected.id)url.searchParams.delete(key);
-   }catch(e){url.searchParams.delete(key);}
-  }
   history.replaceState(history.state,'',url.href);
  }catch(e){/* history may be restricted when testing an offline HTML snapshot */}
 }
-function updateU2Link(){
- if(!e3Selected)return;
- const base=/^(https?:|file:)/.test(location.href)?location.href:'https://pokesleep-preview.invalid/';
- const url=new URL('U2_Prep_Local_Ingredients_20261109_v50_E7.html',base);
- url.searchParams.set('eventStart',eventInfo.start);
- url.searchParams.set('eventId',e3Selected.id);
- const prep=normalizePrep(eventInfo.prep);
- if(prep)url.searchParams.set('pokesleepPrep',JSON.stringify({version:1,weekStart:eventInfo.start,eventId:e3Selected.id,prep}));
- if(nowInJapan()>=eventInfo.start+'T04:00'&&nowInJapan()<dateFor(7)+'T04:00')url.searchParams.set('tab','inventory');
- url.searchParams.set('return','plan');
- const mock=new URLSearchParams(location.search).get('previewNow');
- if(mock)url.searchParams.set('previewNow',mock);
- document.querySelectorAll('.u2-nav').forEach(link=>link.href=url.href);
-}
-let importedStock=null,importedSource=null,importedAt=null,appliedInventoryAt=null,hasInventory=false,e3InventoryCorrupt=false;
+let appliedInventoryAt=null,hasInventory=false;
 const inventoryKey=week=>'pokesleep-strategy-u2-v3:'+week+':inventory';
-function normalizeInventory(item){
- if(!e3Selected||item?.eventId!==e3Selected.id)return null;
- if(!item||item.weekStart!==eventInfo.start||!item.values||typeof item.values!=='object')return null;
- if(!((item.version===3&&item.source==='inventory')||(item.version===2&&['current','sunday'].includes(item.source))))return null;
- try{
-  // The transfer payload historically allowed null for an empty food entry.
-  const entries=Object.entries(item.values).map(([name,n])=>[name,n===null?0:n]);
-  const record={...item,version:3,source:'inventory',values:Object.fromEntries(entries)};
-  const {timeline}=E1.previewLegacyU2V3(record,eventInfo.start);
-  return {values:timeline.currentInventory.values,source:item.source,savedAt:item.savedAt};
- }catch(_){return null;}
-}
 function refreshInventory(){
  if(!PokeF4CRealStoreV112.guardUndoScreen(window))return;
- let inStorage=null,inLink=null;e3InventoryCorrupt=false;
+ hasInventory=false;
  try{
   const raw=e3Selected?PokeE7InventoryScope.read(localStorage,eventInfo.start,e3Selected.id):null;
   if(raw&&raw.eventId!==e3Selected?.id)throw Error('Inventory owner missing or invalid');
   const timeline=raw?E1.validateInventoryTimeline(raw,eventInfo.start):null;
-  const v=timeline?.currentInventory;
-  if(v)inStorage=normalizeInventory({version:3,weekStart:eventInfo.start,eventId:raw?.eventId||null,source:'inventory',savedAt:v.savedAt,values:v.values});
- }catch(e){inStorage=null;e3InventoryCorrupt=true;}
- // Legacy week-only U2 snapshots are not implicitly promoted to a selected event.
- try{
-  const params=new URLSearchParams(location.search),raw=params.get('pokesleepStock');
-  if(params.get('eventId')===e3Selected?.id&&raw&&raw.length<10000)inLink=normalizeInventory(JSON.parse(raw));
- }catch(e){}
- const newest=e3InventoryCorrupt?null:(!inStorage||((inLink?.savedAt||'')>(inStorage.savedAt||'')))?inLink||inStorage:inStorage;
- hasInventory=!!newest;
- importedStock=newest?clone(newest.values):null;importedSource=newest?.source||null;importedAt=newest?.savedAt||null;
- if(!hasInventory){importedStock=null;importedAt=null;}
+  hasInventory=!!timeline?.currentInventory;
+ }catch(e){hasInventory=false;}
 }
 refreshInventory();
 $('#event-start').value=eventInfo.start;
-updateU2Link();
 persistEventWeek();
 // Versioned local-only preview persistence. Corrupt/incompatible records fail closed.
 const strategyKey=week=>'pokesleep-strategy-u3-e3-v1:'+week+':'+encodeURIComponent(e3Selected?.id||'unselected')+':plan';
 let storedStateKey=null,storedStateRaw=null;
-function validTeam(team){return Array.isArray(team)&&team.length===5&&new Set(team).size===5&&team.every(id=>POOL[id]);}
+function validTeam(team){return Array.isArray(team)&&team.length===5&&new Set(team).size===5&&team.every(id=>legacyIds.has(id));}
 function validPlan(plan){
  return plan&&Array.isArray(plan.days)&&plan.days.length===7&&
  (plan.unknownPast===undefined||(Array.isArray(plan.unknownPast)&&plan.unknownPast.every(item=>item&&Number.isInteger(item.day)&&item.day>=0&&item.day<7&&['morning','noon','evening','sleep'].includes(item.slot))))&&
@@ -793,7 +586,7 @@ function validStoredState(entry,week,id){
 function serializeStrategyState(){
  return JSON.stringify({version:1,weekStart:eventInfo.start,eventInfo:clone(eventInfo),hasApplied,hasProposed,
   applied:hasApplied?clone(applied):null,appliedEventStart,appliedEventInfo:appliedEventInfo?clone(appliedEventInfo):null,
-  draft:draft?clone(draft):null,manualSleep:clone(manualSleep),autoSleep:switchOn('auto-sleep'),
+  draft:draft?clone(draft):null,manualSleep:legacySleepForSave(),autoSleep:switchOn('auto-sleep'),
   stockConfirmed:stockConfirmed?clone(stockConfirmed):null,stockPending:stockPending?clone(stockPending):null,
   appliedInventoryAt,selectedDay,reviewDay});
 }
@@ -813,14 +606,14 @@ function storeState(event){
 }
 function restoreState(week,resetIfMissing=false){
  // Switching event week never copies an old week's applied plan into the new week.
- if(resetIfMissing){applied=makeBase();hasApplied=false;hasProposed=false;appliedEventStart=null;appliedEventInfo=null;
+ if(resetIfMissing){applied=null;hasApplied=false;hasProposed=false;appliedEventStart=null;appliedEventInfo=null;
    draft=null;stockConfirmed=null;stockPending=null;appliedInventoryAt=null;
-   manualSleep=readGlobalManualSleep()||Array.from({length:7},()=>arrangeHealers(BASE_SLEEP));setSwitch('auto-sleep',false);selectedDay=0;reviewDay=0;}
+   manualSleep=readGlobalManualSleep();setSwitch('auto-sleep',false);selectedDay=0;reviewDay=0;}
  try{
   storedStateKey=strategyKey(week);storedStateRaw=localStorage.getItem(storedStateKey);
   const entry=JSON.parse(storedStateRaw||'null');
   if(!validStoredState(entry,week,e3Selected?.id))return false;
-  eventInfo=clone(entry.eventInfo);hasApplied=!!entry.hasApplied;applied=hasApplied?clone(entry.applied):makeBase();
+  eventInfo=clone(entry.eventInfo);hasApplied=!!entry.hasApplied;applied=hasApplied?clone(entry.applied):null;
   appliedEventStart=hasApplied?week:null;appliedEventInfo=hasApplied&&entry.appliedEventInfo?clone(entry.appliedEventInfo):null;
   const sharedSleep=readGlobalManualSleep();
   manualSleep=sharedSleep||clone(entry.manualSleep);
@@ -954,14 +747,11 @@ function readEventPrep(source,start){
 function latestPrepFromU2(){
  if(!e3Selected)return;
  const key='pokesleep-strategy-u2-e6-prep-v1:'+eventInfo.start+':'+encodeURIComponent(e3Selected.id);
- const records=[];
- try{const raw=JSON.parse(localStorage.getItem(key)||'null');if(raw)records.push(raw);}catch(e){}
- try{const raw=new URLSearchParams(location.search).get('pokesleepPrep');if(raw&&raw.length<1400)records.push(JSON.parse(raw));}catch(e){}
- const matched=records.filter(v=>v&&v.version===1&&v.weekStart===eventInfo.start&&
-   v.eventId===e3Selected.id&&normalizePrep(v.prep))
-   .sort((a,b)=>String(b.savedAt||'').localeCompare(String(a.savedAt||'')));
- if(!matched.length)return;
- return normalizePrep(matched[0].prep);
+ try{
+  const v=JSON.parse(localStorage.getItem(key));
+  if(v?.version===1&&v.weekStart===eventInfo.start&&v.eventId===e3Selected.id)
+   return normalizePrep(v.prep);
+ }catch(_){}
 }
 function importPrepFromU2(){
  const prep=latestPrepFromU2();
@@ -1055,13 +845,6 @@ for(const id of ['e6-berry-main','e6-berry-sub1','e6-berry-sub2']){
  for(const name of BERRY_TYPES){const op=document.createElement('option');op.value=name;op.textContent=name;el.append(op);}
  refreshSelect(id);
 }
-function conditionBlocksForPlanning(){
- if(!e3Selected||!validWeek(eventInfo.start))return true;
- return eventBlockers().length>0||!e3Conditions()||
-  !validBerrySetup(eventInfo.berrySetup,eventInfo);
-}
-function planningWindow(){return eventPhase()!=='ended';}
-function canPlanNow(){return planningWindow()&&!conditionBlocksForPlanning()&&hasFutureSlot();}
 
 
 const E6_FIELD_ART={"ワカクサ本島":"field-greengrass.png","シアンの砂浜":"field-cyan.png","トープ洞窟":"field-taupe.png","ウノハナ雪原":"field-snowdrop.png","ラピスラズリ湖畔":"field-lapis.png","ゴールド旧発電所":"field-gold.png","アンバー渓谷":"field-amber-landscape.jpg","ワカクサ本島EX":"field-greengrass-ex.jpg","シアンの砂浜EX":"field-cyan-ex.jpg"};
@@ -1264,15 +1047,9 @@ $('#f2-update-source').addEventListener('click',()=>{
  updateEventConditionSummary();
  render(); // The existing Save button explicitly confirms updated metadata.
 });
-importPrepFromU2();syncEventControls();if(!e3Selected)$('#event-start').value=eventStartBeforeChange='';updateU2Link();
+importPrepFromU2();syncEventControls();if(!e3Selected)$('#event-start').value=eventStartBeforeChange='';
 refreshInventory();
-function getPlan(){return applied;}
-function currentRecipes(plan=getPlan()){return RECIPES[plan.foodMode];}
-function formatDate(date){const d=new Date(date+'T12:00:00Z');return (d.getUTCMonth()+1)+'/'+d.getUTCDate();}
 function dateFor(day){const date=new Date(eventInfo.start+'T12:00:00Z');date.setUTCDate(date.getUTCDate()+day);return date.toISOString().slice(0,10);}
-// The sleep slot for a game day is considered elapsed at 00:00 JST of the NEXT calendar day.
-// Game-day/weekly transitions remain at 04:00 JST; these boundaries are independent.
-const SLOT_STARTS={morning:'07:30',noon:'12:00',evening:'18:00',sleep:'00:00'};
 function nowInJapan(){
  const sample=new URLSearchParams(location.search).get('previewNow');
  if(sample&&/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d$/.test(sample))return sample;
@@ -1305,74 +1082,26 @@ function selectDayOnOpen(){
  if(nowInJapan()<eventInfo.start+'T04:00')selectedDay=0;
 }
 selectDayOnOpen();
-function isPastSlot(day,slot){
- // The night following Monday belongs to Monday's plan, but starts on Tuesday at midnight.
- const calendarDay=slot==='sleep'?day+1:day;
- return nowInJapan()>=dateFor(calendarDay)+'T'+SLOT_STARTS[slot];
-}
-function remainingSlots(){let n=0;for(let d=0;d<7;d++)for(const slot of SLOT_KEYS)if(!isPastSlot(d,slot))n++;return n;}
 function eventPhase(){
  if(!e3Selected)return 'before';
  if(nowInJapan()<eventInfo.start+'T04:00')return 'before';
  if(nowInJapan()>=dateFor(7)+'T04:00')return 'ended';
  return 'during';
 }
-function firstFutureDay(){for(let d=0;d<7;d++)if(SLOT_KEYS.some(slot=>!isPastSlot(d,slot)))return d;return 6;}
-function hasFutureSlot(){return remainingSlots()>0;}
 function showToast(message,isError=false){PokeUI.toast(message,{error:isError});}
-function flash(text,isError=false){
- const e=$('#status');
- if(isError){e.textContent=text;e.classList.add('error');}
- else{e.textContent='';e.classList.remove('error');showToast(text);}
-}
-function teamFor(day,slot,offset=0){const start=(day*3+slot*4+offset)%IDS.length;return arrangeHealers(Array.from({length:5},(_,i)=>IDS[(start+i)%IDS.length]));}
-function demoOffset(stock){if(!stock)return 0;return Object.keys(INGREDIENT_ICONS).reduce((total,name,i)=>total+Number(stock[name]||0)*(i+1),0)%IDS.length;}
-function proposal(stock=null){
- const next={days:[],edited:[],autoSleep:switchOn('auto-sleep'),foodMode:eventInfo.food,unknownPast:[]};
- const bias=demoOffset(stock);
- const sameWeek=hasApplied&&appliedEventStart===eventInfo.start;
- if(sameWeek&&Array.isArray(applied.unknownPast))next.unknownPast=clone(applied.unknownPast);
- for(let d=0;d<7;d++){
-  const old=applied.days[d],recipes=[(d+bias)%4,(d+1+bias)%4,(d+2+bias)%4];
-  const row={recipes};
-  SLOT_KEYS.forEach((slot,i)=>{
-   if(isPastSlot(d,slot)&&!sameWeek)next.unknownPast.push({day:d,slot});
-   row[slot]=isPastSlot(d,slot)&&sameWeek?[...old[slot]]:
-    slot==='sleep'?(next.autoSleep?teamFor(d,3,bias):arrangeHealers(manualSleep[d])):teamFor(d,i,bias);
-   if(i<3&&isPastSlot(d,slot)&&sameWeek)recipes[i]=old.recipes[i];
-  });
-  next.days.push(row);
- }
- return next;
-}
-function avatar(id){
- const p=POOL[id],tile=document.createElement('div');tile.className='mon';
- // Use the same illustrative level as the existing U3 status modal.
- const lv=document.createElement('span');lv.className='mon-level';lv.textContent='Lv.'+(MOCK_STATUS[id]?.[0]??'—');
- const icon=document.createElement('button');icon.className='avatar avatar-tap sprite-stage';
- icon.type='button';icon.style.setProperty('--tone',p.color);
- icon.setAttribute('aria-label',p.name+'のステータス');appendSprite(icon,p);
- icon.addEventListener('click',()=>showPokemon(id));
- const label=document.createElement('span');label.className='mon-name';label.textContent=p.name;
- tile.append(lv,icon,label);return tile;
-}
-
-/* U3-A: Prioritize preparation -> start/setup -> adopted weekly plan.
-   This is presentation only. U3-B's current-game-weekday selection is a separate milestone. */
 // E6 v42: a single card order for all clock phases. Only adopted vs setup matters.
 let visiblePhaseStage=null;
 function arrangePhaseLayout(phase,activePlan,blockers){
  const main=document.querySelector('.shell > main');
  const intro=$('#phase-intro'),conditions=$('#event-details');
  const sleep=document.querySelector('.sleep-settings');
- const actions=document.querySelector('.plan-actions');
  const week=$('#week-content'),warning=$('#e3-warning');
  const layout='unified';
  main.dataset.phaseStage=phase==='ended'?'ended':layout;
  main.dataset.hasProposed=String(hasProposed);
  if(layout!==visiblePhaseStage){
   const calendar=$('#e7-event-calendar');
-  const nodes=[warning,week,sleep,conditions,calendar,actions,intro];
+  const nodes=[warning,week,sleep,conditions,calendar,intro];
   for(const node of nodes)main.appendChild(node);
   // Initial conditions stay expanded until the first actual successful proposal.
   // Phase clock transitions never collapse a card opened by the player.
@@ -1383,144 +1112,8 @@ function arrangePhaseLayout(phase,activePlan,blockers){
  }
  const showIntro=phase==='ended'&&!activePlan;
  intro.hidden=!showIntro;
- $('#phase-intro-title').textContent='イベント終了';
- $('#phase-intro-message').textContent='この週の作戦提案は終了しました。';
- $('#phase-intro-u2').hidden=true;
-}
-function render(){
- refreshInventory();
- const plan=applied,phase=eventPhase();
- // A plan from another event week is never presented as the current week's plan.
- const activePlan=hasApplied&&appliedEventStart===eventInfo.start&&
-  !!appliedEventInfo&&e3Selected?.id===(appliedEventInfo.source?.id||'manual:'+eventInfo.start);
- // The integrated real-plan renderer owns weekly-card visibility.
- if(!window.PokeF4CIntegratedUI)$('#week-content').hidden=true;
- $('#generate').hidden=activePlan;
- $('#repropose').hidden=!activePlan;
- const blockers=eventBlockers(),canPropose=canPlanNow()&&(phase==='before'||hasInventory);
- arrangePhaseLayout(phase,activePlan,blockers);
- $('#generate').disabled=!canPropose;
- $('#repropose').disabled=!canPropose;
- const phaseGate=phase==='before'&&blockers.length?'条件を確定すると事前に作戦を提案できます。':phase==='ended'?'イベント期間は終了しました。':'';
- $('#event-gate').hidden=blockers.length===0&&!phaseGate;
- $('#event-gate').textContent=blockers.length?'提案に必要：'+blockers.join('・'):phaseGate;
- $('#stock-gate').hidden=hasInventory||activePlan;
- document.querySelectorAll('.plan-actions>a.u2-nav').forEach(link=>link.hidden=!hasInventory&&!activePlan);
- $('#resume-draft').hidden=!draft;
- $('#resume-draft').disabled=!canPropose;
- const autoSleep=switchOn('auto-sleep');
- $('#sleep-open').disabled=autoSleep;
- $('#auto-sleep').setAttribute('aria-pressed',String(autoSleep));
- $('#manual-sleep').setAttribute('aria-pressed',String(!autoSleep));
- const changes=e6ChangeSignals();
- const pendingCondition=activePlan&&(changes.conditions||changes.sleep);
- const stateMsg=$('#status');
- stateMsg.textContent=pendingCondition?'作戦の条件が変更されています。「作戦を再提案」で反映してください。':'';
- stateMsg.classList.toggle('error',pendingCondition);
- const stockOutdated=activePlan&&changes.inventory;
- $('#inventory-notice').hidden=!stockOutdated;
- $('#inventory-notice').textContent=stockOutdated?'U2で食材在庫が更新されました。「作戦を再提案」で反映できます。':'';
- const today=currentEventGameDayIndex();
- $('#current-state-title').textContent=selectedDay===today?'今日の作戦':'週間編成';
- $('#day-label').textContent=FULL[selectedDay];$('#day-date').textContent=formatDate(dateFor(selectedDay));
- const nav=$('#day-nav');nav.textContent='';
- for(let d=0;d<7;d++)nav.append(makeDayButton(d,selectedDay,day=>{selectedDay=day;render();},'採用済みの'));
- // Leave the adopted cards to their renderer so a refresh can read open details.
- if(window.PokeF4CIntegratedUI?.isAdopted(e3Selected))return;
- const content=$('#slots');content.textContent='';
- if(activePlan)renderSlots(content,plan,selectedDay);
- SpritePreview.enhance(content);
-}
-function makeDayButton(d,selected,select,prefix=''){
- const button=document.createElement('button');button.className='daybtn';button.type='button';button.setAttribute('role','tab');
- button.setAttribute('aria-selected',String(d===selected));button.tabIndex=d===selected?0:-1;
- button.setAttribute('aria-label',prefix+FULL[d]);
- const title=document.createElement('span');title.textContent=DAY[d];
- const date=document.createElement('span');date.className='daydate';date.textContent=formatDate(dateFor(d));
- button.append(title,date);button.addEventListener('click',()=>select(d));
- button.addEventListener('keydown',event=>{
-  let next=-1;if(event.key==='ArrowRight')next=(d+1)%7;
-  if(event.key==='ArrowLeft')next=(d+6)%7;
-  if(event.key==='Home')next=0;if(event.key==='End')next=6;
-  if(next>=0){event.preventDefault();select(next);button.parentElement.children[next].focus();}
- });return button;
-}
-function renderSlots(container,plan,dayIndex){
- const data=plan.days[dayIndex];
- SLOT_KEYS.forEach((slot,i)=>{
-  const section=document.createElement('section');section.className='slot';section.dataset.slot=slot;
-  const heading=document.createElement('div');heading.className='slot-head';
-  const title=document.createElement('span');title.className='slot-title';title.textContent=SLOT_TIMES[slot];heading.append(title);section.append(heading);
-  const unknown=Array.isArray(plan.unknownPast)&&plan.unknownPast.some(x=>x.day===dayIndex&&x.slot===slot);
-  if(unknown){
-   const note=document.createElement('p');note.className='muted';note.textContent='実施済み（記録なし）';
-   section.append(note);container.append(section);return;
-  }
-  const roster=document.createElement('div');roster.className='mini-roster';
-  for(const id of data[slot])roster.append(avatar(id));section.append(roster);
-  if(slot!=='sleep'){
-   const meal=document.createElement('div');meal.className='meal';meal.textContent=RECIPES[plan.foodMode][data.recipes[i]]||'—';section.append(meal);
-  }
-  container.append(section);
- });
-}
-function renderReview(){
- if(!draft)return;
- $('#review-adopt').disabled=!hasInventory;
- $('#review-adopt').textContent=hasInventory?'採用':'在庫入力後に採用';
- const nav=$('#review-day-nav');nav.textContent='';
- for(let d=0;d<7;d++)nav.append(makeDayButton(d,reviewDay,day=>{reviewDay=day;renderReview();},'仮提案の'));
- const content=$('#review-slots');content.textContent='';renderSlots(content,draft,reviewDay);SpritePreview.enhance(content);
-}
-/* U3-C: an old stored proposal may not match sleep choices edited after proposal.
-   Compare all future manual sleeps, but leave executed nights unchanged. */
-function staleSleepProposal(){
- if(!draft)return false;
- if(draft.autoSleep!==switchOn('auto-sleep'))return true;
- if(draft.autoSleep)return false;
- return manualSleep.some((team,day)=>!isPastSlot(day,'sleep')&&
-   JSON.stringify(arrangeHealers(team))!==JSON.stringify(arrangeHealers(draft.days[day].sleep)));
-}
-function e4DraftIsCurrent(){
- if(!draft?.e4Basis||!e3Selected)return false;
- if(!hasInventory&&eventPhase()!=='before')return false;
- const b=draft.e4Basis;
- return b.eventId===e3Selected.id&&b.weekStart===eventInfo.start&&
-  b.confirmedRevision===e3Conditions()?.revision&&
-  b.berrySetupFingerprint===e3Revision(eventInfo.berrySetup||null)&&
-  b.hasInventory===hasInventory&&b.inventoryAt===importedAt&&
-  b.inventoryFingerprint===e3Revision(importedStock)&&
-  b.autoSleep===switchOn('auto-sleep')&&
-  b.manualSleepFingerprint===e3Revision(manualSleep);
-}
-function closeReview(){
- if($('#review-dialog').open)$('#review-dialog').close();
- // Keep an early draft without inventory, for later confirmation after stock is entered.
- if(eventPhase()==='before'&&!hasInventory){storeState();render();return;}
- draft=null;stockPending=null;storeState();render();
-}
-function showProposal(stock=null){
- refreshInventory();const blockers=eventBlockers();if(!planningWindow()||(eventPhase()==='during'&&!hasInventory)||blockers.length){showToast(blockers.length?'未確定：'+blockers.join('・'):'在庫を登録してから提案してください。',true);return;}
- if(!hasFutureSlot()){showToast('残りの時間帯がないため、新しい作戦は提案できません。',true);return;}
- const previous={draft,stockPending,reviewDay,hasProposed};
- stockPending=hasInventory?clone(importedStock):null;draft=proposal(stockPending);hasProposed=true;
- // An unadopted proposal is bound to the exact confirmed event, stock snapshot and sleep choices.
- draft.e4Basis={eventId:e3Selected?.id,weekStart:eventInfo.start,
-  confirmedRevision:e3Conditions()?.revision,
-  berrySetupFingerprint:e3Revision(eventInfo.berrySetup||null),
-  hasInventory,inventoryAt:importedAt,
-  inventoryFingerprint:e3Revision(importedStock),autoSleep:switchOn('auto-sleep'),
-  manualSleepFingerprint:e3Revision(manualSleep)};
- reviewDay=firstFutureDay();
- if(!storeState()){
-  ({draft,stockPending,reviewDay,hasProposed}=previous);
-  showToast('提案を保存できませんでした。現在の作戦は変更していません。',true);
-  render();return;
- }
- renderReview();$('#review-dialog').showModal();
 }
 $('#edit-close').onclick=$('#edit-cancel').onclick=()=>$('#edit-dialog').close();
-$('#edit-dialog').addEventListener('close',()=>{edit=null;});
 // No legacy demo fallback if the real sleep module cannot load.
 $('#edit-save').onclick=$('#sleep-open').onclick=()=>showToast('実ボックスの読込機能を確認できません。再読み込みしてください。',true);
 function setSleepMode(automatic){
@@ -1545,74 +1138,6 @@ function saveSleepMode(automatic){
 $('#auto-sleep').onclick=()=>setSleepMode(true);
 $('#manual-sleep').onclick=()=>setSleepMode(false);
 $('#sleep-change').onclick=$('#sleep-copy').onclick=()=>showToast('実ボックスの読込機能を確認できません。再読み込みしてください。',true);
-$('#generate').onclick=()=>showProposal();
-$('#repropose').onclick=()=>showProposal();
-$('#resume-draft').onclick=()=>{
- refreshInventory();
- if(!draft)return;
- const blockers=eventBlockers();
- if(!planningWindow()||(eventPhase()==='during'&&!hasInventory)||blockers.length){showToast('必須条件を確定してから提案を確認してください。',true);render();return;}
- if(stockPending&&JSON.stringify(stockPending)!==JSON.stringify(importedStock)){showToast('食材在庫が更新されました。再提案してください。',true);return;}
- if(staleSleepProposal()||!e4DraftIsCurrent()){
-  showToast('条件や在庫が変更されています。最新の状態で再提案してください。',true);
-  draft=null;stockPending=null;storeState();render();return;
- }
- renderReview();$('#review-dialog').showModal();
-};
-$('#review-close').onclick=$('#review-cancel').onclick=closeReview;
-$('#review-adopt').onclick=()=>{
- if(!draft)return;
- refreshInventory();
- const blockers=eventBlockers();
- if(!planningWindow()||!hasFutureSlot()||!hasInventory||blockers.length){
-  showToast('必要条件または残り時間帯を確認してください。',true);render();return;
- }
- if(!e4DraftIsCurrent()){
-  showToast('条件や在庫が変更されています。最新の状態で再提案してください。',true);render();return;
- }
- if(stockPending&&JSON.stringify(stockPending)!==JSON.stringify(importedStock)){
-  showToast('食材在庫が更新されました。最新の在庫で再提案してください。',true);
-  return;
- }
- if(staleSleepProposal()){
-  showToast('睡眠編成が変更されています。最新条件で再提案してください。',true);
-  return;
- }
- const next=clone(draft);
- delete next.e4Basis; // Validation metadata belongs to the proposal only, not the adopted plan.
- // If time passed after an unadopted proposal was created, its elapsed slots
- // are not a record of what the player actually used.
- if(!hasApplied||appliedEventStart!==eventInfo.start){
-  if(!Array.isArray(next.unknownPast))next.unknownPast=[];
-  for(let d=0;d<7;d++)for(const slot of SLOT_KEYS){
-   if(isPastSlot(d,slot)&&!next.unknownPast.some(x=>x.day===d&&x.slot===slot))
-    next.unknownPast.push({day:d,slot});
-  }
- }
- for(let d=0;d<7;d++)for(let i=0;i<SLOT_KEYS.length;i++){
-  const slot=SLOT_KEYS[i];if(!hasApplied||appliedEventStart!==eventInfo.start||!isPastSlot(d,slot))continue;
-  next.days[d][slot]=[...applied.days[d][slot]];
-  if(i<3)next.days[d].recipes[i]=applied.days[d].recipes[i];
- }
- // Commit before closing review. Storage failure rolls back both the adopted plan and UI state.
- const previous={applied,hasApplied,appliedEventStart,appliedEventInfo,
-  stockConfirmed,appliedInventoryAt,draft,stockPending,selectedDay};
- applied=next;hasApplied=true;appliedEventStart=eventInfo.start;appliedEventInfo=clone(eventInfo);
- if(stockPending){stockConfirmed=clone(stockPending);appliedInventoryAt=importedAt;}
- draft=null;stockPending=null;selectedDay=currentEventGameDayIndex()??firstFutureDay();
- if(!storeState()){
-  ({applied,hasApplied,appliedEventStart,appliedEventInfo,
-   stockConfirmed,appliedInventoryAt,draft,stockPending,selectedDay}=previous);
-  showToast('保存できませんでした。これまでの作戦を保持しています。',true);
-  render();return;
- }
- $('#review-dialog').close();showToast('作戦を採用しました');render();
-};
-
-/* U3-only source mock. Real nitoyon/pokesleep-tool synchronization belongs to U5.
-   Do not infer eligible event areas from upstream fixedAreas. */
-// E6: demo event fetch/reflect fixtures and their two-step controls removed.
-// Imported source metadata is still preserved if already saved.
 function eventBlockers(){
  const missing=[];
  if(!e3Selected||e3Selected.weekStart!==eventInfo.start||e3Selected.id!==(eventInfo.source?.id||'manual:'+eventInfo.start))missing.push('イベント選択');
@@ -1835,7 +1360,7 @@ function saveEventConditions(request,target){
   render();return;
  }
  pendingEventSource=null;manualSourceRequested=false;sourceRepair=null;
- syncEventControls();persistEventWeek();updateU2Link();
+ syncEventControls();persistEventWeek();
  $('#event-details').open=!hasProposed;
  closeSelect(customMenus.get('event-food'));closeSelect(customMenus.get('event-field'));
  $('#event-details').dataset.validate='false';e6PaintConditionIssues([]);
@@ -2081,11 +1606,6 @@ window.addEventListener('storage',e=>{
 });
 
 $('#review-dialog').addEventListener('close',()=>{
- if(draft&&!(eventPhase()==='before'&&!hasInventory)){
-  draft=null;stockPending=null;storeState();
- }
- // Refresh the condition-card collapse gate after the first successful proposal,
- // including an early stock-free preview whose draft must remain recoverable.
  render();
 });
 window.addEventListener('pageshow',event=>{
@@ -2100,34 +1620,6 @@ window.addEventListener('storage',e=>{if(
    e.key===PokeE7InventoryScope.legacyKey(eventInfo.start)))
  ){refreshInventory();render();}});
 
-/* E3: render one next action from the shared E1 state. This U3 v31 remains a
-   preview; F1-F4 must replace illustrative team/recipe calculations. */
-// E6 v42: compare game-affecting values, not save timestamps or model screen phase.
-function e6ChangeSignals(){
- if(!hasApplied||appliedEventStart!==eventInfo.start)return {conditions:false,inventory:false,sleep:false};
- const autoSleep=switchOn('auto-sleep');
- return {
-  conditions:JSON.stringify(appliedEventInfo)!==JSON.stringify(eventInfo),
-  inventory:hasInventory&&JSON.stringify(importedStock)!==JSON.stringify(stockConfirmed),
-  sleep:applied.autoSleep!==autoSleep||
-   (!autoSleep&&manualSleep.some((team,day)=>!isPastSlot(day,'sleep')&&
-    JSON.stringify(arrangeHealers(team))!==JSON.stringify(applied.days[day]?.sleep)))
- };
-}
-// Deterministic, clock-neutral decision: same inputs -> same button before/after 04:00.
-function resolveE6PrimaryAction({phase,selected,adopted,conditionsReady,stockSaved,changed,draftReady,hasFuture}){
- if(!selected)return 'SELECT_EVENT';
- if(phase==='ENDED'||!hasFuture)return 'NONE';
- if(!conditionsReady)return 'SET_EVENT';
- if(adopted){
-  if(!stockSaved)return 'SET_INVENTORY';
-  if(draftReady)return 'RESUME_DRAFT';
-  return changed?'REPROPOSE':'NONE';
- }
- if(phase==='DURING'&&!stockSaved)return 'SET_INVENTORY';
- if(draftReady)return 'RESUME_DRAFT';
- return 'PROPOSE';
-}
 // v44: form-level errors are mapped to actual visible controls, never to a default date.
 const E6_CONDITION_CONTROLS=['event-source-select','event-start','event-food','event-field',
  'e6-berry-main','e6-berry-sub1','e6-berry-sub2','e6-ex-effect'];
@@ -2196,107 +1688,36 @@ function e6RefreshIssuesIfVisible(){
 for(const id of E6_CONDITION_CONTROLS){
  $('#'+id)?.addEventListener('change',e6RefreshIssuesIfVisible);
 }
-const e3PreviousRender=render;
-function e3View(){
- if(!e3Selected)return E1.getPrimaryViewState({selectedEvent:null,nowISO:new Date().toISOString()});
- const sample=new URLSearchParams(location.search).get('previewNow');
- const nowISO=sample&&/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(sample)?sample+':00+09:00':new Date().toISOString();
- let timeline=null;
- try{
-  const x=PokeE7InventoryScope.read(localStorage,eventInfo.start,e3Selected.id);
-  timeline=x?.eventId===e3Selected.id?E1.validateInventoryTimeline(x,eventInfo.start):null;
- }catch(e){}
- if(!timeline&&hasInventory&&importedStock&&importedAt){
-  try{timeline=E1.applyInventorySave(E1.newInventoryTimeline(eventInfo.start),{
-   savedAt:importedAt,values:importedStock,revision:'bridge-'+e3Revision(importedStock)+'-'+importedAt});
-  }catch(e){}
- }
- const stock=timeline?.currentInventory;
- const adoptedOk=hasApplied&&appliedEventStart===eventInfo.start&&!!appliedEventInfo;
- const refs={field:appliedEventInfo?.field,food:appliedEventInfo?.food,
-  camp:appliedEventInfo?.camp,source:appliedEventInfo?.source||null};
- const adopted=adoptedOk?{status:'ADOPTED',weekStart:eventInfo.start,eventId:e3Selected.id,
-  conditionsRevision:e3Revision(refs),inventoryRevision:stock&&importedAt===appliedInventoryAt?stock.revision:'outdated'}:null;
- // Uncommitted form changes must lead to the sole conditions Save action,
- // not to a Re-propose button that fails later when clicked.
- const confirmed=e3Conditions();
- const unsaved=eventBlockers().includes('イベント条件の保存');
- const conditions=confirmed?{...confirmed,dirty:unsaved}:null;
- return E1.getPrimaryViewState({
-  selectedEvent:e3Selected,nowISO,conditions,
-  inventoryTimeline:timeline,adoptedPlan:adopted,
-  dirtyFlags:{conditionsChanged:eventBlockers().includes('イベント条件の保存'),
-   inventoryChanged:adoptedOk&&(importedAt!==appliedInventoryAt||
-     JSON.stringify(importedStock)!==JSON.stringify(stockConfirmed)),
-   sleepChanged:adoptedOk&&(applied.autoSleep!==switchOn('auto-sleep')||
-    (!switchOn('auto-sleep')&&manualSleep.some((team,day)=>!isPastSlot(day,'sleep')&&
-     JSON.stringify(arrangeHealers(team))!==JSON.stringify(applied.days[day].sleep))))}
- });
-}
-render=function(){
- e3PreviousRender();
- const state=e3View(),card=$('#e3-primary'),button=$('#e3-next'),warning=$('#e3-warning');
- const selected=!!e3Selected&&e3Selected.weekStart===eventInfo.start;
- const adopted=selected&&hasApplied&&appliedEventStart===eventInfo.start&&!!appliedEventInfo&&
-  e3Selected.id===(appliedEventInfo.source?.id||'manual:'+eventInfo.start);
- const ready=selected&&eventBlockers().length===0&&!!e3Conditions();
- const changes=e6ChangeSignals();
- const changed=changes.conditions||changes.inventory||changes.sleep;
- const hasFuture=hasFutureSlot();
- const draftReady=!!draft&&e4DraftIsCurrent();
- const action=resolveE6PrimaryAction({
-  phase:state.phase,selected,adopted,conditionsReady:ready,
-  stockSaved:hasInventory,changed,draftReady,hasFuture
- });
- const labels={PROPOSE:'作戦を提案',REPROPOSE:'作戦を再提案',
-  RESUME_DRAFT:adopted?'作戦を再提案':'作戦を提案'};
- // Keep the legacy action gate, but never reveal a mock/blocked proposal.
- // The integrated renderer connects this action to the real weekly card.
- if(!window.PokeF4CIntegratedUI){card.hidden=true;button.hidden=true;}
- button.dataset.action=action;
- button.textContent=labels[action]||'';
- // Badge is the very same finalized action as the primary button, not a page-read flag.
- const watch=selected?{version:1,weekStart:eventInfo.start,eventId:e3Selected.id,
-  adopted,conditionsReady:ready,hasFuture,nonStockChanged:changes.conditions||changes.sleep,
-  stockConfirmed:adopted?stockConfirmed:null,draftReady,needsReproposal:action==='REPROPOSE'}:null;
- const footerPlan=$('#e6-footer-plan');
- if(!window.PokeF4CIntegratedUI)footerPlan.dataset.reproposal=String(action==='REPROPOSE');
- footerPlan.dataset.planWatch=watch?JSON.stringify(watch):'';
- footerPlan.setAttribute('aria-label',action==='REPROPOSE'?'作戦（再提案が必要）':'作戦');
- e6RefreshIssuesIfVisible();
- warning.hidden=true;warning.textContent='';
- document.querySelector('.plan-actions').hidden=true; // v24 legacy controls never reappear
- $('#e3-update-stock').hidden=!adopted||state.phase!=='DURING'||!hasFuture;
- const sleepControls=document.querySelector('.sleep-settings');
- sleepControls.hidden=!selected||state.phase==='ENDED';
- e7RefreshEventActions();
- // Same-document localStorage updates do not emit storage events. Reflect
- // an event save/switch in the real-Box read-only pane immediately.
- window.PokeF4CIntegratedUI?.refresh();
- if(!window.PokeF4CIntegratedUI?.isAdopted(e3Selected)&&(!hasProposed||['SELECT_EVENT','SET_EVENT'].includes(action))&&state.phase!=='ENDED')$('#event-details').open=true;
- if(!selected){
-  $('#phase-intro').hidden=true;$('#week-content').hidden=true;
-  document.querySelectorAll('.u2-nav:not(#e6-footer-prep)').forEach(link=>link.removeAttribute('href'));
- }
-};
-$('#e3-next').addEventListener('click',()=>{
- const action=$('#e3-next').dataset.action;
- if(action==='SELECT_EVENT'||action==='SET_EVENT'){
-  $('#event-details').dataset.validate='true';
-  e6RevealConditionIssues(action);
- }else if(action==='SET_INVENTORY'){
-  const link=$('#stock-gate a.u2-nav')||$('#phase-intro-u2');
-  if(link?.href)location.assign(link.href);
- }else if(action==='RESUME_DRAFT'){
-  refreshInventory();
-  if(!planningWindow()||eventBlockers().length||!e4DraftIsCurrent()){
-   showToast('条件が更新されました。新しく作戦を提案してください。',true);
-   draft=null;stockPending=null;storeState();render();return;
-  }
-  renderReview();$('#review-dialog').showModal();
- }else if(action==='PROPOSE'||action==='REPROPOSE')showProposal();
-});
 
+// Only the real planner owns the proposal button, cards and day controls.
+function render(){
+ refreshInventory();
+ const selected=!!e3Selected&&e3Selected.weekStart===eventInfo.start;
+ const phase=eventPhase(),blockers=eventBlockers();
+ const adopted=selected&&hasApplied&&appliedEventStart===eventInfo.start&&
+  !!appliedEventInfo&&e3Selected.id===(appliedEventInfo.source?.id||'manual:'+eventInfo.start);
+ arrangePhaseLayout(phase,adopted,blockers);
+ const autoSleep=switchOn('auto-sleep');
+ $('#sleep-open').disabled=autoSleep;
+ $('#manual-sleep').setAttribute('aria-pressed',String(!autoSleep));
+ document.querySelector('.sleep-settings').hidden=!selected||phase==='ended';
+ const action=!selected?'SELECT_EVENT':phase==='ended'?'NONE':
+  blockers.length||!e3Conditions()?'SET_EVENT':
+  phase==='during'&&!hasInventory?'SET_INVENTORY':'PROPOSE';
+ const button=$('#e3-next');
+ button.dataset.action=action;
+ e6RefreshIssuesIfVisible();
+ e7RefreshEventActions();
+ const planner=window.PokeF4CIntegratedUI;
+ if(!planner){
+  $('#week-content').hidden=true;
+  $('#e3-primary').hidden=true;
+  button.hidden=true;
+ }else planner.refresh();
+ if(!planner?.isAdopted(e3Selected)&&(!hasProposed||['SELECT_EVENT','SET_EVENT'].includes(action))&&
+    phase!=='ended')$('#event-details').open=true;
+ if(!selected){$('#phase-intro').hidden=true;$('#week-content').hidden=true;}
+}
 window.addEventListener('beforeunload',storeState);
 render();renderE7Calendar();
 // Automatically load event candidates; choosing one never commits inventory goals.
@@ -2317,4 +1738,14 @@ autoLoadEventCandidates();
  <button id="alt-cancel" class="btn small ghost" type="button" hidden>中止</button></details>
  <div role="status" id="alt-status"></div>
 </dialog>
-<script src="e7-stock-import.js"></script><script src="e7-alternative-meal.js"></script><script src="e7-f4c-integrated-v112.js"></script><script src="e7-footer-nav-v84.js"></script><script id="e6-v35-footer-nav">PokeE7FooterNav.attach('plan');</script><script src="e7-unified-bridge-v51.js"></script></body></html>
+<script src="e7-stock-import.js"></script><script src="e7-alternative-meal.js"></script><script src="e7-f4c-integrated-v112.js"></script><script src="e7-unified-bridge-v51.js"></script>
+<script>
+if(window!==top&&!window.__e7BridgeReady){
+ for(const node of document.body.children){node.inert=true;node.hidden=true;}
+ const warning=document.createElement('p');
+ warning.setAttribute('role','alert');
+ warning.textContent='画面を読み込めません。再読み込みしてください。';
+ document.body.prepend(warning);
+ document.documentElement.inert=false;
+}
+</script></body></html>
