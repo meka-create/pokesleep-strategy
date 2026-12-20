@@ -14,7 +14,10 @@ if(window===top&&/^https?:$/.test(location.protocol)){
  }
  document.write('<template>');
  location.replace(dest.href);
-}else if(window!==top)document.documentElement.inert=true;
+}else if(window!==top){
+ document.documentElement.inert=true;
+ window.__e7ScreenPending=true;
+}
 </script>
 <style>
 :root{--bg:#0e1929;--panel:#1b2c40;--panel2:#253a4f;--line:#344e63;--text:#edf3f8;--muted:#afc0d0;--gold:#f5ca78;--danger:#f8aba3;--green:#9dd3bf}
@@ -428,7 +431,10 @@ PokeUI.alert(valid?
 })();
 </script><script>
 (()=>{'use strict';
-if(!PokeF4CRealStoreV112.guardUndoScreen(window))return;
+if(!PokeF4CRealStoreV112.guardUndoScreen(window)){
+ window.__e7ScreenPending=false; // UNDO recovery owns this document.
+ return;
+}
 const $=selector=>document.querySelector(selector);
 const E1=window.PokeE7E1;
 
@@ -591,6 +597,7 @@ function serializeStrategyState(){
   appliedInventoryAt,selectedDay,reviewDay});
 }
 function storeState(event){
+ if(window.__e7ScreenFailed)return false;
  if(event?.type==='beforeunload'&&window.PokeF4CIntegratedUI?.isProposing())return false;
  // Event deletion, switching and backup restore must not be undone by stale beforeunload saves.
  if(window.__pokesleepE7ResetRevoked)return false;
@@ -1722,6 +1729,7 @@ window.addEventListener('beforeunload',storeState);
 render();renderE7Calendar();
 // Automatically load event candidates; choosing one never commits inventory goals.
 autoLoadEventCandidates();
+window.__e7PlanMounted=true;
 })();
 </script>
 <script src="../f5/f5-midweek-v119.js"></script><script src="../f4/f4-m2-meal-reserves-v129.js"></script><dialog id="alt-dialog" class="modal review-modal" aria-labelledby="alt-title">
@@ -1740,7 +1748,11 @@ autoLoadEventCandidates();
 </dialog>
 <script src="e7-stock-import.js"></script><script src="e7-alternative-meal.js"></script><script src="e7-f4c-integrated-v112.js"></script><script src="e7-unified-bridge-v51.js"></script>
 <script>
-if(window!==top&&!window.__e7BridgeReady){
+function stopPlanScreen(){
+ if(window.__e7ScreenFailed)return;
+ window.__e7ScreenFailed=true;
+ window.__e7BridgeReady=false;
+ window.__pokesleepE7ResetRevoked=true;
  for(const node of document.body.children){node.inert=true;node.hidden=true;}
  const warning=document.createElement('p');
  warning.setAttribute('role','alert');
@@ -1748,4 +1760,5 @@ if(window!==top&&!window.__e7BridgeReady){
  document.body.prepend(warning);
  document.documentElement.inert=false;
 }
+if(window!==top&&!window.__e7BridgeReady)stopPlanScreen();
 </script></body></html>

@@ -130,12 +130,12 @@ function resolveSelection(){
 function readContext(){
  const {week,id}=resolveSelection(),suffix=week+':'+encodeURIComponent(id);
  const draft=Prefs.preview?.();
- const raw=localStorage.getItem('pokesleep-strategy-u2-e6-prep-v1:'+suffix);
- if(!raw&&!draft)throw Error('備蓄する料理カテゴリを選んで保存してください。');
+ const pair=Prefs.settingsPair(week,id);
+ if(pair.issue&&(!draft||pair.issue!=='damaged'))throw Error('料理・食数の保存内容を確認してください。');
+ // The editor may preview a replacement without using the damaged record.
+ const raw=pair.issue?null:pair.oldRaw;
+ if(raw===null&&!draft)throw Error('備蓄する料理カテゴリを選んで保存してください。');
  const own=raw?JSON.parse(raw):null;
- if(raw&&(own?.version!==1||own.weekStart!==week||own.eventId!==id||
-  !own.prep||own.prep.count!==own.prep.categories?.length||
-  ![1,2,3].includes(own.prep.count)))throw Error('備蓄カテゴリの保存内容を確認してください。');
  const chosenCategories=draft?.input.categories||own?.prep.categories||[];
  if(!chosenCategories.length)throw Error('備蓄する料理カテゴリを選択してください。');
  const ledgerRaw=localStorage.getItem('pokesleep-strategy-u3-e3-v1:'+suffix+':conditions');

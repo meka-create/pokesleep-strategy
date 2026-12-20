@@ -14,7 +14,10 @@ if(window===top&&/^https?:$/.test(location.protocol)){
  }
  document.write('<template>');
  location.replace(dest.href);
-}else if(window!==top)document.documentElement.inert=true;
+}else if(window!==top){
+ document.documentElement.inert=true;
+ window.__e7ScreenPending=true;
+}
 </script>
 <style>
 :root{color-scheme:dark;font-family:system-ui,-apple-system,"Noto Sans JP",sans-serif;background:#101c2b;color:#f0f5fb}
@@ -139,7 +142,10 @@ html{scroll-padding-bottom:90px}
 <script id="e7-box">
 (()=>{
  'use strict';
- if(!PokeF4CRealStoreV112.guardUndoScreen(window))return;
+ if(!PokeF4CRealStoreV112.guardUndoScreen(window)){
+  window.__e7ScreenPending=false; // UNDO recovery owns this document.
+  return;
+ }
  const $=id=>document.getElementById(id);
  const FIELDS=['ワカクサ本島','シアンの砂浜','トープ洞窟','ウノハナ雪原','ラピスラズリ湖畔',
   'ゴールド旧発電所','アンバー渓谷','ワカクサ本島EX','シアンの砂浜EX'];
@@ -315,8 +321,9 @@ html{scroll-padding-bottom:90px}
  try{
   read(PLAYER,emptyPlayer,validPlayer);
   box=read(BOX,emptyBox,validBox);
-  showBox();
  }catch(e){lock(e);}
+ // Keep the dedicated corrupt-record lock, but let rendering failures stop startup.
+ if(!blocked)showBox();
  $('box-query').addEventListener('input',()=>showBox(true));
  $('box-more').addEventListener('click',()=>{visibleLimit+=100;showBox();});
  $('box-detail-close').addEventListener('click',()=>detail.close());
@@ -464,6 +471,7 @@ html{scroll-padding-bottom:90px}
    resetImport();message(changed?'ボックスを同期しました。':'同期しました。ボックスに変更はありません。');
   }catch(e){message('ボックスを同期できませんでした。ボックスを更新してから再試行してください。',true);}
  });
+ window.__e7ScreenPending=false;
 })();
 </script>
 <script src="e7-unified-bridge-v51.js"></script>

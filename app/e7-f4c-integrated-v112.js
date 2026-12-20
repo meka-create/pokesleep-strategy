@@ -3,6 +3,7 @@
  * Legacy demo plans are preserved in storage, but never presented as real.
  */
 (function(root){'use strict';
+if(root.__e7ScreenPending&&!root.__e7PlanMounted)return;
 const doc=root.document,q=id=>doc.getElementById(id);
 const store=root.PokeF4CRealStoreV112,mid=root.PokeF5MidweekV119;
 const generation='v204/2',reloadMessage='更新を確認できません。すべての作戦室を閉じてから開き直してください。';
@@ -12,10 +13,11 @@ if(![store,mid,root.PokeCollection,root.PokeF4CAutoV112,root.PokeM1LiteEnergyV12
  // Keep the earlier scripts' DOM references alive while disabling actions.
  for(const node of doc.body.children)node.hidden=true;
  doc.body.inert=true;
+ root.__e7ScreenPending=false;
  doc.body.prepend(Object.assign(doc.createElement('p'),{textContent:reloadMessage}));
  return;
 }
-if(!store.guardUndoScreen(root))return;
+if(!store.guardUndoScreen(root)){root.__e7ScreenPending=false;return;}
 const bridge=root.PokeF4BE7ReadOnly, DAYS=['月','火','水','木','金','土','日'];
 const deps={scope:root.PokeE7InventoryScope,e1:root.PokeE7E1,
  weekClock:root.PokeF4BGameWeek,bridge,identity:root.PokeF4CStableBoxIDs,
@@ -950,6 +952,7 @@ function changedInputs(adopted,live,c){
 // one, including when a notification precedes interactive-ready.
 let difference=null;
 function publishDifference(needed=differences.length>0&&!plan?.history,context=data){
+ if(root.__e7ScreenFailed)return;
  difference=Object.freeze({needed,weekStart:context?.weekStart,eventId:context?.eventId,
   documentUrl:location.href});
  if(root.parent!==root)root.parent.postMessage({protocol:'pokesleep-e7-v51',
@@ -1208,6 +1211,7 @@ root.addEventListener('e7-plan-history-leave',()=>{
  renderEffective();
 });
 function storageReady(){
+ if(root.__e7ScreenFailed)return false;
  // guardUndoScreen owns the recovery screen and remains false until reload,
  // including the interval after recoverUndo has removed its journal.
  if(!store.guardUndoScreen(root)){
@@ -1727,6 +1731,7 @@ root.addEventListener('e7-calculation-input-saved',()=>{alt.check();refresh();})
 // visibility recovery covers Android timer throttling without a reload.
 root.addEventListener('pageshow',()=>{alt.check();refreshAdoptedDay();refresh();});
 function refreshBoundary(){
+ if(root.__e7ScreenFailed)return;
  root.PokeEventEditor.followSavedEvent();
  root.PokeEventEditor.refreshTarget();
  checkMeal();
@@ -1749,12 +1754,17 @@ doc.addEventListener('visibilitychange',()=>{
 root.setInterval(()=>{
  if(doc.visibilityState!=='hidden')refreshBoundary();
 },60000);
-root.PokeF4CIntegratedUI=Object.freeze({refresh,difference:()=>difference,
+root.PokeF4CIntegratedUI=Object.freeze({refresh,difference:()=>root.__e7ScreenFailed?null:difference,
  isProposing:()=>!!activeProposal,
  status:()=>({context:data?.status||'NONE',identityReady:!!bound,
   eligibleCount:eligibleIndices.size,problem:error||''}),
  isAdopted:(e)=>
  !!plan&&['ADOPTED','STALE_ADOPTED'].includes(plan.status)&&
  e?.weekStart===data?.weekStart&&e?.id===data?.eventId});
-void synchronize(true);
+// Missing events and blocked contexts resolve normally with their own guidance.
+root.__e7InitialPlan=synchronize(true).then(()=>true,error=>{
+ console.error(error);
+ return false;
+});
+root.__e7ScreenPending=false;
 })(window);

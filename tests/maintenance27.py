@@ -143,7 +143,7 @@ def select_tab(tab):
     expect(page.locator('#status')).to_be_hidden()
     expect(page.locator('#view-'+tab)).to_be_visible()
 
-def failed_tab(tab):
+def failed_tab(tab,initializing=False):
     select_tab(tab)
     frame=page.frame_locator('#view-'+tab)
     warning=frame.get_by_text('画面を読み込めません。再読み込みしてください。',exact=True)
@@ -159,6 +159,9 @@ def failed_tab(tab):
     controls={'box':'#box-registration,#box-import-title,#upload,#box-query,#box-list,.box-entry,#box-clear',
               'plan':'#week-content,#slots,#e3-next,#review-adopt',
               'prep':'#btn-inventory,#save-inventory,#prep-save'}
+    if initializing and tab=='box':
+        # A failed mount can stop before creating the first item.
+        controls['box']=controls['box'].replace(',.box-entry','')
     assert frame.locator('body').evaluate("""(body,selectors)=>selectors.split(',').every(q=>{
         const el=body.querySelector(q);
         if(!el || !el.closest('[inert]') || el.getClientRects().length)return false;
@@ -220,6 +223,88 @@ def bridge_checks(settings):
         assert snapshot()==saved
         print('bridge, recovery PASS',mode)
 
+def initialization_checks():
+    saved=page.evaluate('({...localStorage})')
+    integrated='e7-f4c-integrated-v112.js'
+    for tab,file,marker in [
+        ('box','f4-c-stable-box-ids-v1.js',None),
+        ('box','f4-c-real-storage-v112.js',None),
+        ('box',FILES['box'],"$('box-more').addEventListener"),
+        ('plan',integrated,None),
+        ('plan',integrated,'root.PokeF4CIntegratedUI=Object.freeze'),
+        ('plan',integrated,'async function synchronize(force=false){')]:
+        def fail(route):
+            if marker:
+                response=route.fetch()
+                body=response.text()
+                assert body.count(marker)==1
+                error="throw Error('fixture initialization');"
+                replacement=marker+error if marker.endswith('{') else error+marker
+                route.fulfill(response=response,body=body.replace(marker,replacement))
+            elif FILES[tab] in route.request.frame.url:
+                route.abort()
+            else:
+                route.continue_()
+        pattern='**/'+file+'*'
+        page.route(pattern,fail)
+        page.goto(base+'?'+TIME+'&tab='+tab)
+        failed_tab(tab,initializing=True)
+        frame=page.frame_locator('#view-'+tab)
+        assert not frame.locator('body').evaluate('e=>!!e.ownerDocument.defaultView.__e7BridgeReady')
+        healthy_tab('prep')
+        failed_tab(tab,initializing=True)
+        assert page.evaluate('({...localStorage})')==saved
+        page.unroute(pattern)
+        print('initialization isolated',tab,file,marker)
+    page.reload()
+    for tab in FILES:
+        healthy_tab(tab)
+    assert page.evaluate('({...localStorage})')==saved
+
+def settings_checks():
+    select_tab('prep')
+    f=view('prep')
+    save=f.locator('#prep-save')
+    save.click()
+    original=prefs()
+    def inject(key,raw):
+        f.locator('body').evaluate('(el,[k,v])=>localStorage.setItem(k,v)',[key,raw])
+    def snapshot():
+        return page.evaluate('({...localStorage})')
+    old,new=map(json.loads,original)
+    broken=json.dumps({**old,'prep':dict(count=1,categories=['curry','salad'])})
+    dialog=f.locator('#e7-feedback-dialog')
+    # Replace data after entering the editor. An earlier read cannot authorize a write.
+    for val in ['null','','{','false','[]','0',json.dumps({**new,'kind':'OTHER'}),
+                json.dumps({**new,'eventId':'foreign'}),json.dumps({**new,'version':99})]:
+        inject(KEYS[1],val)
+        before=snapshot()
+        save.click()
+        expect(dialog).to_be_hidden()
+        expect(f.locator('#f3-v120-warning')).not_to_be_empty()
+        assert snapshot()==before
+    inject(KEYS[1],original[1])
+    inject(KEYS[0],broken)
+    before=snapshot()
+    save.click()
+    f.locator('#e7-feedback-cancel').click()
+    assert snapshot()==before
+    save.click()
+    expect(dialog).to_be_visible()
+    inject(KEYS[1],original[1]+' ')
+    concurrent=snapshot()
+    f.locator('#e7-feedback-ok').click()
+    assert snapshot()==concurrent
+    save.click()
+    f.get_by_role('button',name='再設定する',exact=True).click()
+    expect(save).to_have_text('料理・食数を変更')
+    a,b=map(json.loads,prefs())
+    assert a['savedAt']==b['savedAt'] and a['prep']['categories']==b['categories']
+    assert a['prep']['count']==len(b['categories'])==3
+    assert {k:v for k,v in snapshot().items() if k not in KEYS}=={
+        k:v for k,v in before.items() if k not in KEYS}
+    print('settings protection, cancellation, concurrent edit and explicit replacement PASS')
+
 with ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Quiet,directory=str(ROOT))) as server:
     Thread(target=server.serve_forever,daemon=True).start()
     base=f'http://127.0.0.1:{server.server_port}/'
@@ -231,6 +316,8 @@ with ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Quiet,directory=str(R
         page.route('**/*',lambda r:r.continue_() if r.request.url.startswith(base) else r.abort())
         try:
             exercise()
+            initialization_checks()
+            settings_checks()
         finally:
             browser.close()
             server.shutdown()

@@ -3,6 +3,7 @@
 (()=>{
  'use strict';
  if(window.parent===window)return;
+ if(window.__e7ScreenPending)return;
  const ROUTES={
   'U3_Strategy_UI_20261109_v50_E7.html':'plan',
   'U2_Prep_Local_Ingredients_20261109_v50_E7.html':'prep',
@@ -226,7 +227,7 @@
  // rebuilt from the adopted plan and current inventory, not from a URL packet.
  window.addEventListener('message',e=>{
   if(e.origin!==location.origin||e.source!==window.parent)return;
-  if(e.data?.protocol!=='pokesleep-e7-v51'||e.data.action!=='activate')return;
+  if(window.__e7ScreenFailed||e.data?.protocol!=='pokesleep-e7-v51'||e.data.action!=='activate')return;
   // The old screens expose a 'pageshow' refresh path for fresh inventory,
   // event clock and proposal state without destroying their DOM.
   if(e.data.refresh||document.querySelector('#event-save')){
@@ -235,12 +236,20 @@
  });
  // All synchronous screen scripts and saved-state restoration have finished
  // by DOMContentLoaded. The shell may show this screen before images finish.
- function announceInteractive(){
+ function signalReady(){
+  if(window.__e7ScreenFailed)return;
   document.documentElement.inert=false;
   window.parent.postMessage({protocol:'pokesleep-e7-v51',action:'interactive-ready',
    documentUrl:location.href},location.protocol==='file:'?'*':location.origin);
  }
  window.__e7BridgeReady=true;
+ function announceInteractive(){
+  if(!window.__e7InitialPlan){signalReady();return;}
+  window.__e7InitialPlan.then(ok=>{
+   if(ok)signalReady();
+   else window.stopPlanScreen();
+  });
+ }
  if(document.readyState==='loading')
   document.addEventListener('DOMContentLoaded',announceInteractive,{once:true});
  else announceInteractive();
