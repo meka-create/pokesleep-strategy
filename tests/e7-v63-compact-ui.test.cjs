@@ -4,7 +4,7 @@ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const root=path.resolve(__dirname,'..'),dir=path.join(root,'app');
 const read=x=>fs.readFileSync(path.join(dir,x),'utf8');
 test('E7 v63 calendar footer artwork uses the same geometry as PWA icon',()=>{
- const app=read('e7-icon-v50.svg');
+ const app=require('./released-fixture.cjs')('app/e7-icon-v50.svg');
  const group=app.match(/<g fill="none" stroke="#f1cd85"[^>]*>([\s\S]*?)<\/g>/)?.[1];
  assert.ok(group,'PWA calendar outline group missing');
  assert.match(group,/rect x="103" y="125" width="306" height="272" rx="34"/);
@@ -13,7 +13,8 @@ test('E7 v63 calendar footer artwork uses the same geometry as PWA icon',()=>{
   'U2_Prep_Local_Ingredients_20261109_v50_E7.html',
   'U4_Box_Preview_20261109_v50_E7.html']){
   const source=read(page);
-  const anchor=page==='../index.html'?'id="tab-plan"':'id="e6-footer-plan"';
+  if(page!=='../index.html'){assert.doesNotMatch(source,/e6-footer/);continue;}
+  const anchor='id="tab-plan"';
   const from=source.indexOf(anchor),start=source.indexOf('<svg',from),end=source.indexOf('</svg>',start);
   assert.ok(from>=0&&start>from&&end>start,page);
   const icon=source.slice(start,end);

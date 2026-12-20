@@ -127,11 +127,11 @@ test('F1-D full integration uses source-backed F1-C weekly engine and returns pr
 test('F1-D leaves E7 UI, E7 service worker, root and protected simulator unmodified',()=>{
  const src=read('f1/f1-d-e7-input-v1.js');
  assert.doesNotMatch(src,/\.setItem\(|\.removeItem\(|indexedDB|document\./);
- const html=read('f1d-preview/index.html');
+ const html=require('./released-fixture.cjs')('f1d-preview/index.html');
  assert.match(html,/src="\.\.\/index\.html"/);
  assert.match(html,/\.\.\/f1\/f1-d-e7-input-v1\.js/);
- const ui=read('f1d-preview/f1-d-ui.js');
+ const ui=require('./released-fixture.cjs')('f1d-preview/f1-d-ui.js');
  assert.match(ui,/FIVE_FIXED|実個体5匹|7日間を仮計算/);
  assert.doesNotMatch(ui,/\.setItem\(|\.removeItem\(/);
- assert.match(read('app/U3_Strategy_UI_20261109_v50_E7.html'),/この画面の編成は表示用の仮提案/);
+ assert.doesNotMatch(read('app/U3_Strategy_UI_20261109_v50_E7.html'),/この画面の編成は表示用の仮提案/);
 });

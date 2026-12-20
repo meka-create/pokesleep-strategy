@@ -9,7 +9,14 @@ from csv import writer
 from io import StringIO
 
 ROOT=Path(__file__).resolve().parents[1]
-class Quiet(SimpleHTTPRequestHandler):
+from isolated_views import IsolatedViews
+def wait_difference(page, needed):
+    page.wait_for_function("""needed=>{
+      const state=window.PokeF4CIntegratedUI?.difference();
+      return state?.needed===needed;
+    }""",arg=needed)
+
+class Quiet(IsolatedViews):
     def log_message(self,*args): pass
 server=ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Quiet,directory=str(ROOT)))
 threading.Thread(target=server.serve_forever,daemon=True).start()
@@ -145,11 +152,12 @@ def stage7_prep(browser):
     p.locator('#tab-prep').click()
     prep=p.frame_locator('#view-prep')
     other=ctx.new_page()
-    other.goto(u2)
-    for w in (prep,other):
+    other.goto(origin+'/?previewNow=2026-11-16T00:10&tab=prep')
+    second=other.frame_locator('#view-prep')
+    for w in (prep,second):
         w.locator('#f3-b-production>summary').click()
     def check(total,choices):
-        for w in (prep,other):
+        for w in (prep,second):
             expect(w.locator('#goal-panel .row.total strong')).to_have_text(str(total)+'個')
             expect(w.locator('#prep-v121-summary .prep-v121-capacity strong')).to_have_text(str(600-total)+' / 600個')
             expect(w.locator('#f3-b-production-content')).to_have_text(choices)
@@ -191,13 +199,13 @@ def stage7_prep(browser):
     check(147,top)
     write(box,current)
     check(147,next_three)
-    other.evaluate("""k=>{localStorage.removeItem(k);
+    second.locator("body").evaluate("""(el,k)=>{localStorage.removeItem(k);
       dispatchEvent(new Event('e7-calculation-input-saved'))}""",plan)
     check(147,next_three)
     write(plan,saved)
     check(147,next_three)
     other.reload()
-    other.locator('#f3-b-production>summary').click()
+    second.locator('#f3-b-production>summary').click()
     check(147,next_three)
     assert raw(plan)==saved and raw(box)==current
     ctx.close()
@@ -694,7 +702,7 @@ def main():
             assert reopened.evaluate('k=>JSON.parse(localStorage.getItem(k))',changed_stock)==json.loads(seed[changed_stock])
             if route==BASE:
                 expect(reopened.locator('#week-plan-body')).to_be_visible()
-                expect(reopened.locator('#e6-footer-plan')).to_have_attribute('data-reproposal','false')
+                wait_difference(reopened,False)
             elif prep_path in route:
                 expect(reopened.locator('#inventory-panel input[data-key="apple"]')).to_have_value('60')
             else:
@@ -719,17 +727,17 @@ def main():
         box_frame.locator('#box-clear').click()
         box_frame.locator('#e7-feedback-ok').click()
         expect(desk.locator('#tab-plan')).to_have_attribute('data-reproposal','true')
-        desk.goto(BASE.replace('2026-11-16T00:10','2026-11-24T12:00'),wait_until='domcontentloaded')
-        expect(desk.locator('#week-plan-body')).to_be_visible()
-        assert not desk.locator('#e3-next').is_visible()
-        assert '非公開' in desk.locator('#slots').inner_text()
-        desk.locator('#e161-energy-toggle').click()
-        expect(desk.locator('#e159-adopted-energy')).to_contain_text('週間予測総エナジー')
+        desk.goto(origin+'/?tab=plan&previewNow=2026-11-24T12:00',wait_until='domcontentloaded')
+        expect(strategy.locator('#week-plan-body')).to_be_visible()
+        assert not strategy.locator('#e3-next').is_visible()
+        assert '非公開' in strategy.locator('#slots').inner_text()
+        strategy.locator('#e161-energy-toggle').click()
+        expect(strategy.locator('#e159-adopted-energy')).to_contain_text('週間予測総エナジー')
         desk.wait_for_function("()=>!!navigator.serviceWorker.controller")
         lifecycle.set_offline(True)
         desk.reload(wait_until='domcontentloaded')
-        expect(desk.locator('#week-plan-body')).to_be_visible()
-        assert '非公開' in desk.locator('#slots').inner_text()
+        expect(strategy.locator('#week-plan-body')).to_be_visible()
+        assert '非公開' in strategy.locator('#slots').inner_text()
         lifecycle.close()
         print('Maintenance 12 stage 2: CSV stable IDs, all-tab notification, compound undo, ended history PASS')
         page.evaluate('''() => {
@@ -1392,7 +1400,7 @@ def main():
         assert morning.locator('#m5-current-pot-extra').input_value()==''
         assert morning.locator('#m5-current-tasty-extra').input_value()==''
         assert morning.locator('#m5-pot-popover button').count()==0
-        expect(morning.locator('#e6-footer-plan')).to_have_attribute('data-reproposal','false')
+        wait_difference(morning,False)
         assert morning.evaluate('k=>localStorage.getItem(k)',actual_key)==actual_before
         assert morning.evaluate('k=>localStorage.getItem(k)',timeline_key)==stock_before
         assert morning.evaluate('k=>JSON.parse(localStorage.getItem(k))',breakfast_key)==first_breakfast
@@ -1414,30 +1422,29 @@ def main():
         assert morning.evaluate('k=>localStorage.getItem(k)',actual_key)==actual_before
         assert morning.evaluate('k=>JSON.parse(localStorage.getItem(k))',breakfast_key)==first_breakfast
         morning.evaluate('([k,v])=>localStorage.setItem(k,v)',[timeline_key,stock_before])
-        morning.goto(BASE.replace('2026-11-16T00:10','2026-11-16T07:40'),wait_until='domcontentloaded')
-        dot=morning.locator('#e6-footer-plan')
-        repropose=morning.locator('#e3-next[data-action="F5_REPROPOSE"]')
-        expect(morning.locator('#week-plan-body')).to_be_visible()
+        morning.goto(origin+'/?tab=plan&previewNow='+('2026-11-16T07:40'),wait_until='domcontentloaded')
+        repropose=same_anchor.locator('#e3-next[data-action="F5_REPROPOSE"]')
+        expect(same_anchor.locator('#week-plan-body')).to_be_visible()
         for control,value,needed in [('tasty','16',True),('tasty','15',False),('pot','',True),('pot','0',False)]:
-            morning.locator('#m5-prep-skills-open').click()
-            field=morning.locator('#m5-current-'+control+'-extra')
+            same_anchor.locator('#m5-prep-skills-open').click()
+            field=same_anchor.locator('#m5-current-'+control+'-extra')
             field.fill(value)
             field.press('Enter')
-            expect(dot).to_have_attribute('data-reproposal',str(needed).lower())
+            expect(morning.locator('#tab-plan')).to_have_attribute('data-reproposal',str(needed).lower())
             if needed:
                 expect(repropose).to_be_visible()
             else:
                 expect(repropose).to_be_hidden()
         print('F-I02 Chromium: revision-only with manual 0/15, reload, real value/auto edits PASS')
-        morning.locator('#m5-prep-skills-open').click()
-        morning.locator('#m5-current-pot-extra').fill('')
-        morning.locator('#m5-current-pot-extra').press('Enter')
-        morning.locator('#m5-prep-skills-open').click()
-        morning.locator('#m5-current-tasty-extra').fill('')
-        morning.locator('#m5-current-tasty-extra').press('Enter')
-        morning.locator('#e3-next[data-action="F5_REPROPOSE"]:not([disabled])').click()
-        morning.locator('#review-dialog').wait_for(state='visible',timeout=30000)
-        morning.locator('#review-adopt').click()
+        same_anchor.locator('#m5-prep-skills-open').click()
+        same_anchor.locator('#m5-current-pot-extra').fill('')
+        same_anchor.locator('#m5-current-pot-extra').press('Enter')
+        same_anchor.locator('#m5-prep-skills-open').click()
+        same_anchor.locator('#m5-current-tasty-extra').fill('')
+        same_anchor.locator('#m5-current-tasty-extra').press('Enter')
+        same_anchor.locator('#e3-next[data-action="F5_REPROPOSE"]:not([disabled])').click()
+        same_anchor.locator('#review-dialog').wait_for(state='visible',timeout=30000)
+        same_anchor.locator('#review-adopt').click()
         morning.wait_for_function('args=>JSON.parse(localStorage.getItem(args[0])).revision!==args[1]',
                                   arg=[breakfast_key,first_breakfast['revision']])
         updated=morning.evaluate('k=>JSON.parse(localStorage.getItem(k))',breakfast_key)
@@ -1446,6 +1453,9 @@ def main():
         assert updated['slots'][1]['energyForecast']['knownBefore']['meal']==first_breakfast['slots'][1]['energyForecast']['instant']['meal']
         assert morning.evaluate('k=>JSON.parse(localStorage.getItem(k))',timeline_key)['currentInventory']==start_inventory['currentInventory']
         morning.evaluate('k=>localStorage.removeItem(k)',breakfast_key)
+        option=same_anchor.get_by_role('group',name='月曜の朝食')
+        uncooked=option.get_by_role('button',name='未調理')
+        propose=same_anchor.locator('#e3-next[data-action="F4C_PROPOSE"]:not([disabled])')
         for stamp,should_show in [('2026-11-16T07:29',False),('2026-11-16T07:30',True),
                                   ('2026-11-16T12:00',False),('2026-11-17T07:40',False)]:
             morning.evaluate('''([key,stamp])=>{
@@ -1454,7 +1464,7 @@ def main():
               record.currentInventory.revision=stamp;
               localStorage.setItem(key,JSON.stringify(record));
             }''',[timeline_key,stamp])
-            morning.goto(BASE.replace('2026-11-16T00:10',stamp),wait_until='domcontentloaded')
+            morning.goto(origin+'/?tab=plan&previewNow='+(stamp),wait_until='domcontentloaded')
             propose.wait_for(state='visible')
             if should_show:
                 expect(uncooked).to_have_attribute('aria-pressed','true')
@@ -1690,7 +1700,6 @@ def main():
         ref_context.unroute(commits)
         ref_context.route(commits,reference_update)
         ref_context.route('https://raw.githubusercontent.com/nitoyon/pokesleep-tool/**',reference_update)
-        dot=ref.locator('#e6-footer-plan')
         offer=ref.locator('#f2-update-source')
         stock_before=ref.evaluate('k=>localStorage.getItem(k)',ref_timeline)
         saved_conditions=ref.evaluate('k=>localStorage.getItem(k)',key('conditions',ref_id))
@@ -1716,13 +1725,13 @@ def main():
         ref.evaluate('([ks,values])=>ks.forEach((k,i)=>localStorage.setItem(k,values[i]))',[originals,stable_input])
         update.update(sha='b'*40,effects={'dish':1.5,'unknownTradeoff':True})
         reload_with_offer()
-        expect(dot).to_have_attribute('data-reproposal','false')
+        wait_difference(ref,False)
         assert ref.evaluate('k=>localStorage.getItem(k)',key('conditions',ref_id))==saved_conditions
         assert ref.evaluate('k=>JSON.parse(localStorage.getItem(k))',partial_key)==partial
         offer.click()
-        expect(dot).to_have_attribute('data-reproposal','false')
+        wait_difference(ref,False)
         ref.locator('#event-save').click()
-        expect(dot).to_have_attribute('data-reproposal','true')
+        wait_difference(ref,True)
         ref.locator('#e3-next[data-action="F5_REPROPOSE"]').click()
         expect(ref.locator('#e3-warning')).to_contain_text('安全に分離できない補正')
         assert ref.locator('#review-dialog').is_hidden()
@@ -1730,15 +1739,15 @@ def main():
         assert ref.evaluate('k=>localStorage.getItem(k)',ref_timeline)==stock_before
         ref.locator('#e3-undo').click()
         ref.locator('#e7-feedback-ok').click()
-        expect(dot).to_have_attribute('data-reproposal','false')
+        wait_difference(ref,False)
         assert ref.evaluate('k=>localStorage.getItem(k)',key('conditions',ref_id))==saved_conditions
 
         update.update(sha='c'*40,effects={'dish':1.5})
         reload_with_offer()
-        expect(dot).to_have_attribute('data-reproposal','false')
+        wait_difference(ref,False)
         offer.click()
         ref.locator('#event-save').click()
-        expect(dot).to_have_attribute('data-reproposal','true')
+        wait_difference(ref,True)
         ref.locator('#e3-next[data-action="F5_REPROPOSE"]').click()
         expect(take).to_have_text('この作戦を採用')
         expect(ref.locator('#review-dialog')).to_contain_text('過去・活動中の予測に参考計算を含みます')
@@ -1748,7 +1757,7 @@ def main():
         assert 'eventOmissions' not in next_f5 and next_f5['priorEventOmissions']==['berryBurst']
         assert ref.evaluate('k=>localStorage.getItem(k)',real_key)==ref_saved
         assert ref.evaluate('k=>localStorage.getItem(k)',ref_timeline)==stock_before
-        expect(dot).to_have_attribute('data-reproposal','false')
+        wait_difference(ref,False)
         ref_context.close()
         print('Maintenance 14 Chromium: reference adoption, reload, protected history, catalog update and undo PASS')
         browser.close()

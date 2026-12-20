@@ -84,7 +84,7 @@ test('pre-F2: source data is display-only and condition confirmation/Box/F1 scop
  assert.match(read('app/e7-inventory-scope-v78.js'),/encodeURIComponent\(id\)\+':timeline'/);
  assert.match(SW,/const CACHE='pokesleep-strategy-root-v[0-9]+';/);
  assert.match(read('e7-manifest-v50.webmanifest'),/"name"\s*:\s*"作戦室"/);
- const f1=read('f1d-preview/f1-d-ui.js');
+ const f1=require('./released-fixture.cjs')('f1d-preview/f1-d-ui.js');
  assert.doesNotMatch(f1,/localStorage\.setItem|localStorage\.removeItem/);
  assert.equal(SW.includes("'f1d-preview/"),false,'F1-D must not silently become installed E7');
 });

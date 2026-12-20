@@ -34,7 +34,7 @@ try:
       return f&&!f.hidden&&d?.readyState==='complete'&&
         document.getElementById('status').hidden&&
         !!f.contentWindow?.PokeUI &&
-        getComputedStyle(d.getElementById('e6-footer')).display==='none';
+        !d.getElementById('e6-footer');
     }""",arg=name,timeout=20000)
     rect=page.locator('#view-'+name).evaluate("""frame=>{
       frame.contentWindow.PokeUI.toast('位置試験');
@@ -71,22 +71,22 @@ try:
   page.locator('#e7-feedback-cancel').click()
   assert page.locator('#e7-feedback-dialog').is_hidden()
 
-  # On standalone U2/U3/U4 the local bottom footer remains visible and
-  # varies with browser safe-area. Measure it rather than assuming 68px.
+  # All three direct URLs now lead to the same shell footer.
   for width in (320,393,430):
    for name,file in FILES.items():
     standalone=context.new_page()
     standalone.set_viewport_size({'width':width,'height':850})
     standalone.on('pageerror',lambda error:errors.append(str(error)))
     standalone.goto(BASE+'app/'+file,wait_until='domcontentloaded')
+    standalone.wait_for_url(BASE+'?tab='+name+'*')
     standalone.wait_for_function("""()=>{
-      const f=document.getElementById('e6-footer');
+      const f=document.getElementById('tabbar');
       return document.readyState==='complete'&&window.PokeUI&&f&&
         getComputedStyle(f).display!=='none'&&f.getBoundingClientRect().height>0;
     }""",timeout=20000)
     rect=standalone.evaluate("""()=>{
       window.PokeUI.toast('単独画面の位置');
-      const f=document.getElementById('e6-footer').getBoundingClientRect();
+      const f=document.getElementById('tabbar').getBoundingClientRect();
       const t=document.getElementById('e7-feedback-toast').getBoundingClientRect();
       return {gap:f.top-t.bottom,visibleFooterHeight:f.height};
     }""")

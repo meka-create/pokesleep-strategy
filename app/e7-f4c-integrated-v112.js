@@ -3,19 +3,21 @@
  * Legacy demo plans are preserved in storage, but never presented as real.
  */
 (function(root){'use strict';
+if(root.__e7ScreenPending&&!root.__e7PlanMounted)return;
 const doc=root.document,q=id=>doc.getElementById(id);
 const store=root.PokeF4CRealStoreV112,mid=root.PokeF5MidweekV119;
-const generation='v203/2',reloadMessage='更新を確認できません。すべての作戦室を閉じてから開き直してください。';
+const generation='v204/2',reloadMessage='更新を確認できません。すべての作戦室を閉じてから開き直してください。';
 if(![store,mid,root.PokeCollection,root.PokeF4CAutoV112,root.PokeM1LiteEnergyV128]
  .every(api=>api?.generation===generation)||
  root.frameElement?.id==='view-plan'&&root.parent.strategyGeneration!==generation){
  // Keep the earlier scripts' DOM references alive while disabling actions.
  for(const node of doc.body.children)node.hidden=true;
  doc.body.inert=true;
+ root.__e7ScreenPending=false;
  doc.body.prepend(Object.assign(doc.createElement('p'),{textContent:reloadMessage}));
  return;
 }
-if(!store.guardUndoScreen(root))return;
+if(!store.guardUndoScreen(root)){root.__e7ScreenPending=false;return;}
 const bridge=root.PokeF4BE7ReadOnly, DAYS=['月','火','水','木','金','土','日'];
 const deps={scope:root.PokeE7InventoryScope,e1:root.PokeE7E1,
  weekClock:root.PokeF4BGameWeek,bridge,identity:root.PokeF4CStableBoxIDs,
@@ -679,8 +681,6 @@ function drawAdopted(){
  if(main)main.dataset.hasProposed='true';
  if(details&&collapsedRealEvent!==owner){details.open=false;collapsedRealEvent=owner;}
  placeWeekControls(true,true);
- const stockLink=q('e3-update-stock');
- if(stockLink)stockLink.hidden=data?.clock?.phase!=='DURING';
  const button=q('e3-next'),card=q('e3-primary');
  const showSkillControl=Boolean(bound&&skillScope(data));
  card.hidden=!stale;button.hidden=!stale;
@@ -698,7 +698,6 @@ function drawAdopted(){
  q('current-state-title').textContent='週間編成';
  drawAdoptedDay();
  // No unverified weekly energy exposed as an authoritative figure.
- q('e4-result-energy').hidden=true;
  drawAdoptedEnergy();
 }
 async function frozenPlan(sel,clock,history=false){
@@ -949,17 +948,15 @@ function changedInputs(adopted,live,c){
    canonicalInput(saved.sleep?.[d]??null)))changes.push('sleep');
  return changes;
 }
+// Snapshot belongs to this document. The parent always reads the latest
+// one, including when a notification precedes interactive-ready.
+let difference=null;
 function publishDifference(needed=differences.length>0&&!plan?.history,context=data){
- const footer=q('e6-footer-plan');
- if(footer){
-  footer.dataset.reproposal=String(needed);
-  footer.dataset.adoptedDifference='true';
-  footer.dataset.eventId=context?.eventId??'';
-  footer.dataset.weekStart=context?.weekStart??'';
-  footer.setAttribute('aria-label',needed?'作戦（再提案が必要）':'作戦');
- }
- root.parent?.postMessage({protocol:'pokesleep-e7-v51',action:'adopted-difference',needed,
-  weekStart:context?.weekStart,eventId:context?.eventId,documentUrl:location.href},location.origin);
+ if(root.__e7ScreenFailed)return;
+ difference=Object.freeze({needed,weekStart:context?.weekStart,eventId:context?.eventId,
+  documentUrl:location.href});
+ if(root.parent!==root)root.parent.postMessage({protocol:'pokesleep-e7-v51',
+  action:'adopted-difference',...difference},location.origin);
 }
 function renderEffective(){
  clearTimeout(mealTimer);
@@ -1214,6 +1211,7 @@ root.addEventListener('e7-plan-history-leave',()=>{
  renderEffective();
 });
 function storageReady(){
+ if(root.__e7ScreenFailed)return false;
  // guardUndoScreen owns the recovery screen and remains false until reload,
  // including the interval after recoverUndo has removed its journal.
  if(!store.guardUndoScreen(root)){
@@ -1663,33 +1661,27 @@ async function copyNights(){
  const teams=s.teams.map((row,d)=>days.includes(d)?[...current]:row?[...row]:null);
  if(saveNight(teams,fingerprint,days,allDays.length===7)){drawSleep();root.PokeUI?.toast(days.length+'晩にコピーしました');}
 }
-const hijack=(id,fn,condition=()=>true)=>q(id)?.addEventListener('click',e=>{
- if(!condition())return;
+const hijack=(id,fn)=>q(id)?.addEventListener('click',e=>{
  e.preventDefault();e.stopPropagation();e.stopImmediatePropagation();
  void fn();
 },true);
-// Keep E7's approved event-selection and event-save clicks untouched.
+// Only the real planner may submit. A stale or unavailable context fails closed.
 hijack('e3-next',async()=>{
  if(skillField.refused){skillField.refused=false;return;}
  const action=q('e3-next')?.dataset.action;
  if(['F4C_PROPOSE','F4C_REPROPOSE','F5_REPROPOSE'].includes(action)&&
     data?.status==='CONTEXT_READY')return propose();
- // A selected event with missing Box/player/inventory must NEVER silently
- // fall back to the illustrative E7 mock proposal.
- error=data?.message||data?.reason||
-  '実ボックスとイベント条件を登録してから作戦を提案してください。';
- flash(error,true);
-},()=>['F4C_PROPOSE','F4C_REPROPOSE','F5_REPROPOSE','PROPOSE','REPROPOSE','RESUME_DRAFT']
- .includes(q('e3-next')?.dataset.action));
+ flash(data?.message||data?.reason||'実ボックスとイベント条件を登録してから作戦を提案してください。',true);
+});
 q('e161-energy-toggle')?.addEventListener('click',()=>{
  const sel=selected();
  if(!['ADOPTED','STALE_ADOPTED'].includes(plan?.status)||!sel||
     sel.weekStart!==data?.weekStart||sel.id!==data?.eventId)return;
  forecastExpanded=!forecastExpanded;drawAdoptedEnergy();
 });
-hijack('generate',propose);
 hijack('e3-undo',undoInputs);
 hijack('review-adopt',adopt);
+q('pokemon-close').addEventListener('click',()=>q('pokemon-dialog').close());
 hijack('review-close',()=>{draft=null;draftPlanRaw=null;q('review-dialog').close();});
 hijack('review-cancel',()=>{draft=null;draftPlanRaw=null;q('review-dialog').close();});
 // No blocked-planner fallback to the old demo or its save key.
@@ -1739,6 +1731,7 @@ root.addEventListener('e7-calculation-input-saved',()=>{alt.check();refresh();})
 // visibility recovery covers Android timer throttling without a reload.
 root.addEventListener('pageshow',()=>{alt.check();refreshAdoptedDay();refresh();});
 function refreshBoundary(){
+ if(root.__e7ScreenFailed)return;
  root.PokeEventEditor.followSavedEvent();
  root.PokeEventEditor.refreshTarget();
  checkMeal();
@@ -1761,12 +1754,17 @@ doc.addEventListener('visibilitychange',()=>{
 root.setInterval(()=>{
  if(doc.visibilityState!=='hidden')refreshBoundary();
 },60000);
-root.PokeF4CIntegratedUI=Object.freeze({refresh,
+root.PokeF4CIntegratedUI=Object.freeze({refresh,difference:()=>root.__e7ScreenFailed?null:difference,
  isProposing:()=>!!activeProposal,
  status:()=>({context:data?.status||'NONE',identityReady:!!bound,
   eligibleCount:eligibleIndices.size,problem:error||''}),
  isAdopted:(e)=>
  !!plan&&['ADOPTED','STALE_ADOPTED'].includes(plan.status)&&
  e?.weekStart===data?.weekStart&&e?.id===data?.eventId});
-void synchronize(true);
+// Missing events and blocked contexts resolve normally with their own guidance.
+root.__e7InitialPlan=synchronize(true).then(()=>true,error=>{
+ console.error(error);
+ return false;
+});
+root.__e7ScreenPending=false;
 })(window);

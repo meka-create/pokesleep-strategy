@@ -7,10 +7,8 @@ test('E7 v62 shared roster template and protected Box UI contracts',()=>{
  const u3=read('U3_Strategy_UI_20261109_v50_E7.html');
  const box=read('U4_Box_Preview_20261109_v50_E7.html');
  const css=read('e7-box-detail-v60.css');
- assert.match(u3,/className='mon-level'/);
- assert.match(u3,/tile\.append\(lv,icon,label\)/);
- assert.match(u3,/MOCK_STATUS\[id\]\?\.\[0\]/);
- assert.match(u3,/function renderSlots\([\s\S]*?roster\.append\(avatar\(id\)\)/);
+ assert.doesNotMatch(u3,/MOCK_STATUS|function renderSlots\(/);
+ assert.match(read('e7-f4c-integrated-v112.js'),/tile\.append\(textNode\('span','Lv\.'\+item\.level,'mon-level'\)/);
  assert.match(read('e7-f4c-integrated-v112.js'),/function drawSleep\([\s\S]*?target\.append\(realAvatar\(i,s\.c\.privateBoxRows/);
  assert.match(u3,/\.mon-level\{[^}]*font-size:10px;[^}]*margin:0 0 -1px/);
  assert.match(u3,/@media\(max-width:385px\)\{\.mon-level\{font-size:9px\}/);

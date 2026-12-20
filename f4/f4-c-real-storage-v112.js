@@ -607,7 +607,7 @@
    {...undo.value,blocked:[...undo.value.blocked,group]};
   return [[SHARED_UNDO,undo.raw,JSON.stringify(next)]];
  }
- async function setExcluded(storage,refs,index,on,deps){
+ async function setExcluded(storage,refs,index,on,deps,isCurrent=()=>true){
   return boxLock(async()=>{
    await recoverUndo(storage);
    recoverBox(storage,deps.identity);
@@ -621,6 +621,7 @@
    if(ids.size)box.excludedIds=[...ids].sort();else delete box.excludedIds;
    const next=JSON.stringify(box);
    if(next.length>4000000)throw Error('STORAGE_TOO_BIG');
+   if(!isCurrent())throw Error('BOX_CHANGED');
    commitLocal(storage,[...sharedUndoGuard(storage,'box',{box:live.boxRaw,ledger:live.ledgerRevision}),
     [BOX,live.boxRaw,next]],null,[[LEDGER,live.ledgerRevision],[BOX_PENDING,null]]);
    return {...live,boxRaw:next,...exclusions(box,live.ids)};
@@ -877,7 +878,7 @@
   return null;
  }
  function createRecord(ctx,proposal,identity){
-  if(!ownerOK(ctx)||proposal?.status!=='PROVISIONAL'||proposal.generation!=='v203/2'||
+  if(!ownerOK(ctx)||proposal?.status!=='PROVISIONAL'||proposal.generation!=='v204/2'||
    proposal.eventId!==ctx.eventId||proposal.weekStart!==ctx.weekStart||
    proposal.conditionRevision!==ctx.conditionRevision||
    proposal.inventoryRevision!==ctx.inventoryRevision||
@@ -1209,7 +1210,7 @@
     fail('PREVIOUS_SUNDAY_WRITE_FAILED');
   }catch(_){return fail('PREVIOUS_SUNDAY_SAVE_FAILED');}
  }
- return Object.freeze({generation:'v203/2',samePlanningBasis,checkedPlans,resetOldPlans,identityPlans,sameLedger,PREFIX,LEDGER,SLEEP_GLOBAL,PREPARATION_SKILLS,readSkills,readSkillOrigins,saveSkills,skillMealPeriod,preparationSkillBasis,key,identities,verifyExistingIdentities,createRecord,
+ return Object.freeze({generation:'v204/2',samePlanningBasis,checkedPlans,resetOldPlans,identityPlans,sameLedger,PREFIX,LEDGER,SLEEP_GLOBAL,PREPARATION_SKILLS,readSkills,readSkillOrigins,saveSkills,skillMealPeriod,preparationSkillBasis,key,identities,verifyExistingIdentities,createRecord,
   readPlan,adopt,adoptionUndo,adoptionTeamIssue,readPot,savePot,readSleep,saveSleep,migrateSleep,readCarry,saveCarry,planShape,
   planSourcesReason,displaySnapshot,displayAt,historicalIdentity,replaceBox,setExcluded,hasExclusions,commitLocal,boxLock,
   SHARED_UNDO,boxBasis,ability,sharedUndoGuard,recoverBox,BOX_PENDING,

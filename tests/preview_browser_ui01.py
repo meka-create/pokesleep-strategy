@@ -161,7 +161,9 @@ self.postMessage=m=>send({...m,interval:[started,Date.now()]});
     page.on('pageerror',lambda e:print('pageerror',e))
     for now in [BEFORE,DURING]:
         data=fixture(count,now,healers)
-        view=open_plan(page,data,now,standalone=count==9 and now==DURING)
+        # Check the busy dialog and frozen tabs in the installed shell in both phases.
+        # Standalone interruption remains covered by preview_browser_ui01_recovery.
+        view=open_plan(page,data,now)
         stats=proposal(page,view,'F4C_PROPOSE',True)
         if healers==2:
             assert set(stats['pair'])=={'p'+str(count-3),'p'+str(count-2)}

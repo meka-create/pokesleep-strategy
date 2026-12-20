@@ -4,7 +4,7 @@
  */
 (function(root){
  'use strict';
- if(root.PokeF4CRealStoreV112&&!root.PokeF4CRealStoreV112.guardUndoScreen(root))return;
+ if(root.__e7ScreenPending||!root.PokeF4CRealStoreV112?.guardUndoScreen(root))return;
  const calc=root.PokeF3StockpileV120,card=document.getElementById('e6-prep-category-card');
  if(!calc||!card)return;
  const q=s=>document.querySelector(s),types=calc.CATS,allRecipes=root.PokeRecipes;
@@ -20,33 +20,64 @@
  const key=(w,e)=>'pokesleep-strategy-f3-v120:prep:'+w+':'+encodeURIComponent(e);
  const oldKey=valid?'pokesleep-strategy-u2-e6-prep-v1:'+week+':'+encodeURIComponent(id):null;
  const newKey=valid?key(week,id):null;
- const saveButton=q('#e6-prep-save'),legacyMsg=q('#e6-prep-message');
+ const saveButton=q('#prep-save'),message=q('#prep-message');
  const countGroup=card.querySelector('.e6-prep-count');
  const typeGroup=q('#e6-prep-types');
  const title=card.querySelector('.card-heading');
  if(!saveButton||!countGroup||!typeGroup||!title)return;
+ const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
+ const cats=v=>Array.isArray(v)&&v.length>=1&&v.length<=3&&
+  new Set(v).size===v.length&&v.every(c=>types.includes(c));
+ const servings=n=>Number.isSafeInteger(n)&&n>=1&&n<=21;
+ function validSettings(r){
+  // Allocation and timestamps were not required by earlier readers.
+  // Never judge an old recipe by today's pot, camp or top-five ranking.
+  return cats(r.categories)&&object(r.selectedRecipes)&&object(r.targetMeals)&&
+   (r.allocatedMeals===undefined||object(r.allocatedMeals))&&
+   r.categories.every(c=>{
+    const recipe=r.selectedRecipes[c],target=r.targetMeals[c];
+    return typeof recipe==='string'&&allRecipes.some(x=>x.id===recipe&&x.type===c)&&
+     (target==='auto'||servings(target))&&
+     (r.allocatedMeals===undefined||servings(r.allocatedMeals[c]));
+   });
+ }
+ function inspect(raw,legacy,w,e){
+  if(raw===null)return {state:'absent'};
+  let r;
+  try{r=JSON.parse(raw);}catch(_){return {state:'unknown'};}
+  if(!object(r)||r.version!==1||
+   (legacy?r.kind!==undefined:r.kind!=='F3_STOCKPILE_PREF_V120'))return {state:'unknown'};
+  if(r.weekStart!==w||r.eventId!==e)return {state:'foreign'};
+  if(!legacy&&!Array.isArray(allRecipes))return {state:'unavailable'};
+  const ok=legacy?object(r.prep)&&cats(r.prep.categories)&&
+   r.prep.count===r.prep.categories.length:validSettings(r);
+  return ok?{state:'valid',record:r}:{state:'damaged'};
+ }
  function read(w,e){
   if(!/^\d{4}-\d{2}-\d{2}$/.test(w||'')||typeof e!=='string'||!e)return null;
-  const raw=localStorage.getItem(key(w,e));
-  if(!raw)return null;
-  const r=JSON.parse(raw);
-  if(r?.kind!=='F3_STOCKPILE_PREF_V120'||r.version!==1||
-   r.weekStart!==w||r.eventId!==e||
-   !Array.isArray(r.categories)||r.categories.length<1||r.categories.length>3||
-   new Set(r.categories).size!==r.categories.length||
-   r.categories.some(c=>!types.includes(c))||
-   !r.selectedRecipes||!r.targetMeals)return null;
-  return r;
+  return inspect(localStorage.getItem(key(w,e)),false,w,e).record??null;
  }
  function oldCategories(){
   if(!valid)return [];
   try{
-   const r=JSON.parse(localStorage.getItem(oldKey)||'null');
-   if(r?.weekStart!==week||r.eventId!==id||r.prep?.count!==r.prep?.categories?.length||
-    ![1,2,3].includes(r.prep.count)||new Set(r.prep.categories).size!==r.prep.count||
-    r.prep.categories.some(c=>!types.includes(c)))return [];
-   return types.filter(c=>r.prep.categories.includes(c));
+   const r=inspect(localStorage.getItem(oldKey),true,week,id).record;
+   return r?types.filter(c=>r.prep.categories.includes(c)):[];
   }catch(_){return [];}
+ }
+ const messages={
+  damaged:'保存済みの料理設定を正しく読み込めません。設定を選び、保存時に再設定を確認してください。',
+  unknown:'料理設定の形式を確認できないため上書きできません。アプリの更新と保存内容を確認してください。',
+  foreign:'料理設定の対象が一致しません。作戦タブでイベントを確認してください。',
+  unavailable:'料理設定を読み取れません。保存領域を確認して再読み込みしてください。'
+ };
+ function settingsPair(w=week,e=id){
+  if(w!==week||e!==id)return {issue:'foreign'};
+  try{
+   const oldRaw=localStorage.getItem(oldKey),newRaw=localStorage.getItem(newKey);
+   const states=[inspect(oldRaw,true,week,id).state,inspect(newRaw,false,week,id).state];
+   const issue=['unavailable','unknown','foreign','damaged'].find(s=>states.includes(s));
+   return {oldRaw,newRaw,issue};
+  }catch(_){return {issue:'unavailable'};}
  }
  function cfg(){
   try{
@@ -123,7 +154,7 @@
  const label={curry:'カレー',salad:'サラダ',dessert:'デザート'};
  let saved=null;
  try{if(valid)saved=read(week,id);}catch(_){}
- let recipes={},meals={},editing=false,needsReview=false,warning='',restoring=false;
+ let recipes={},meals={},editing=false,needsReview=false,warning='';
  // One editor is opened automatically only when the event lacks a saved category.
  editing=valid&&oldCategories().length===0;
  function resetDraft(){
@@ -133,16 +164,23 @@
   needsReview=false;warning='';
  }
  try{resetDraft();}catch(_){saved=null;recipes={};meals={};warning='保存データの形式を確認してください。';}
- function restoreButtons(){
-  const cats=oldCategories();
-  if(!cats.length)return;
-  restoring=true;
-  try{
-   card.querySelector('[data-stock-count="'+cats.length+'"]')?.click();
-   if(cats.length<3)for(const c of cats)
-    card.querySelector('[data-stock-type="'+c+'"]')?.click();
-  }finally{restoring=false;}
+ // One editor owns selection, preview and the atomic two-key save.
+ let count=0,chosen=[];
+ function reflect(){
+  for(const b of countGroup.querySelectorAll('[data-stock-count]')){
+   b.setAttribute('aria-pressed',String(Number(b.dataset.stockCount)===count));b.disabled=!valid;
+  }
+  typeGroup.hidden=count===0||count===3;
+  for(const b of typeGroup.querySelectorAll('[data-stock-type]')){
+   const active=chosen.includes(b.dataset.stockType);
+   b.setAttribute('aria-pressed',String(active||count===3));
+   b.disabled=!valid||count===3||(!active&&chosen.length>=count);
+  }
  }
+ function restoreButtons(){
+  chosen=oldCategories();count=chosen.length;reflect();
+ }
+ restoreButtons();
  function recipeOptions(type,settings){
   const ranked=calc.catalog(allRecipes,type,settings.potCapacity,settings.camp);
   // Keep a previously saved smaller dish available when editing its plan.
@@ -206,11 +244,13 @@
   cancel.hidden=!editing||oldCategories().length===0;
   saveButton.textContent=editing?'料理・食数を保存':'料理・食数を変更';
   saveButton.disabled=!valid;
-  legacyMsg.textContent='';
+  message.textContent='';
   section.querySelectorAll('.prep-v121-row').forEach(n=>n.remove());
   const p=editing?preview():null;
   const result=p?p.result:savedResult();
   drawSummary(result);
+  const issue=valid&&settingsPair().issue;
+  if(issue)line(summary,'prep-v121-hint',messages[issue]);
   notice.textContent=warning;
   if(!editing){broadcast();return;}
   if(!p?.input.categories.length){
@@ -288,22 +328,116 @@
   try{resetDraft();}catch(_){warning='保存データを読み込めません。';}
   draw();
  }
- for(const b of card.querySelectorAll('[data-stock-count],[data-stock-type]'))
-  b.addEventListener('click',()=>queueMicrotask(()=>{
-   if(restoring||!editing)return;
-   warning='';needsReview=false;draw();
-  }));
+ card.addEventListener('click',e=>{
+  const b=e.target.closest('[data-stock-count],[data-stock-type]');
+  if(!b||!editing||!valid||b.disabled)return;
+  if(b.dataset.stockCount){
+   count=Number(b.dataset.stockCount);chosen=[];
+  }else{
+   const name=b.dataset.stockType;
+   if(chosen.includes(name))chosen=chosen.filter(c=>c!==name);
+   else if(chosen.length<count)chosen.push(name);
+  }
+  reflect();warning='';needsReview=false;draw();
+ });
  cancel.addEventListener('click',closeEditor);
- saveButton.addEventListener('click',e=>{
-  e.preventDefault();e.stopImmediatePropagation();
-  if(root.PokeF4CRealStoreV112&&!root.PokeF4CRealStoreV112.guardUndoScreen(root))return;
-  if(!valid)return;
+ let confirming=false,revision=0;
+ root.addEventListener('pagehide',()=>{revision++;});
+ root.addEventListener('message',event=>{
+  if(!confirming||event.source!==root.parent||event.origin!==location.origin||
+     event.data?.protocol!=='pokesleep-e7-v51'||event.data.action!=='dismiss-menu')return;
+  revision++;
+  if(q('#e7-feedback-title')?.textContent==='料理設定の再設定')q('#e7-feedback-cancel')?.click();
+ });
+ const conditions=valid?'pokesleep-strategy-u3-e3-v1:'+week+':'+encodeURIComponent(id)+':conditions':null;
+ function available(){
+  return root.__e7InventoryAvailable?.()&&typeof root.PokeF4CRealStoreV112?.guardUndoScreen==='function';
+ }
+ function ownsSelection(){
+  if(root.__e7ScreenPending||root.__e7ScreenFailed||root.document.documentElement.inert)return false;
+  if(root.__pokesleepE7ResetRevoked||!card.isConnected||card.closest('[inert],[hidden]'))return false;
+  if(root.parent===root)return true;
+  if(root.frameElement?.hidden||root.frameElement?.inert)return false;
+  try{
+   const owner=JSON.parse(localStorage.getItem(selectedKey));
+   return owner?.weekStart===week&&owner.id===id;
+  }catch(_){return false;}
+ }
+ function warn(text){
+  warning=text;
+  if(editing)notice.textContent=text;
+  else summary.textContent=text;
+ }
+ function sameDraft(a,b){
+  // Exclude the shared recipe catalogue from the confirmation snapshot.
+  const {recipes:catalogA,...left}=a,{recipes:catalogB,...right}=b;
+  return catalogA===catalogB&&JSON.stringify(left)===JSON.stringify(right);
+ }
+ function writePair(prior,oldRecord,newRecord){
+  let wroteOld=false;
+  try{
+   localStorage.setItem(oldKey,JSON.stringify(oldRecord));
+   wroteOld=true;
+   localStorage.setItem(newKey,JSON.stringify(newRecord));
+   return true;
+  }catch(_){
+   // setItem is atomic for one key. Do not rewrite the failing key.
+   try{
+    if(wroteOld){
+     if(localStorage.getItem(oldKey)!==JSON.stringify(oldRecord))throw Error('changed');
+     if(prior.oldRaw===null)localStorage.removeItem(oldKey);
+     else localStorage.setItem(oldKey,prior.oldRaw);
+    }
+    if(localStorage.getItem(oldKey)!==prior.oldRaw||
+       localStorage.getItem(newKey)!==prior.newRaw)throw Error('rollback');
+   }catch(_){
+    warn('保存に失敗し、元の料理設定への復旧を確認できません。再読み込みして保存内容を確認してください。');
+    return false;
+   }
+   warn('保存できませんでした。既存のデータは保護しています。');
+   return false;
+  }
+ }
+ saveButton.addEventListener('click',async()=>{
+  if(!root.PokeF3PrepPrefsV120||card.inert)return;
+  if(!valid||confirming)return;
+  const changed='保存内容またはイベントの選択が変わりました。準備を開き直してください。';
+  if(!ownsSelection()){warn(changed);return;}
+  try{
+   if(!available()){warn(messages.unavailable);return;}
+   if(!root.PokeF4CRealStoreV112.guardUndoScreen(root))return;
+  }catch(_){warn(messages.unavailable);return;}
   if(!editing){openEditor();return;}
+  const prior=settingsPair();
+  if(prior.issue&&prior.issue!=='damaged'){warn(messages[prior.issue]);return;}
   const input=build(),result=calculate(input);
   if(result.status!=='PROVISIONAL'||needsReview){
    warning=needsReview?'目標食数を確認してください。':
     result.message||'料理・食数の設定を確認してください。';
    draw();return;
+  }
+  if(prior.issue==='damaged'){
+   const token=revision;
+   let ledger;
+   try{ledger=localStorage.getItem(conditions);}catch(_){warn(messages.unavailable);return;}
+   if(!ledger||!root.PokeUI?.confirm){warn(changed);return;}
+   confirming=true;
+   try{
+    if(!await root.PokeUI.confirm('保存済みの料理設定を正しく読み込めません。'+
+     'このイベントの料理・食数の設定を、入力した内容で置き換えますか？在庫や採用済み作戦は変更されません。',
+     {title:'料理設定の再設定',okText:'再設定する',danger:true}))return;
+   }finally{confirming=false;}
+   if(!editing||revision!==token||!ownsSelection()){warn(changed);return;}
+   try{
+    if(!available()){warn(messages.unavailable);return;}
+    if(!root.PokeF4CRealStoreV112.guardUndoScreen(root))return;
+    const now=settingsPair();
+    if(now.issue==='unavailable'){warn(messages.unavailable);return;}
+    if(now.issue!=='damaged'||now.oldRaw!==prior.oldRaw||now.newRaw!==prior.newRaw||
+       localStorage.getItem(conditions)!==ledger||!sameDraft(build(),input)){
+     warn(changed);return;
+    }
+   }catch(_){warn(messages.unavailable);return;}
   }
   const stamp=new Date().toISOString();
   const oldRecord={version:1,weekStart:week,eventId:id,
@@ -311,26 +445,15 @@
   const newRecord={kind:'F3_STOCKPILE_PREF_V120',version:1,weekStart:week,eventId:id,
    categories:input.categories,selectedRecipes:result.selectedRecipes,
    targetMeals:result.targetMeals,allocatedMeals:result.counts,savedAt:stamp};
-  const oldRaw=localStorage.getItem(oldKey),newRaw=localStorage.getItem(newKey);
-  try{
-   const old=oldRaw?JSON.parse(oldRaw):null,prior=newRaw?JSON.parse(newRaw):null;
-   if(old&&(old.weekStart!==week||old.eventId!==id)||
-    prior&&(prior.weekStart!==week||prior.eventId!==id))throw Error('EVENT_OWNER');
-   localStorage.setItem(oldKey,JSON.stringify(oldRecord));
-   localStorage.setItem(newKey,JSON.stringify(newRecord));
-   saved=newRecord;editing=false;needsReview=false;warning='';
-   draw();root.PokeUI.toast('料理・食数を保存しました');
-   root.dispatchEvent(new Event('pokesleep-prep-v120-saved'));
-  }catch(_){
-   try{
-    if(oldRaw===null)localStorage.removeItem(oldKey);else localStorage.setItem(oldKey,oldRaw);
-    if(newRaw===null)localStorage.removeItem(newKey);else localStorage.setItem(newKey,newRaw);
-   }catch(_){}
-   warning='保存できませんでした。既存のデータは保護しています。';draw();
-  }
- },true);
+  if(!ownsSelection()||!available()){warn(messages.unavailable);return;}
+  if(!writePair(prior,oldRecord,newRecord))return;
+  saved=newRecord;editing=false;needsReview=false;warning='';
+  draw();root.PokeUI.toast('料理・食数を保存しました');
+  root.dispatchEvent(new Event('pokesleep-prep-v120-saved'));
+ });
  const refresh=()=>draw();
  root.addEventListener('storage',e=>{
+  if(!e.key||[oldKey,newKey,selectedKey,conditions,root.PokeF4CRealStoreV112?.UNDO_PENDING].includes(e.key))revision++;
   if(e.key===oldKey||e.key===newKey||
    e.key==='pokesleep-strategy-e7-player-v1'||e.key?.startsWith('pokesleep-strategy-u2-e2-v1:')){
    if(e.key===oldKey||e.key===newKey){
@@ -341,7 +464,8 @@
   }
  });
  q('#save-inventory')?.addEventListener('click',()=>queueMicrotask(draw));
- root.PokeF3PrepPrefsV120=Object.freeze({key,read,build,categories,refresh,preview,
-  isEditing:()=>editing});
  draw();
+ root.PokeF3PrepPrefsV120=Object.freeze({key,read,settingsPair,build,categories,refresh,preview,
+  isEditing:()=>editing});
+ card.inert=false;
 })(window);

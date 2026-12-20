@@ -122,7 +122,7 @@ function resolveSelection(){
  try{selected=JSON.parse(localStorage.getItem('pokesleep-strategy-u3-e3-v1:selected')||'null');}
  catch(e){}
  const week=fromUrl||selected?.weekStart;
- const id=eventId||(selected?.weekStart===week?selected.id:null);
+ const id=eventId||(selected?.weekStart===week?selected?.id:null);
  if(!Scope.validWeek(week)||!Scope.validEventId(id))
   throw Error('作戦タブでイベントを選択してください。');
  return {week,id};
@@ -130,12 +130,12 @@ function resolveSelection(){
 function readContext(){
  const {week,id}=resolveSelection(),suffix=week+':'+encodeURIComponent(id);
  const draft=Prefs.preview?.();
- const raw=localStorage.getItem('pokesleep-strategy-u2-e6-prep-v1:'+suffix);
- if(!raw&&!draft)throw Error('備蓄する料理カテゴリを選んで保存してください。');
+ const pair=Prefs.settingsPair(week,id);
+ if(pair.issue&&(!draft||pair.issue!=='damaged'))throw Error('料理・食数の保存内容を確認してください。');
+ // The editor may preview a replacement without using the damaged record.
+ const raw=pair.issue?null:pair.oldRaw;
+ if(raw===null&&!draft)throw Error('備蓄する料理カテゴリを選んで保存してください。');
  const own=raw?JSON.parse(raw):null;
- if(raw&&(own?.version!==1||own.weekStart!==week||own.eventId!==id||
-  !own.prep||own.prep.count!==own.prep.categories?.length||
-  ![1,2,3].includes(own.prep.count)))throw Error('備蓄カテゴリの保存内容を確認してください。');
  const chosenCategories=draft?.input.categories||own?.prep.categories||[];
  if(!chosenCategories.length)throw Error('備蓄する料理カテゴリを選択してください。');
  const ledgerRaw=localStorage.getItem('pokesleep-strategy-u3-e3-v1:'+suffix+':conditions');
@@ -263,7 +263,6 @@ function render(){
 const rerender=()=>queueMicrotask(render);
  window.addEventListener('pokesleep-prep-v120-saved',rerender);
  window.addEventListener('pokesleep-prep-v121-preview',rerender);
-q('#e6-prep-save')?.addEventListener('click',rerender);
 q('#save-inventory')?.addEventListener('click',rerender);
 // Only preparation inputs drive goals; adopted-plan changes do not.
 window.addEventListener('storage',e=>{

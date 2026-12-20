@@ -33,7 +33,7 @@ test('E7 v81 shared status styles and scripts are loaded by both tabs, with Box-
   assert.match(html,/<script src="e7-species-v59.js"><\/script>/);
   assert.match(html,/<script src="e7-pokemon-detail-shared-v81.js"><\/script>/);
  }
- assert.match(strategy,/PokeE7PokemonDetail\.render\('plan'/);
+ assert.match(read('e7-f4c-integrated-v112.js'),/PokeE7PokemonDetail\.render\('plan'/);
  assert.match(read('e7-box-detail-v60.js'),/detail\.render\('box'/);
  assert.match(shared,/extra:'pokemon-extra'/);
  assert.match(strategy,/PokeE7PokemonDetail\.mount\('plan'\)/);
@@ -50,7 +50,7 @@ test('E7 v81 shared status styles and scripts are loaded by both tabs, with Box-
 });
 test('E7 v81 no duplicate embedded ingredient artwork or metadata/skills tables in Strategy',()=>{
  assert.ok(strategy.length<190000,'U3 HTML must not re-embed the 20 image PNGs');
- assert.match(strategy,/const INGREDIENT_ICONS=window\.PokeE7PokemonDetail\.ingredientIcons/);
+ assert.match(read('e7-f4c-integrated-v112.js'),/root\.PokeE7PokemonDetail\?\.ingredientIcons/);
  assert.doesNotMatch(strategy,/data:image\/png;base64/);
  assert.doesNotMatch(strategy,/const NATURE_GRID=/);
  assert.doesNotMatch(strategy,/const SUBSKILL_GRADES=/);

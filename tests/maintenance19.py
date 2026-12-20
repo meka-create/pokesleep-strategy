@@ -20,7 +20,7 @@ with sync_playwright() as pw:
         assert not version.is_visible()
         page.locator('#e7-settings-close').click()
         page.evaluate("E7Settings.open('backup')")
-        assert version.text_content() == page.locator('meta[name=application-version]').get_attribute('content') == 'v203'
+        assert version.text_content() == page.locator('meta[name=application-version]').get_attribute('content') == 'v204'
         assert version.evaluate("e=>getComputedStyle(e).fontSize") == '12px'
         title, label, close = [page.locator('#e7-'+name).bounding_box()
                                for name in ('settings-title','running-version','settings-close')]
@@ -44,14 +44,14 @@ with sync_playwright() as pw:
         request.close()
     server.RequestHandlerClass = unavailable
     assert page.evaluate("""async()=>{
-      const cache=await caches.open('pokesleep-strategy-root-v203');
+      const cache=await caches.open('pokesleep-strategy-root-v204');
       const file='app/e7-proposal-worker.js';
       return await cache.delete(file)&&(await fetch(file)).status===503;
     }""")
     server.RequestHandlerClass = handler
     context.set_offline(False)
     assert page.evaluate("""async()=>{
-      const cache=await caches.open('pokesleep-strategy-root-v203');
+      const cache=await caches.open('pokesleep-strategy-root-v204');
       const {hashes}=await (await cache.match('.installed-sha256')).json();
       for(const file of ['app/e7-proposal-worker.js','index.html','f4/f4-c-auto-v112.js']){
         await cache.delete(file);
@@ -70,17 +70,18 @@ with sync_playwright() as pw:
     context.set_offline(False)
     # Generate two independent ledgers for exactly the same synthetic Box.
     source = context.new_page()
-    source.goto(BASE)
+    source.goto(BASE.split('/app/')[0]+'/?tab=plan&previewNow=2026-11-16T00:10')
+    strategy=source.frame_locator('#view-plan')
     def fresh():
         source.evaluate("d=>{localStorage.clear();Object.assign(localStorage,d)}",seed)
         source.reload()
-        source.wait_for_function("window.PokeF4CIntegratedUI?.status().identityReady")
+        source.wait_for_function("document.getElementById('view-plan').contentWindow.PokeF4CIntegratedUI?.status().identityReady")
         return source.evaluate("({...localStorage})")
     ledger = 'pokesleep-strategy-f4c-v112:box-ledger'
     first = fresh()
-    source.locator('#e3-next').click()
-    source.locator('#review-adopt').click()
-    source.locator('#review-dialog').wait_for(state='hidden')
+    strategy.locator('#e3-next').click()
+    strategy.locator('#review-adopt').click()
+    strategy.locator('#review-dialog').wait_for(state='hidden')
     adopted = source.evaluate("({...localStorage})")
     assert any(k.startswith('pokesleep-strategy-f4c-v112:plan:') for k in adopted)
     other = fresh()

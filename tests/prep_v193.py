@@ -25,6 +25,11 @@ with sync_playwright() as pw:
     errors = []
     context.on('weberror', lambda e: errors.append(str(e.error)))
     page.goto(url)
+    page.locator('#tab-prep').click()
+    guidance = page.frame_locator('#view-prep').locator('#f3-prep-status[data-state="blocked"]')
+    guidance.wait_for(state='visible')
+    assert guidance.inner_text() == '作戦タブでイベントを選択してください。', guidance.inner_text()
+    page.locator('#tab-plan').click()
     page.evaluate("""localStorage.setItem('pokesleep-strategy-e7-player-v1',
         JSON.stringify({version:1,pot:57,bag:600,bonuses:{}}))""")
     plan = page.frame_locator('#view-plan')
@@ -37,7 +42,7 @@ with sync_playwright() as pw:
     assert page.evaluate("k=>JSON.parse(localStorage.getItem(k)).eventInfo.berrySetup", prefix+'plan') == {
         'types': ['こおり', '', ''], 'exEffect': ''}
     for button in ['#generate', '#repropose']:
-        assert plan.locator(button).is_hidden() or plan.locator(button).is_disabled()
+        assert plan.locator(button).count()==0
     page.locator('#tab-prep').click()
     prep = page.frame_locator('#view-prep')
     prep.locator('[data-stock-count="3"]').click()
@@ -59,7 +64,7 @@ with sync_playwright() as pw:
             .filter(([k])=>/u3-e3|f4c|f5-|u2-e2|actual|active/.test(k)))''')
 
     before = protected()
-    prep.locator('#e6-prep-save').click()
+    prep.locator('#prep-save').click()
     assert protected() == before
     saved = page.evaluate('k=>localStorage.getItem(k)', pref)
     data = json.loads(saved)
@@ -97,6 +102,7 @@ with sync_playwright() as pw:
     context.set_offline(True)
     page = context.new_page()
     page.goto(url)
+    page.locator('#tab-prep').click()
     prep = page.frame_locator('#view-prep')
     assert check_pending() == total
     assert protected() == inventory_saved

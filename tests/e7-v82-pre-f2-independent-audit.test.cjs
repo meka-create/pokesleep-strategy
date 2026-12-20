@@ -74,7 +74,7 @@ test('pre-F2 independent audit: immutable STEP2 reference, Box ownership and E7 
  assert.match(box,/id="box-delete"/);
  assert.doesNotMatch(plan,/id="box-delete"/);
  assert.match(box,/E7BoxDetail\.render\(item\)/);
- assert.match(plan,/PokeE7PokemonDetail\.render\('plan'/);
+ assert.match(text('app/e7-f4c-integrated-v112.js'),/PokeE7PokemonDetail\.render\('plan'/);
  assert(text('app/e7-inventory-scope-v78.js').includes("return PREFIX+week+':'+encodeURIComponent(id)+':timeline';"));
  const m=JSON.parse(text('e7-manifest-v50.webmanifest'));
  assert.equal(m.name,'作戦室');

@@ -6,7 +6,8 @@ import functools, io, json, mimetypes, threading, subprocess, zipfile
 from urllib.parse import quote, urlsplit
 
 ROOT=Path(__file__).resolve().parents[1]
-class Quiet(SimpleHTTPRequestHandler):
+from isolated_views import IsolatedViews
+class Quiet(IsolatedViews):
     def log_message(self,*args): pass
 server=ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Quiet,directory=str(ROOT)))
 threading.Thread(target=server.serve_forever,daemon=True).start()
@@ -320,7 +321,7 @@ try:
         prep.goto(prep_url,wait_until='domcontentloaded')
         prep.locator('#f3-prep-status[data-state="ready"]').wait_for(state='attached')
         assert '備蓄後の空き' in prep.locator('#prep-v121-summary').inner_text()
-        prep.locator('#e6-prep-save').click()
+        prep.locator('#prep-save').click()
         assert prep.locator('#f3-v120-controls .prep-v121-row select').first.locator('option').count()>0
 
         for patch in [{'upstreamRevision':' '},{'sourceKey':'halloween 2026'}]:

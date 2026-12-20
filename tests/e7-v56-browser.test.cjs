@@ -26,7 +26,8 @@ test('E7 v57 menu exposes only two settings dialogs and preserves backup safety'
  assert.match(bridge,/section},location\.origin/);
  assert.match(bridge,/\['activate','dismiss-menu'\]\.includes\(event\.data\.action\)/);
  assert.match(bridge,/action:'open-settings'/);
- assert.match(bridge,/if\(playerCard\)playerCard\.hidden=true/);
+ assert.doesNotMatch(bridge,/playerCard/);
+ assert.doesNotMatch(read('U4_Box_Preview_20261109_v50_E7.html'),/player-title|player-save/);
  assert.match(settings,/const PREFIX='pokesleep-strategy-'/);
  assert.match(settings,/function open\(section='player'\)/);
  assert.match(settings,/section==='player'\?'プレイヤー情報':'バックアップ・復元'/);

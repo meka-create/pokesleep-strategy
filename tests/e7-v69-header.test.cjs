@@ -14,7 +14,7 @@ test('E7 v69 uses precisely the supplied icon in the common three-tab header',()
  assert.match(bridge,/icon\.src='icons\/icon-header-96\.png'/);
  assert.match(bridge,/icon\.className='e7-header-icon'/);
  assert.match(bridge,/titleNode\.textContent='ポケスリ作戦室'/);
- assert.match(bridge,/titleWrap\.querySelector\('\.sub,\.subbrand,\.smallcap'\)\?\.remove\(\)/);
+ assert.doesNotMatch(bridge,/subbrand|smallcap/);
  assert.match(bridge,/copy\.append\(eventNode\)/);
  assert.match(bridge,/caption\.textContent=name\|\|'for Pokémon Sleep'/);
  assert.match(bridge,/calendar\.toggleAttribute\('hidden',!name\)/);
@@ -31,6 +31,6 @@ test('E7 v69 updates offline cache and installs the supplied PWA icons',()=>{
  assert.match(sw,/const CACHE='pokesleep-strategy-root-v[0-9]+'/ );
  assert.match(sw,/'icons\/icon-header-96\.png'/);
  assert.match(html,/<title>ポケスリ作戦室<\/title>/);
- assert.equal(blobSha(Buffer.from(read('e7-icon-v50.svg'),'utf8')),'14e99856886eaf0141ecf95d61b44c2493bc8c7b');
+ assert.equal(blobSha(Buffer.from(require('./released-fixture.cjs')('app/e7-icon-v50.svg'),'utf8')),'14e99856886eaf0141ecf95d61b44c2493bc8c7b');
  assert.equal(JSON.parse(manifest).icons[0].src,'app/icons/icon-192.png');
 });

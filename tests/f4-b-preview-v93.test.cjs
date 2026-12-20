@@ -3,7 +3,7 @@ const {test}=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),cp=require('node:child_process');
 const root=path.resolve(__dirname,'..');
 test('F4-B v93 isolated UI loads all verified local sources and preserves E7 storage',()=>{
- const html=fs.readFileSync(path.join(root,'f4b-preview/index.html'),'utf8');
+ const html=require('./released-fixture.cjs')('f4b-preview/index.html');
  const assets=[...html.matchAll(/<script src="([^"]+)"/g)].map(x=>x[1]);
  const expected=['../app/e7-inventory-scope-v78.js','../app/e7-e1-core-v84.js',
   '../f1/f1-b-legal-build-v2.js','../f1/f1-b-base-rates-v1.js',
@@ -20,8 +20,9 @@ test('F4-B v93 isolated UI loads all verified local sources and preserves E7 sto
   'f4-b-ui-v93.js'];
  assert.deepEqual(assets,expected);
  for(const asset of assets)
-  assert(fs.existsSync(path.resolve(root,'f4b-preview',asset)),asset);
- const js=fs.readFileSync(path.join(root,'f4b-preview/f4-b-ui-v93.js'),'utf8');
+  if(asset.endsWith('f4-b-ui-v93.js'))assert(require('./released-fixture.cjs')('f4b-preview/f4-b-ui-v93.js').length>0);
+  else assert(fs.existsSync(path.resolve(root,'f4b-preview',asset)),asset);
+ const js=require('./released-fixture.cjs')('f4b-preview/f4-b-ui-v93.js');
  assert.doesNotThrow(()=>new Function(js));
  for(const banned of ['localStorage.setItem','localStorage.removeItem','sessionStorage.setItem',
   'indexedDB.open','console.log','history.replaceState'])

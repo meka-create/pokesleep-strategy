@@ -88,7 +88,9 @@ test('v198 keeps preparation ownership and removes weekly preferences',()=>{
  assert.match(selector,/preview/);
  assert.match(selector,/cancel\.addEventListener\('click',closeEditor\)/);
  assert.match(selector,/saveButton\.textContent=editing\?'料理・食数を保存':'料理・食数を変更'/);
- assert.match(selector,/stopImmediatePropagation/);
+ assert.doesNotMatch(ui,/e6-prep-save|data-prep-count|data-prep-type/);
+ assert.match(selector,/if\(!root\.PokeF3PrepPrefsV120\|\|card\.inert\)return/);
+ assert.equal((selector.match(/saveButton\.addEventListener\('click'/g)||[]).length,1);
  const goal=read('app/e7-f3-prep-goals-v88.js');
  assert.match(goal,/Opt\.make/);assert.doesNotMatch(goal,/Opt\.plan/);
  assert.match(goal,/pokesleep-prep-v121-preview/);

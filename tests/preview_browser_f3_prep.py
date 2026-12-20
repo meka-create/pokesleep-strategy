@@ -6,7 +6,8 @@ import functools,threading,json
 from urllib.parse import quote
 
 ROOT=Path(__file__).resolve().parents[1]
-class Quiet(SimpleHTTPRequestHandler):
+from isolated_views import IsolatedViews
+class Quiet(IsolatedViews):
     def log_message(self,*args): pass
 server=ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Quiet,directory=str(ROOT)))
 threading.Thread(target=server.serve_forever,daemon=True).start()
@@ -101,13 +102,13 @@ try:
         # v121: keep the first food card at its approved position.
         assert page.locator('#goal-panel>.card:first-child .goal-grid').count()==1
         assert not page.locator('#f3-v120-controls').is_visible()
-        assert page.locator('#e6-prep-save').inner_text()=='料理・食数を変更'
+        assert page.locator('#prep-save').inner_text()=='料理・食数を変更'
         assert '備蓄後の空き' in page.locator('#prep-v121-summary').inner_text()
         assert 'カレー' in page.locator('#prep-v121-summary').inner_text()
         food_anchor=page.locator('#goal-panel .goal-grid .food').first.evaluate(
             '(e)=>e.getBoundingClientRect().top+window.scrollY')
         a=check_goals(page)
-        page.locator('#e6-prep-save').click()
+        page.locator('#prep-save').click()
         assert page.locator('#f3-v120-controls').is_visible()
         assert page.locator('#f3-v120-controls .prep-v121-row').count()==3
         for row in page.locator('#f3-v120-controls .prep-v121-row').all():
@@ -150,7 +151,7 @@ try:
         assert abs(food_anchor-after_anchor)<1,(food_anchor,after_anchor)
         page.locator('#prep-v121-cancel').click()
         assert not page.locator('#f3-v120-controls').is_visible()
-        assert page.locator('#e6-prep-save').inner_text()=='料理・食数を変更'
+        assert page.locator('#prep-save').inner_text()=='料理・食数を変更'
         check_goals(page)
         assert a<=600,(a,600)
         # No expensive real-box scan / F1 JSON request just by opening U2.
@@ -197,7 +198,7 @@ try:
             .map(k=>[k,localStorage.getItem(k)]))"""),'F3 projection changed saved records'
 
         # Draft changes update food targets without saving any storage key.
-        page.locator('#e6-prep-save').click()
+        page.locator('#prep-save').click()
         page.locator('[data-stock-count="1"]').click()
         page.locator('[data-stock-type="curry"]').click()
         page.wait_for_function("""()=>document.querySelector('#f3-prep-status')?.
@@ -213,12 +214,12 @@ try:
         assert before==page.evaluate("""()=>Object.fromEntries(
           Object.keys(localStorage).filter(k=>k.startsWith('pokesleep-strategy-'))
             .map(k=>[k,localStorage.getItem(k)]))""")
-        page.locator('#e6-prep-save').click()
+        page.locator('#prep-save').click()
         page.locator('[data-stock-count="1"]').click()
         page.locator('[data-stock-type="curry"]').click()
-        page.locator('#e6-prep-save').click()
+        page.locator('#prep-save').click()
         page.locator('#f3-prep-status[data-state="ready"]').wait_for(state='attached',timeout=15000)
-        assert page.locator('#e6-prep-save').inner_text()=='料理・食数を変更'
+        assert page.locator('#prep-save').inner_text()=='料理・食数を変更'
         text=page.locator('#prep-v121-summary').inner_text()
         assert 'カレー' in text and 'サラダ' not in text and 'デザート' not in text,text
         check_goals(page)
@@ -246,7 +247,9 @@ try:
                       [PREF+'selected',ID1,WEEK])
         page.goto(BASE+'app/U3_Strategy_UI_20261109_v50_E7.html?eventStart='+WEEK,
                   wait_until='domcontentloaded')
-        assert page.locator('#stock-gate').evaluate('(el)=>el.hidden')
+        assert page.locator('#stock-gate').count()==0
+        assert page.evaluate("""([w,id])=>PokeE7InventoryScope.read(localStorage,w,id)
+          .currentInventory.values['ひとくちナッツ']""",[WEEK,ID1])==7
 
         # A legacy record without this event as its owner cannot initialize its stock.
         legacy='pokesleep-strategy-u2-v3:'+WEEK+':inventory'
@@ -333,10 +336,10 @@ try:
         page.locator('#f3-prep-status[data-state="ready"]').wait_for(state='attached')
         assert check_goals(page)==277
         assert page.locator('#prep-v121-summary .prep-v121-capacity strong').inner_text()=='523 / 800個'
-        page.locator('#e6-prep-save').click()
+        page.locator('#prep-save').click()
         assert page.locator('#prep-meal-curry option[value="2"]').count()==1
-        page.locator('#e6-prep-save').click()
-        assert page.locator('#e6-prep-save').inner_text()=='料理・食数を変更'
+        page.locator('#prep-save').click()
+        assert page.locator('#prep-save').inner_text()=='料理・食数を変更'
         assert check_goals(page)==277
         assert page.evaluate('k=>localStorage.getItem(k)',stock_key)==saved_stock
         # Saved auto allocations remain authoritative until the user edits them.
@@ -348,7 +351,7 @@ try:
         page.reload(wait_until='domcontentloaded')
         assert check_goals(page)==277
         assert page.locator('#prep-v121-summary .prep-v121-capacity strong').inner_text()=='523 / 800個'
-        page.locator('#e6-prep-save').click()
+        page.locator('#prep-save').click()
         assert check_goals(page)==554
         assert page.locator('#prep-v121-summary .prep-v121-capacity strong').inner_text()=='246 / 800個'
         page.locator('#prep-v121-cancel').click()
@@ -364,8 +367,8 @@ try:
         page.locator('#f3-prep-status[data-state="ready"]').wait_for(state='attached')
         n=check_goals(page)
         assert page.locator('#prep-v121-summary .prep-v121-capacity strong').inner_text()==f'{800-n:,} / 800個'
-        page.locator('#e6-prep-save').click()
-        assert page.locator('#e6-prep-save').inner_text()=='料理・食数を変更'
+        page.locator('#prep-save').click()
+        assert page.locator('#prep-save').inner_text()=='料理・食数を変更'
         assert page.evaluate('k=>localStorage.getItem(k)',stock_key)==saved_stock
         # Restore the exact original preference before the existing all-meals test.
         page.evaluate('rows=>rows.forEach(([k,v])=>localStorage.setItem(k,v))',[[prep_key,before_prep],[legacy_pref,saved_legacy]])

@@ -30,6 +30,11 @@ WORKER = 'e7-sw-v50.js'
 MANIFEST = 'e7-manifest-v50.webmanifest'
 
 
+class ReleaseServer(ThreadingHTTPServer):
+    # Permit Chromium's concurrent precache requests to queue on Windows too.
+    request_queue_size = 128
+
+
 class Handler(SimpleHTTPRequestHandler):
     def end_headers(self):
         self.send_header("Cache-Control", "no-store")
@@ -88,14 +93,14 @@ def extract(commit, destination, files):
 
 
 # Keep the migration chain below Python's static nesting limit.
-with ExitStack() as releases, ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server:
+with ExitStack() as releases, ReleaseServer(('127.0.0.1', 0), Handler) as server:
     def directory():
         return releases.enter_context(tempfile.TemporaryDirectory())
 
     prior, bridge, accepted, accepted183, accepted184 = [directory() for _ in range(5)]
     (released185, released186, released187, released188, released189, released190, released191,
-     released192, released193, released194, released195, released196, released197, released198, released199, released200, released201, released202) = [
-        directory() for _ in range(18)]
+     released192, released193, released194, released195, released196, released197, released198, released199, released200, released201, released202, released203) = [
+        directory() for _ in range(19)]
     extract(V172, prior, ['index.html', 'e7-preview', 'src', 'f1', 'f3', 'f4', 'f5'])
     extract(V173, bridge, ['index.html', 'e7-sw-v50.js', 'e7-manifest-v50.webmanifest',
                            'e7-preview', 'app', 'src', 'f1', 'f3', 'f4', 'f5'])
@@ -141,7 +146,9 @@ with ExitStack() as releases, ThreadingHTTPServer(('127.0.0.1', 0), Handler) as 
                                'app', 'src', 'f1', 'f3', 'f4', 'f5'])
     extract('df887ccb4b685fa1e7a7ed44a37e507f349cc027', released202, ['index.html', 'e7-sw-v50.js', 'e7-manifest-v50.webmanifest',
                                'app', 'src', 'f1', 'f3', 'f4', 'f5'])
-    server.releases = [Path(prior), Path(bridge), Path(accepted), Path(accepted183), Path(accepted184), Path(released185), Path(released186), Path(released187), Path(released188), Path(released189), Path(released190), Path(released191), Path(released192), Path(released193), Path(released194), Path(released195), Path(released196), Path(released197), Path(released198), Path(released199), Path(released200), Path(released201), Path(released202), ROOT]
+    extract('12023bf9e15f613ff1e2559efa5c17b93efeb667', released203, ['index.html', 'e7-sw-v50.js', 'e7-manifest-v50.webmanifest',
+                               'app', 'src', 'f1', 'f3', 'f4', 'f5'])
+    server.releases = [Path(prior), Path(bridge), Path(accepted), Path(accepted183), Path(accepted184), Path(released185), Path(released186), Path(released187), Path(released188), Path(released189), Path(released190), Path(released191), Path(released192), Path(released193), Path(released194), Path(released195), Path(released196), Path(released197), Path(released198), Path(released199), Path(released200), Path(released201), Path(released202), Path(released203), ROOT]
     server.stage = 0
     server.fail_asset = False
     Thread(target=server.serve_forever, daemon=True).start()
@@ -668,7 +675,7 @@ with ExitStack() as releases, ThreadingHTTPServer(('127.0.0.1', 0), Handler) as 
         assert app.locator('meta[name=application-version]').get_attribute('content') == 'v202'
         assert manifest_identity(app) == (old_identity,base,base)
         assert app.evaluate('keys=>keys.map(key=>localStorage.getItem(key))', list(fixtures)) == list(fixtures.values())
-        # Direct released v202 -> candidate v203; preserve the complete prior migration chain.
+        # Direct released v202 -> released v203; preserve the complete prior migration chain.
         context.set_offline(False)
         server.stage = 23
         app.evaluate('async()=>{const reg=await navigator.serviceWorker.ready;await reg.update()}')
@@ -686,6 +693,26 @@ with ExitStack() as releases, ThreadingHTTPServer(('127.0.0.1', 0), Handler) as 
         app.goto(base + '?tab=prep')
         app.locator('#view-prep').wait_for()
         assert app.locator('meta[name=application-version]').get_attribute('content') == 'v203'
+        assert manifest_identity(app) == (old_identity,base,base)
+        assert app.evaluate('keys=>keys.map(key=>localStorage.getItem(key))', list(fixtures)) == list(fixtures.values())
+        # Direct released v203 -> candidate v204; preserve the complete prior migration chain.
+        context.set_offline(False)
+        server.stage = 24
+        app.evaluate('async()=>{const reg=await navigator.serviceWorker.ready;await reg.update()}')
+        wait_for_state(app, 'async()=>!!(await navigator.serviceWorker.ready).waiting')
+        app.reload()
+        assert app.locator('meta[name=application-version]').get_attribute('content') == 'v203'
+        app.close()
+        wait_for_state(sibling, """async base=>{
+         const registration=await navigator.serviceWorker.getRegistration(base);
+         return registration?.active?.state==='activated' && !registration.waiting &&
+          await caches.has('pokesleep-strategy-root-v204') && !await caches.has('pokesleep-strategy-root-v203');
+        }""", arg=base)
+        context.set_offline(True)
+        app = context.new_page()
+        app.goto(base + '?tab=prep')
+        app.locator('#view-prep').wait_for()
+        assert app.locator('meta[name=application-version]').get_attribute('content') == 'v204'
         assert manifest_identity(app) == (old_identity,base,base)
         assert app.evaluate('keys=>keys.map(key=>localStorage.getItem(key))', list(fixtures)) == list(fixtures.values())
         browser.close()

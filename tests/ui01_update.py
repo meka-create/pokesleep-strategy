@@ -44,7 +44,7 @@ def verify(page,new):
       let record;
       if(version===203){
         record=await (await cache.match(proof)).json();
-        if(record.release!=='pokesleep-strategy-root-v203'||keys.some(k=>!record.hashes[k.url]))
+        if(record.release!=='pokesleep-strategy-root-v204'||keys.some(k=>!record.hashes[k.url]))
           throw Error('missing release digest');
       }
       return Promise.all(keys.map(async k=>{
@@ -94,12 +94,12 @@ try:
             if 'pokesleep-strategy-root-v189' not in observer.evaluate('caches.keys()'):
                 break
             observer.wait_for_timeout(100)
-        assert observer.evaluate('caches.keys()')==['pokesleep-strategy-root-v203']
+        assert observer.evaluate('caches.keys()')==['pokesleep-strategy-root-v204']
         page=ctx.new_page()
         page.goto(url)
         ctx.set_offline(True)
         page.reload()
-        assert page.locator('meta[name="application-version"]').get_attribute('content')=='v203'
+        assert page.locator('meta[name="application-version"]').get_attribute('content')=='v204'
         verify(page,True)
         view=page.frame_locator('#view-plan').locator('#e3-next[data-action="F4C_PROPOSE"]:enabled').element_handle().owner_frame()
         after=page.evaluate('({...localStorage})')
@@ -118,7 +118,7 @@ try:
         view=page.frame_locator('#view-plan').locator('#e3-next[data-action="F5_REPROPOSE"]:enabled').element_handle().owner_frame()
         view.evaluate(PROBE)
         proposal(page,view,'F5_REPROPOSE',True)
-        print('v189 waiting -> v203 offline root, F4/F5 and raw data PASS')
+        print('v189 waiting -> v204 offline root, F4/F5 and raw data PASS')
         browser.close()
 finally:
     site.shutdown()
