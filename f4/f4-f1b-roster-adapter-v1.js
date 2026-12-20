@@ -45,16 +45,19 @@
    if(snapshot?.upstream?.commit!==traits?.source?.commit||
     !/^[a-f0-9]{40}$/.test(snapshot?.upstream?.commit||''))
     throw Error('SOURCE_PROVENANCE');
-   const names=new Map(snapshot.targets.map(t=>[t.name,t]));
+   const names=new Map(snapshot.targets.map(t=>[legal.norm(t.name),t]));
    const bonusName=snapshot.dictionaries?.subskills?.['Helping Bonus'];
    if(typeof bonusName!=='string'||!bonusName)throw Error('HELPING_BONUS_NAME');
    const results=[];let unsupported=0,invalid=0;
    for(let idx=0;idx<input.items.length;idx++){
     const row=input.items[idx];
-    const target=names.get(row?.pokemon)||legal.additionalForm?.(row?.pokemon);
+    const name=legal.norm(row?.pokemon);
+    const target=names.get(name)||legal.additionalForm(name);
     if(!target){unsupported++;continue;}
+    // Stored Lv101–150 rows retain their original indices but cannot be evaluated.
     if(!valid(row)||!Number.isSafeInteger(row.level)||
-     target.upstreamName==='Mew'&&(row.level<1||row.level>100)){
+     (row.level>=101&&row.level<=150)||
+     (target.upstreamName==='Mew'&&(row.level<1||row.level>100))){
      invalid++;continue;
     }
     // Same documented treatment as F1-D for optional fields. Mark the
@@ -65,17 +68,16 @@
     const berryEnergyPerItem=berryUnit(target.type,row.level,
      input.favoriteTypes,input.fieldBonus,master);
     const ratesByTeammateBonus=[];
-    let accepted=true,skill=target.sourceProfile?.mainSkill;
-    for(let bonus=0;bonus<=4;bonus++){
-     try{
-      const rate=rates.evaluate(normalized,snapshot,traits,{
-       teammateHelpingBonusCount:bonus,goodCamp:input.camp});
+    let rate,skill=target.sourceProfile?.mainSkill;
+    try{
+      rate=rates.evaluate(normalized,snapshot,traits,{rosterProfiles:true,goodCamp:input.camp});
       if(target.upstreamName==='Mew'){
        if(rate?.status!=='SPECIAL_REVIEW_REQUIRED'||rate.sourceStatus!=='REVIEW_REQUIRED'||
         !rate.selectedMewSkill)throw Error('MEW_SELECTION_UNVERIFIED');
        skill=rate.selectedMewSkill;
       }else if(rate?.status!=='BASE_RATES_AVAILABLE')throw Error('INCOMPLETE_RATE');
-      if(!Number.isFinite(rate.referenceHelpSeconds)||rate.referenceHelpSeconds<=0||
+      if(rate.teamSeconds?.length!==5||rate.teamSeconds.some(x=>!Number.isFinite(x)||x<=0)||
+       typeof rate.helpingBonus!=='boolean'||
        !Number.isFinite(rate.ingredientProbabilityPerHelp)||
        !Number.isFinite(rate.berryProbabilityPerHelp)||
        !Number.isFinite(rate.berryCountPerBerryHelp)||
@@ -88,8 +90,8 @@
        !Number.isFinite(rate.berryProbabilityPerHelp*rate.berryCountPerBerryHelp)||
        rate.berryProbabilityPerHelp*rate.berryCountPerBerryHelp<0)
        throw Error('CARRY_OR_ITEM_RATE_UNVERIFIED');
-      ratesByTeammateBonus.push({
-       status:'BASE_RATES_AVAILABLE',helpSeconds:rate.referenceHelpSeconds,
+      for(const helpSeconds of rate.teamSeconds)ratesByTeammateBonus.push({
+       status:'BASE_RATES_AVAILABLE',helpSeconds,
        berryEnergyPerHelp:berry,ingredientCountsPerHelp:rate.ingredientCountsPerHelp,
        ingredientProbabilityPerHelp:rate.ingredientProbabilityPerHelp,
        ingredientRollsPerHelp:rate.ingredientRollsPerHelp,
@@ -101,11 +103,7 @@
        skillProbabilityPerEligibleHelp:rate.mainSkillProbabilityPerEligibleHelp,
        selectedMainSkillLevel:rate.selectedMainSkillLevel
       });
-     }catch(_){accepted=false;break;}
-    }
-    if(!accepted){invalid++;continue;}
-    const hasHelpingBonus=['lv10','lv25','lv50','lv70','lv80'].some((key,j)=>
-     row.level>=[10,25,50,70,80][j]&&row[key]===bonusName);
+    }catch(_){invalid++;continue;}
     // Only pinned source main skills that heal the whole party qualify.
     // A self-heal, random cheer or targeted heal is not substituted for
     // the user's team-wide main/secondary healer by speculation.
@@ -118,7 +116,7 @@
      ...(SPECIAL_TEAM_SPECIES.has(target.pokedexId)?{specialTeamMember:true}:{}),
      // The daytime model assumes sustained high energy and cannot price Nightmare.
      sleepOnly:target.upstreamName==='Darkrai',
-     helpingBonus:hasHelpingBonus,ratesByTeammateBonus,healerRole,
+     helpingBonus:rate.helpingBonus,ratesByTeammateBonus,healerRole,
      // Fixed F1 source classification, not CSV-controlled arbitrary effects.
      skillCode:skill,skillSpecialty:target.specialty,
      ...(drawPool?.every(key=>FOOD.has(key))&&new Set(drawPool).size===3?

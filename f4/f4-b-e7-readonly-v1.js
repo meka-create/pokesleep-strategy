@@ -62,7 +62,7 @@
    const box=readJson(storage,K.box);
    if(!box||box.version!==1||!Array.isArray(box.items)||box.items.length<5||
     box.items.length>10000||box.items.some(x=>!plain(x)||
-     typeof x.pokemon!=='string'||!Number.isSafeInteger(x.level)))
+     typeof x.pokemon!=='string'||!Number.isSafeInteger(x.level)||x.level<1||x.level>150))
     return fail('BOX_INVALID','実ボックスの登録状態を確認してください。');
    const stockRecovery='準備タブで対象イベントの現在庫を確認・保存してください。';
    let original,timeline;
@@ -134,7 +134,7 @@
    const box=readJson(storage,K.box);
    if(box!==null&&(box.version!==1||!Array.isArray(box.items)||
     box.items.length>10000||box.items.some(x=>!plain(x)||typeof x.pokemon!=='string'||
-      !x.pokemon.trim()||!Number.isSafeInteger(x.level)||x.level<1||x.level>100)))
+      !x.pokemon.trim()||!Number.isSafeInteger(x.level)||x.level<1||x.level>150)))
     return fail('BOX_INVALID','ボックスの登録状態を確認してください。');
    return {status:'SLEEP_CONTEXT_READY',weekStart:sel?.weekStart||null,
     eventId:sel?.id||null,clock:clock||{phase:'BEFORE'},privateBoxRows:box?.items||[],

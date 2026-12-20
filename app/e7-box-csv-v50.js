@@ -91,11 +91,13 @@
    const get=key=>index.has(key)?String(cells[index.get(key)]||'').trim():'';
    const obj={};for(const key of fields)obj[key]=index.has(key)?get(key):null;
    const level=Number(obj.level),skill=Number(obj.skillLevel);
+   if(!/^\d+$/.test(obj.level)||!Number.isInteger(level)||level<1||level>100){
+    errors.push(line+'行目：レベルは1～100で指定してください');continue;
+   }
    if(!obj.pokemon||obj.pokemon.length>160||obj.nickname?.length>160||
-      !/^\d+$/.test(obj.level)||!Number.isInteger(level)||level<1||level>150||
       !/^\d+$/.test(obj.skillLevel)||!Number.isInteger(skill)||skill<1||skill>8||
       !obj.nature||obj.nature.length>80){
-    errors.push(line+'行目：ポケモン・レベル・スキルレベル・せいかくを確認してください');continue;
+    errors.push(line+'行目：ポケモン・スキルレベル・せいかくを確認してください');continue;
    }
    const tooLong=['ing1','ing2','ing3','mainSkill','lv10','lv25','lv50','lv70','lv80','favorite']
     .some(k=>(obj[k]||'').length>250);

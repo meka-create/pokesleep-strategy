@@ -37,7 +37,8 @@ const NATURE_GRID=[
 const NATURE_EFFECTS=new Map(NATURE_GRID.flatMap((row,i)=>row.map((name,j)=>[
  name,i===j?[]:[NATURE_STATS[i],NATURE_STATS[j]]
 ])));
-const NORMALIZE=name=>String(name||'').normalize('NFKC').replace(/\s*\(/g,' (').trim();
+const NORMALIZE=name=>(root.PokeF1LegalBuild?.norm(name)??String(name||'').normalize('NFKC').trim())
+ .replace(/\s*\(/g,' (');
 const FIELD_IDS={
  plan:{
   dialog:'pokemon-dialog',title:'pokemon-status-title',close:'pokemon-close',
@@ -92,7 +93,7 @@ function mount(mode){
  dialog.dataset.e7StatusMounted='true';
  return dialog;
 }
-function grade(name){for(const [key,names] of Object.entries(GRADES))if(names.has(name))return key;return 'unknown';}
+function grade(name){name=NORMALIZE(name);for(const [key,names] of Object.entries(GRADES))if(names.has(name))return key;return 'unknown';}
 function tone(pokemon){
  const name=NORMALIZE(typeof pokemon==='string'?pokemon:pokemon?.pokemon);
  const profile=(root.PokeMaster?.species||[]).find(p=>p.name===name);
@@ -120,7 +121,7 @@ function foodGroup(doc,foods){
   const ingredient=doc.createElement('span');ingredient.className='iv-ingredient';
   const frame=doc.createElement('span');frame.className='iv-ingredient-image';
   const name=String(row?.name||'—').trim()||'—';
-  const url=ingredientIcons[name];
+  const url=ingredientIcons[NORMALIZE(name)];
   if(url){
    const img=doc.createElement('img');img.src=url;img.alt='';img.loading='lazy';img.decoding='async';
    frame.append(img);
@@ -152,7 +153,7 @@ function natureRow(doc,name,mint){
  const pill=doc.createElement('strong');pill.className='iv-nature-pill';
  pill.textContent=name||'—';row.append(pill);
  const changes=doc.createElement('div');changes.className='iv-nature-modifiers';
- const modifiers=NATURE_EFFECTS.get(name);
+ const modifiers=NATURE_EFFECTS.get(NORMALIZE(name));
  if(mint===true||!modifiers?.length){
   const neutral=doc.createElement('span');neutral.className='iv-nature-none';
   neutral.textContent=mint===true?'まっしろミント使用（補正なし）':modifiers?'補正なし':'—';

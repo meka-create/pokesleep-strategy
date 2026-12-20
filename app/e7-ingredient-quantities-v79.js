@@ -75,7 +75,8 @@ const TABLE=Object.freeze({
  "ロコン (アローラ)":[{"ワカクサ大豆":1},{"ワカクサ大豆":2,"ワカクサコーン":2},{"ワカクサ大豆":4,"ワカクサコーン":3,"ほっこりポテト":3}],
  "キュウコン (アローラ)":[{"ワカクサ大豆":1},{"ワカクサ大豆":2,"ワカクサコーン":2},{"ワカクサ大豆":4,"ワカクサコーン":3,"ほっこりポテト":3}],
 });
-const norm=v=>typeof v==='string'?v.normalize('NFKC').trim().replace(/\s*\(/g,' ('):'';
+const norm=v=>(root.PokeF1LegalBuild?.norm(v)??(typeof v==='string'?v.normalize('NFKC').trim():''))
+ .replace(/\s*\(/g,' (');
 function get(species,ingredient,slot){
  if(!Number.isInteger(slot)||slot<1||slot>3)return null;
  const values=TABLE[norm(species)]?.[slot-1];
