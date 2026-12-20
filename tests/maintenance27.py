@@ -108,6 +108,16 @@ def exercise():
         print(failure,before,prefs())
         warning.scroll_into_view_if_needed()
         shot('settings-'+failure)
+        if failure=='abort':
+            prep.locator('#btn-inventory').click()
+            expect(prep.locator('#inventory-panel')).to_be_visible()
+            prep.locator('input[data-key=apple]').fill('73')
+            prep.locator('#save-inventory').click()
+            stock='pokesleep-strategy-u2-e2-v1:'+SUFFIX+':timeline'
+            record=json.loads(page.evaluate('k=>localStorage.getItem(k)',stock))
+            assert record['currentInventory']['values']['とくせんリンゴ']==73
+            assert prefs()==before
+            print('inventory still writable without recipe settings PASS')
         page.unroute(script)
     prep=enter('prep',full)
     prep.locator('#prep-save').click()
@@ -158,7 +168,7 @@ def failed_tab(tab,initializing=False):
     assert warning.evaluate("e=>e.ownerDocument.body.innerText.trim()===e.textContent")
     controls={'box':'#box-registration,#box-import-title,#upload,#box-query,#box-list,.box-entry,#box-clear',
               'plan':'#week-content,#slots,#e3-next,#review-adopt',
-              'prep':'#btn-inventory,#save-inventory,#prep-save'}
+              'prep':'#btn-inventory,#save-inventory,#stock-files,input[data-key=apple],#prep-save'}
     if initializing and tab=='box':
         # A failed mount can stop before creating the first item.
         controls['box']=controls['box'].replace(',.box-entry','')
@@ -227,6 +237,8 @@ def initialization_checks():
     saved=page.evaluate('({...localStorage})')
     integrated='e7-f4c-integrated-v112.js'
     for tab,file,marker in [
+        ('prep','f4-c-real-storage-v112.js',None),
+        ('prep',FILES['prep'],"restore();show(query.get('tab')"),
         ('box','f4-c-stable-box-ids-v1.js',None),
         ('box','f4-c-real-storage-v112.js',None),
         ('box',FILES['box'],"$('box-more').addEventListener"),
@@ -251,10 +263,32 @@ def initialization_checks():
         failed_tab(tab,initializing=True)
         frame=page.frame_locator('#view-'+tab)
         assert not frame.locator('body').evaluate('e=>!!e.ownerDocument.defaultView.__e7BridgeReady')
-        healthy_tab('prep')
+        if tab=='prep':
+            # Hidden controls can still receive programmatic events after a late failure.
+            frame.locator('body').evaluate("""body=>{
+                const q=s=>body.querySelector(s);
+                q('#btn-inventory').click();
+                q('input[data-key=apple]').value='93';
+                q('#save-inventory').click();
+                q('#btn-goal').click();
+                q('#prep-save').click();
+                q('[data-stock-count="3"]').click();
+                q('#prep-save').click();
+            }""")
+            assert page.evaluate('({...localStorage})')==saved
+            healthy_tab('plan')
+            healthy_tab('box')
+        else:
+            healthy_tab('prep')
         failed_tab(tab,initializing=True)
         assert page.evaluate('({...localStorage})')==saved
         page.unroute(pattern)
+        if tab=='prep' and marker is None:
+            page.reload()
+            prep=healthy_tab('prep')
+            prep.locator('#btn-inventory').click()
+            expect(prep.locator('#inventory-panel')).to_be_visible()
+            assert page.evaluate('({...localStorage})')==saved
         print('initialization isolated',tab,file,marker)
     page.reload()
     for tab in FILES:

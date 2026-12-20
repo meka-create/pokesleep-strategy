@@ -4,7 +4,7 @@
  */
 (function(root){
  'use strict';
- if(root.PokeF4CRealStoreV112&&!root.PokeF4CRealStoreV112.guardUndoScreen(root))return;
+ if(root.__e7ScreenPending||!root.PokeF4CRealStoreV112?.guardUndoScreen(root))return;
  const calc=root.PokeF3StockpileV120,card=document.getElementById('e6-prep-category-card');
  if(!calc||!card)return;
  const q=s=>document.querySelector(s),types=calc.CATS,allRecipes=root.PokeRecipes;
@@ -351,6 +351,7 @@
  });
  const conditions=valid?'pokesleep-strategy-u3-e3-v1:'+week+':'+encodeURIComponent(id)+':conditions':null;
  function ownsSelection(){
+  if(root.__e7ScreenPending||root.__e7ScreenFailed||root.document.documentElement.inert)return false;
   if(root.__pokesleepE7ResetRevoked||!card.isConnected||card.closest('[inert],[hidden]'))return false;
   if(root.parent===root)return true;
   if(root.frameElement?.hidden||root.frameElement?.inert)return false;
@@ -400,7 +401,8 @@
   const changed='保存内容またはイベントの選択が変わりました。準備を開き直してください。';
   if(!ownsSelection()){warn(changed);return;}
   try{
-   if(root.PokeF4CRealStoreV112&&!root.PokeF4CRealStoreV112.guardUndoScreen(root))return;
+   if(!root.PokeF4CRealStoreV112){warn(messages.unavailable);return;}
+   if(!root.PokeF4CRealStoreV112.guardUndoScreen(root))return;
   }catch(_){warn(messages.unavailable);return;}
   if(!editing){openEditor();return;}
   const prior=settingsPair();

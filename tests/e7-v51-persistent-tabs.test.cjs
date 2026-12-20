@@ -18,7 +18,8 @@ const names=['U2_Prep_Local_Ingredients_20261109_v50_E7.html',
 // v204: shell entry, no local footer/editor, real strategy rendering and stock settings only.
 // M27-C1: U4 bridge failure only, suppress hidden inert header and main.
 // M27-E1: U3 mount and failure guard, U4 startup completion and corrupt-record lock.
-const auditedSHA=['bbfa83542c8277734b922ca3482caf553658cd3a','257e6415eb5f999da90df0f31e53ff3e13e19152','e8113bd808138f4b069300cba44e8ecf59854ac6'];
+// M27-E2a: U2 initialization gate, manual inventory and scan guards.
+const auditedSHA=['fc59195ee21466f44fa9afe87cffbd24c7deff9b','257e6415eb5f999da90df0f31e53ff3e13e19152','e8113bd808138f4b069300cba44e8ecf59854ac6'];
 const gitBlobSHA=text=>{
  const bytes=Buffer.from(text,'utf8');
  return crypto.createHash('sha1').update(Buffer.from('blob '+bytes.length+'\0','utf8')).update(bytes).digest('hex');

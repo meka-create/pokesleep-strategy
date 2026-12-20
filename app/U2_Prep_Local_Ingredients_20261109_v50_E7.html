@@ -14,7 +14,10 @@ if(window===top&&/^https?:$/.test(location.protocol)){
  if(q.get('tab')==='inventory')dest.searchParams.set('inventory','1');
  document.write('<template>');
  location.replace(dest.href);
-}else if(window!==top)document.documentElement.inert=true;
+}else if(window!==top){
+ document.documentElement.inert=true;
+ window.__e7ScreenPending=true;
+}
 </script><style>
 :root{--bg:#0f1c2c;--card:#1b2d40;--line:#3a5269;--ink:#f1f5fa;--muted:#b4c2d1;--gold:#f4ca77;--focus:#ffe0a5}
 *{box-sizing:border-box}html{background:var(--bg)}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,"Noto Sans JP",sans-serif}
@@ -446,7 +449,17 @@ const E1=window.PokeE7E1;
 
 (()=>{
 'use strict';
-if(!PokeF4CRealStoreV112.guardUndoScreen(window))return;
+if(typeof window.PokeF4CRealStoreV112?.guardUndoScreen!=='function')return;
+if(!PokeF4CRealStoreV112.guardUndoScreen(window)){
+ window.__e7ScreenPending=false; // UNDO recovery owns this document.
+ return;
+}
+if(!E1||!window.PokeE7InventoryScope)return;
+function inventoryActive(){
+ return !window.__e7ScreenPending&&!window.__e7ScreenFailed&&!document.documentElement.inert&&
+  !window.frameElement?.hidden&&!window.__pokesleepE7ResetRevoked&&
+  window.PokeF4CRealStoreV112?.guardUndoScreen(window);
+}
 const q=s=>document.querySelector(s),tabs={goal:q('#btn-goal'),inventory:q('#btn-inventory')}, panels={goal:q('#goal-panel'),inventory:q('#inventory-panel')};
 const inputs=[...panels.inventory.querySelectorAll('[data-key]')],query=new URLSearchParams(location.search),requestedWeek=query.get('eventStart');
 const selectedEventId=query.get('eventId');
@@ -533,6 +546,7 @@ function load(){
 }
 function message(s){const p=q('#preview-result');p.textContent=s;p.hidden=!s;}
 function restore(){
+ if(window.__e7ScreenFailed)return;
  stopImport();
  q('#stock-files').disabled=true;
  if(!PokeF4CRealStoreV112.guardUndoScreen(window))return;
@@ -548,7 +562,7 @@ function restore(){
   for(const i of inputs){i.value=String(values[foodName(i)]);i.removeAttribute('aria-invalid');}
   read();const ended=phase()==='ENDED';
   q('#save-inventory').disabled=ended;message(ended?'イベントは終了しました。':'');
-  q('#stock-files').disabled=ended||!window.PokeStockImport;
+  q('#stock-files').disabled=ended||!scanAvailable;
  }catch(e){
   blocked=true;q('#save-inventory').disabled=true;
   inputs.forEach(i=>i.value='0');read();
@@ -557,8 +571,8 @@ function restore(){
  }
 }
 function save(){
+ if(!inventoryActive())return;
  stopImport();
- if(!PokeF4CRealStoreV112.guardUndoScreen(window))return;
  if(blocked||!week){toast('イベント週または保存データを確認してください。',true);return;}
  const x=read();
  if(x.bad.length||x.total>10000){
@@ -619,12 +633,12 @@ for(const i of inputs){
  i.addEventListener('input',()=>{stopImport();q('#error').hidden=true;i.removeAttribute('aria-invalid');read();});
 }
 // A scan only drafts input. Storage ownership, timestamps and revisions remain in save().
-const stopImport=window.PokeStockImport?.bind({
+const scanOptions={
  inputs,
  snapshot(){
   const selection=localStorage.getItem(selectionKey);
-  if(blocked||!week||!currentOwner(selection)||panels.inventory.hidden||window.frameElement?.hidden||q('#save-inventory').disabled||
-     window.__pokesleepE7ResetRevoked||!PokeF4CRealStoreV112.guardUndoScreen(window))throw Error('inactive');
+  if(!inventoryActive()||blocked||!week||!currentOwner(selection)||panels.inventory.hidden||
+     q('#save-inventory').disabled)throw Error('inactive');
   const stage=phase();
   if(stage==='ENDED')throw Error('ended');
   const destination=PokeE7InventoryScope.writeKey(week,validEventId?selectedEventId:null);
@@ -634,11 +648,18 @@ const stopImport=window.PokeStockImport?.bind({
    ...['current','sunday'].map(source=>localStorage.getItem('pokesleep-strategy-u2-v2:'+week+':'+source))]);
  },
  apply(values){
+  if(!inventoryActive())return;
   inputs.forEach((input,i)=>{input.value=String(values[i]);});
   inputs[0].dispatchEvent(new Event('input',{bubbles:true}));
   toast('在庫欄に反映しました。確認して保存してください。');
  }
-})??(()=>{});
+};
+// Image import is optional. A failed binding must not disable manual inventory.
+let cancelScan;
+try{cancelScan=window.PokeStockImport?.bind(scanOptions);}
+catch(error){console.error(error);}
+const scanAvailable=typeof cancelScan==='function';
+const stopImport=scanAvailable?cancelScan:()=>{};
 // The shell retains the document across tab changes. Invalidate on hide
 // even when the frame is visible again before the worker responds.
 if(window.frameElement){
@@ -660,13 +681,14 @@ window.addEventListener('storage',e=>{
   (validEventId&&e.key===PokeE7InventoryScope.scopedKey(week,selectedEventId))
  ))restore();});
 restore();show(query.get('tab')==='inventory'?'inventory':'goal');
+window.__e7ScreenPending=false;
 })();
 
 </script>
 
 <script src="e7-prep-settings-v120.js"></script>
 <script>
-if(!window.PokeF3PrepPrefsV120){
+if(!window.__e7ScreenPending&&!window.PokeF3PrepPrefsV120){
  const panel=document.getElementById('e6-prep-category-card');
  panel.hidden=true;
  const warning=document.createElement('p');
@@ -679,6 +701,7 @@ if(!window.PokeF3PrepPrefsV120){
 <script src="e7-unified-bridge-v51.js"></script>
 <script>
 if(window!==top&&!window.__e7BridgeReady){
+ window.__e7ScreenFailed=true;
  for(const node of document.body.children){node.inert=true;node.hidden=true;}
  const warning=document.createElement('p');
  warning.setAttribute('role','alert');
