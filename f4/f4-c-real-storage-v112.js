@@ -607,7 +607,7 @@
    {...undo.value,blocked:[...undo.value.blocked,group]};
   return [[SHARED_UNDO,undo.raw,JSON.stringify(next)]];
  }
- async function setExcluded(storage,refs,index,on,deps){
+ async function setExcluded(storage,refs,index,on,deps,isCurrent=()=>true){
   return boxLock(async()=>{
    await recoverUndo(storage);
    recoverBox(storage,deps.identity);
@@ -621,6 +621,7 @@
    if(ids.size)box.excludedIds=[...ids].sort();else delete box.excludedIds;
    const next=JSON.stringify(box);
    if(next.length>4000000)throw Error('STORAGE_TOO_BIG');
+   if(!isCurrent())throw Error('BOX_CHANGED');
    commitLocal(storage,[...sharedUndoGuard(storage,'box',{box:live.boxRaw,ledger:live.ledgerRevision}),
     [BOX,live.boxRaw,next]],null,[[LEDGER,live.ledgerRevision],[BOX_PENDING,null]]);
    return {...live,boxRaw:next,...exclusions(box,live.ids)};

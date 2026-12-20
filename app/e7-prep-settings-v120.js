@@ -350,6 +350,9 @@
   if(q('#e7-feedback-title')?.textContent==='料理設定の再設定')q('#e7-feedback-cancel')?.click();
  });
  const conditions=valid?'pokesleep-strategy-u3-e3-v1:'+week+':'+encodeURIComponent(id)+':conditions':null;
+ function available(){
+  return root.__e7InventoryAvailable?.()&&typeof root.PokeF4CRealStoreV112?.guardUndoScreen==='function';
+ }
  function ownsSelection(){
   if(root.__e7ScreenPending||root.__e7ScreenFailed||root.document.documentElement.inert)return false;
   if(root.__pokesleepE7ResetRevoked||!card.isConnected||card.closest('[inert],[hidden]'))return false;
@@ -401,7 +404,7 @@
   const changed='保存内容またはイベントの選択が変わりました。準備を開き直してください。';
   if(!ownsSelection()){warn(changed);return;}
   try{
-   if(!root.PokeF4CRealStoreV112){warn(messages.unavailable);return;}
+   if(!available()){warn(messages.unavailable);return;}
    if(!root.PokeF4CRealStoreV112.guardUndoScreen(root))return;
   }catch(_){warn(messages.unavailable);return;}
   if(!editing){openEditor();return;}
@@ -426,7 +429,7 @@
    }finally{confirming=false;}
    if(!editing||revision!==token||!ownsSelection()){warn(changed);return;}
    try{
-    if(!root.PokeF4CRealStoreV112){warn(messages.unavailable);return;}
+    if(!available()){warn(messages.unavailable);return;}
     if(!root.PokeF4CRealStoreV112.guardUndoScreen(root))return;
     const now=settingsPair();
     if(now.issue==='unavailable'){warn(messages.unavailable);return;}
@@ -442,6 +445,7 @@
   const newRecord={kind:'F3_STOCKPILE_PREF_V120',version:1,weekStart:week,eventId:id,
    categories:input.categories,selectedRecipes:result.selectedRecipes,
    targetMeals:result.targetMeals,allocatedMeals:result.counts,savedAt:stamp};
+  if(!ownsSelection()||!available()){warn(messages.unavailable);return;}
   if(!writePair(prior,oldRecord,newRecord))return;
   saved=newRecord;editing=false;needsReview=false;warning='';
   draw();root.PokeUI.toast('料理・食数を保存しました');

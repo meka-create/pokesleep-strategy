@@ -454,10 +454,20 @@ if(!PokeF4CRealStoreV112.guardUndoScreen(window)){
  window.__e7ScreenPending=false; // UNDO recovery owns this document.
  return;
 }
-if(!E1||!window.PokeE7InventoryScope)return;
+// Validate the inventory contract separately from the user's stored timeline.
+const scope=window.PokeE7InventoryScope;
+function inventoryAvailable(){
+ if(!scope||scope!==window.PokeE7InventoryScope||!E1||E1!==window.PokeE7E1||
+    typeof window.PokeF4CRealStoreV112?.guardUndoScreen!=='function')return false;
+ return ['read','writeKey','validEventId','scopedKey'].every(k=>typeof scope[k]==='function')&&
+  ['validWeekStart','newInventoryTimeline','previewLegacyU2V3','validateInventoryTimeline',
+   'phaseForEvent','applyInventorySave'].every(k=>typeof E1[k]==='function');
+}
+if(!inventoryAvailable())return;
 function inventoryActive(){
  return !window.__e7ScreenPending&&!window.__e7ScreenFailed&&!document.documentElement.inert&&
-  !window.frameElement?.hidden&&!window.__pokesleepE7ResetRevoked&&
+  !window.frameElement?.hidden&&!window.frameElement?.inert&&!window.__pokesleepE7ResetRevoked&&
+  inventoryAvailable()&&
   window.PokeF4CRealStoreV112?.guardUndoScreen(window);
 }
 const q=s=>document.querySelector(s),tabs={goal:q('#btn-goal'),inventory:q('#btn-inventory')}, panels={goal:q('#goal-panel'),inventory:q('#inventory-panel')};
@@ -465,6 +475,11 @@ const inputs=[...panels.inventory.querySelectorAll('[data-key]')],query=new URLS
 const selectedEventId=query.get('eventId');
 const validEventId=PokeE7InventoryScope.validEventId(selectedEventId);
 const week=E1.validWeekStart(requestedWeek)?requestedWeek:null,requestedValid=requestedWeek===null||!!week;
+if(week&&validEventId){
+ // A broken API must not be mistaken for a corrupt record by restore().
+ if(scope.writeKey(week,selectedEventId)!==scope.scopedKey(week,selectedEventId)||
+    scope.read({getItem:()=>null},week,selectedEventId)!==null)return;
+}
 const selectionKey='pokesleep-strategy-u3-e3-v1:selected';
 // Only isolated file previews can lack a parent. HTTP navigations enter the shell.
 let standaloneSelection;
@@ -604,6 +619,7 @@ function save(){
   const updated=E1.applyInventorySave(prev,{savedAt:stamp,revision:'e2:'+stamp,values:x.values});
   if(validEventId)updated.eventId=selectedEventId;
   // One event-owned atomic write, preserving historical week-only inventory.
+  if(!inventoryActive())return;
   localStorage.setItem(destination,JSON.stringify(updated));
   timeline=updated;q('#error').hidden=true;message('');
   toast('食材在庫を保存しました');
@@ -681,6 +697,7 @@ window.addEventListener('storage',e=>{
   (validEventId&&e.key===PokeE7InventoryScope.scopedKey(week,selectedEventId))
  ))restore();});
 restore();show(query.get('tab')==='inventory'?'inventory':'goal');
+window.__e7InventoryAvailable=inventoryAvailable;
 window.__e7ScreenPending=false;
 })();
 

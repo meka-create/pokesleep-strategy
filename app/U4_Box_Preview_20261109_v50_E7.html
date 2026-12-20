@@ -196,6 +196,14 @@ html{scroll-padding-bottom:90px}
   .replace(/[ぁ-ゖ]/g,c=>String.fromCharCode(c.charCodeAt(0)+96));
  const detail=$('box-detail-dialog');
  const store=PokeF4CRealStoreV112,toggle=$('box-exclude');
+ // Hidden controls can still receive dispatched events. Recheck after each async boundary.
+ function canChange(){
+  const frame=window.frameElement;
+  return !blocked&&!window.__e7ScreenPending&&!window.__e7ScreenFailed&&
+   !window.__pokesleepE7ResetRevoked&&!document.documentElement.inert&&
+   (window===top||(window.__e7BridgeReady&&frame&&!frame.hidden&&!frame.inert))&&
+   store===window.PokeF4CRealStoreV112&&store.guardUndoScreen(window);
+ }
  const deps={identity:PokeF4CStableBoxIDs,crypto:window.crypto};
  // Cache only this Box's inspected rows. Search and pagination share the result.
  let snapshot=null,refs=null,inspected=new Map(),saving=false;
@@ -241,11 +249,11 @@ html{scroll-padding-bottom:90px}
   refs=result;markCards();
  }
  toggle.addEventListener('click',async()=>{
-  if(toggle.disabled||selectedIndex===null||!refs)return;
+  if(!canChange()||toggle.disabled||selectedIndex===null||!refs)return;
   const index=selectedIndex,current=box;
   saving=true;updateSetting();
   try{
-   const result=await store.setExcluded(localStorage,refs,index,!refs.excludedIndices.has(index),deps);
+   const result=await store.setExcluded(localStorage,refs,index,!refs.excludedIndices.has(index),deps,canChange);
    if(current!==box)return;
    const rows=box.items;
    refs=result;snapshot=box={...JSON.parse(result.boxRaw),items:rows};
@@ -302,10 +310,10 @@ html{scroll-padding-bottom:90px}
  // Verify the persisted snapshot before writing, so same-name duplicates and
  // cross-tab writes never make a deletion hit another specimen.
  async function saveBox(next,indices,expected=localStorage.getItem(BOX),currentSession=()=>true){
-  if(blocked||!validBox(next))throw Error('Invalid box');
+  if(!canChange()||!validBox(next))throw Error('Invalid box');
   if(JSON.stringify(JSON.parse(expected)??emptyBox())!==JSON.stringify(box))throw Error('Box changed');
   const changed=await PokeF4CRealStoreV112.replaceBox(localStorage,expected,next,indices,
-   {identity:PokeF4CStableBoxIDs,crypto:window.crypto,rates:window.PokeF1BaseRates},()=>!blocked&&currentSession());
+   {identity:PokeF4CStableBoxIDs,crypto:window.crypto,rates:window.PokeF1BaseRates},()=>canChange()&&currentSession());
   if(changed){
    box=read(BOX,emptyBox,validBox);showBox(true);
    window.dispatchEvent(new Event('e7-calculation-input-saved'));
@@ -329,11 +337,11 @@ html{scroll-padding-bottom:90px}
  $('box-detail-close').addEventListener('click',()=>detail.close());
  detail.addEventListener('close',()=>{selectedIndex=null;});
  $('box-delete').addEventListener('click',async()=>{
-  if(blocked||selectedIndex===null||!box?.items[selectedIndex])return;
+  if(!canChange()||selectedIndex===null||!box?.items[selectedIndex])return;
   const expected=localStorage.getItem(BOX),index=selectedIndex;
   const item=box.items[selectedIndex],label=item.nickname||item.pokemon;
   if(!(await PokeUI.confirm(label+'（Lv.'+item.level+'）をボックスから削除しますか？',{title:'個体を削除',okText:'削除する',danger:true})))return;
-  if(blocked||selectedIndex===null||!box?.items[selectedIndex]||JSON.stringify(box.items[selectedIndex])!==JSON.stringify(item)){
+  if(!canChange()||selectedIndex===null||!box?.items[selectedIndex]||JSON.stringify(box.items[selectedIndex])!==JSON.stringify(item)){
    message('対象個体が変更されたため、削除を中止しました。',true);return;
   }
   try{
@@ -343,11 +351,11 @@ html{scroll-padding-bottom:90px}
   }catch(e){message('個体を削除できませんでした。ボックスを更新してから再試行してください。',true);}
  });
  $('box-clear').addEventListener('click',async()=>{
-  if(blocked||!box?.items.length)return;
+  if(!canChange()||!box?.items.length)return;
   const expected=localStorage.getItem(BOX);
   const count=box.items.length;
   if(!(await PokeUI.confirm('ボックス内の'+count+'匹をすべて削除しますか？\nこの操作は取り消せません。\nプレイヤー情報・イベント・作戦は保持します。',{title:'ボックスの全削除',okText:'全削除する',danger:true})))return;
-  if(blocked||box?.items.length!==count){message('ボックスが変更されました。全削除を中止しました。',true);return;}
+  if(!canChange()||box?.items.length!==count){message('ボックスが変更されました。全削除を中止しました。',true);return;}
   try{
    await saveBox({...box,items:[]},[],expected);detail.close();resetImport();
    message('ボックス内の'+count+'匹を全削除しました。');
@@ -361,11 +369,11 @@ html{scroll-padding-bottom:90px}
  });
  $('upload').addEventListener('change',async event=>{
   pending=null;$('box-commit').disabled=$('box-sync').disabled=true;$('e7-import-preview').replaceChildren();
-  const file=event.target.files?.[0];if(!file||blocked)return;
+  const file=event.target.files?.[0];if(!file||!canChange())return;
   try{
    if(file.size>2_000_000)throw Error('ファイルが大きすぎます。');
    const text=await file.text();
-   if(event.target.files?.[0]!==file)return;
+   if(!canChange()||event.target.files?.[0]!==file)return;
    const result=E7BoxCsv.parseBox(text);
    if(!result.ok)throw Error(result.errors.slice(0,3).join(' / '));
    pending=result;
@@ -384,10 +392,10 @@ html{scroll-padding-bottom:90px}
   }
  });
  $('box-commit').addEventListener('click',async()=>{
-  if(!pending||blocked)return;
+  if(!pending||!canChange())return;
   const source=pending;
   if(!(await PokeUI.confirm(source.items.length+'匹をボックスに追加登録しますか？\n既存の個体は維持されます。同じ個体が登録済みの場合も追加されます。',{title:'追加登録',okText:'追加する'})))return;
-  if(blocked||pending!==source){message('読み込み対象が変更されました。追加登録を中止しました。',true);return;}
+  if(!canChange()||pending!==source){message('読み込み対象が変更されました。追加登録を中止しました。',true);return;}
   try{
    const current=read(BOX,emptyBox,validBox);
    const merged=[...current.items,...pending.items];
@@ -432,10 +440,10 @@ html{scroll-padding-bottom:90px}
   },{once:true}));
  }
  $('box-sync').addEventListener('click',async()=>{
-  if(!pending||blocked||$('box-sync-review').open)return;
+  if(!pending||!canChange()||$('box-sync-review').open)return;
   const source=pending,expected=localStorage.getItem(BOX),old=box.items;
   const selectionKey='pokesleep-strategy-u3-e3-v1:selected',selection=localStorage.getItem(selectionKey);
-  const current=()=>pending===source&&localStorage.getItem(BOX)===expected&&localStorage.getItem(selectionKey)===selection;
+  const current=()=>canChange()&&pending===source&&localStorage.getItem(BOX)===expected&&localStorage.getItem(selectionKey)===selection;
   const decisions=E7BoxCsv.syncPlan(old,source.items);
   const used=new Set(decisions.flatMap(d=>Number.isInteger(d.index)?[d.index]:[]));
   const summary=()=>{
@@ -477,6 +485,7 @@ html{scroll-padding-bottom:90px}
 <script src="e7-unified-bridge-v51.js"></script>
 <script>
 if(window!==top&&!window.__e7BridgeReady){
+ window.__e7ScreenFailed=true;
  for(const node of document.body.children){node.inert=true;node.hidden=true;}
  const warning=document.createElement('p');
  warning.setAttribute('role','alert');

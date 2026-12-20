@@ -19,7 +19,8 @@ const names=['U2_Prep_Local_Ingredients_20261109_v50_E7.html',
 // M27-C1: U4 bridge failure only, suppress hidden inert header and main.
 // M27-E1: U3 mount and failure guard, U4 startup completion and corrupt-record lock.
 // M27-E2a: U2 initialization gate, manual inventory and scan guards.
-const auditedSHA=['fc59195ee21466f44fa9afe87cffbd24c7deff9b','257e6415eb5f999da90df0f31e53ff3e13e19152','e8113bd808138f4b069300cba44e8ecf59854ac6'];
+// M27-E5: U2 inventory API checks and U4 change guards.
+const auditedSHA=['ba3ebb96dfacb22b0792e40a8c0785f9c1d9dcad','257e6415eb5f999da90df0f31e53ff3e13e19152','da4ff1839b367d6f43fe7d4c92ccd259e94ee3fe'];
 const gitBlobSHA=text=>{
  const bytes=Buffer.from(text,'utf8');
  return crypto.createHash('sha1').update(Buffer.from('blob '+bytes.length+'\0','utf8')).update(bytes).digest('hex');

@@ -166,6 +166,9 @@ def failed_tab(tab,initializing=False):
     assert roots.evaluate_all("""nodes=>nodes.every(e=>e.hidden && e.inert &&
         getComputedStyle(e).display==='none' && !e.getClientRects().length)"""),tab
     assert warning.evaluate("e=>e.ownerDocument.body.innerText.trim()===e.textContent")
+    if tab=='box':
+        frame.locator('#box-clear').dispatch_event('click')
+        expect(frame.locator('#e7-feedback-dialog[open]')).to_have_count(0)
     controls={'box':'#box-registration,#box-import-title,#upload,#box-query,#box-list,.box-entry,#box-clear',
               'plan':'#week-content,#slots,#e3-next,#review-adopt',
               'prep':'#btn-inventory,#save-inventory,#stock-files,input[data-key=apple],#prep-save'}
@@ -238,7 +241,9 @@ def initialization_checks():
     integrated='e7-f4c-integrated-v112.js'
     for tab,file,marker in [
         ('prep','f4-c-real-storage-v112.js',None),
+        ('prep','e7-inventory-scope-v78.js',None),
         ('prep',FILES['prep'],"restore();show(query.get('tab')"),
+        ('box','e7-select.js',None),
         ('box','f4-c-stable-box-ids-v1.js',None),
         ('box','f4-c-real-storage-v112.js',None),
         ('box',FILES['box'],"$('box-more').addEventListener"),
@@ -254,7 +259,12 @@ def initialization_checks():
                 replacement=marker+error if marker.endswith('{') else error+marker
                 route.fulfill(response=response,body=body.replace(marker,replacement))
             elif FILES[tab] in route.request.frame.url:
-                route.abort()
+                if file=='e7-inventory-scope-v78.js':
+                    response=route.fetch()
+                    route.fulfill(response=response,body=response.text()+
+                        '\nwindow.PokeE7InventoryScope={...PokeE7InventoryScope,read:undefined};')
+                else:
+                    route.abort()
             else:
                 route.continue_()
         pattern='**/'+file+'*'
@@ -305,6 +315,16 @@ def settings_checks():
         f.locator('body').evaluate('(el,[k,v])=>localStorage.setItem(k,v)',[key,raw])
     def snapshot():
         return page.evaluate('({...localStorage})')
+    def revoke():
+        save.evaluate('()=>{window.savedScope=PokeE7InventoryScope;window.PokeE7InventoryScope=undefined}')
+    def restore():
+        save.evaluate('()=>{window.PokeE7InventoryScope=window.savedScope}')
+    before=snapshot()
+    revoke()
+    save.click()
+    expect(f.locator('#f3-v120-warning')).not_to_be_empty()
+    assert snapshot()==before
+    restore()
     old,new=map(json.loads,original)
     broken=json.dumps({**old,'prep':dict(count=1,categories=['curry','salad'])})
     dialog=f.locator('#e7-feedback-dialog')
@@ -323,6 +343,13 @@ def settings_checks():
     save.click()
     f.locator('#e7-feedback-cancel').click()
     assert snapshot()==before
+    save.click()
+    expect(dialog).to_be_visible()
+    revoke()
+    f.locator('#e7-feedback-ok').click()
+    expect(dialog).to_be_hidden()
+    assert snapshot()==before
+    restore()
     save.click()
     expect(dialog).to_be_visible()
     inject(KEYS[1],original[1]+' ')
