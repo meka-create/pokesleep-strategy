@@ -1,20 +1,24 @@
-# ポケスリ作戦室・正式ロードマップ（2026-12-18 JST）
+# ポケスリ作戦室・正式ロードマップ（2026-12-20 JST）
 
-**現行運用版・正式安定版はv202。直前の正式安定版はv201。** 2026-12-18 JST、ユーザーがGoogle Pixel 7a／Android 17で必須受入5/5項目のPASSを報告し、v202を正式安定版として承認した。未解決の必須修正0件、追加必須検証0件。
+**現行運用版・正式安定版はv203。直前の正式安定版はv202。** 6大工程はv200で6/6正式完了。保守26の個体計算修正、正式公開、Android実機受入（必須6/6 PASS）を終え、2026-12-20 JST、ユーザーの明示承認によりv203を正式安定版に確定した。
 
-[正式公開先](https://meka-create.github.io/pokesleep-strategy/) ／ [製品PR #395](https://github.com/meka-create/pokesleep-strategy/pull/395) ／ [正式製品commit df887ccb4b685fa1e7a7ed44a37e507f349cc027](https://github.com/meka-create/pokesleep-strategy/commit/df887ccb4b685fa1e7a7ed44a37e507f349cc027)、tree `dae6ce43d7759ef124b58c4e334ef2b1ff7ca226`。管理資料の統合後も、v202の正式製品基準はこのcommitとtreeを維持する。
+[正式公開先](https://meka-create.github.io/pokesleep-strategy/) ／ [製品PR #397](https://github.com/meka-create/pokesleep-strategy/pull/397) ／ [正式製品commit 12023bf9e15f613ff1e2559efa5c17b93efeb667](https://github.com/meka-create/pokesleep-strategy/commit/12023bf9e15f613ff1e2559efa5c17b93efeb667)、tree `0b86c6afe7e4d274748495b49e2872ab63a07745`。管理資料の統合でmain HEADが進んでも、v203の正式製品基準はこのcommitとtreeを維持する。
+
+application-version はv203、実行世代はv203/2、collectionVersion は2。Service Workerのキャッシュ名は `pokesleep-strategy-root-v203`。必須公開資産は91件、2,156,097 bytes。次回製品変更時の候補はv204。
 
 ## 通常保守の決定と次の案件
 
 - [保守22　週間編成のエナジー貢献度順表示](MAINTENANCE_22_DECISION_20261218.md) は調査・審議完了。ユーザー承認により実装見送り確定。必須残存工程なし。
 - [保守24　週間編成の現在時間帯カード強調表示](MAINTENANCE_24_COMPLETION_20261218.md) はv201で正式完了。採用済み作戦の現在枠を強調する。
 - [保守25　週間編成の現在時間帯カード強調デザイン改善](MAINTENANCE_25_COMPLETION_20261218.md) はv202で正式完了。保守24の対象・時刻判定を維持し、現在枠を空色の枠と上部の淡い青のグラデーションに変更した。
+- [保守26　個体計算修正](MAINTENANCE_26_COMPLETION_20261220.md) は個体詳細と編成評価の区別、表記揺れ、直接エナジーの端数処理、旧保存レベル互換性の4項目をv203で修正。管理記録の統合後、管理Workが最終確認と正式クローズを行う。
+- 保守27（通常保守候補）は旧UI・不要な表示処理の整理。準備画面でイベント未選択時に例外文が出る既存不具合も修正候補。範囲は別途決定し、調査・実装は未着手。今後のユーザー確認画像は正式root相当から共通タブを操作して撮影する。
 
 ### 保守23　ポケモンの新規追加・既存性能変更に関する標準実装手順確立
 
-23-A（新規追加経路）・23-A2（既存性能変更経路）は調査・管理審議・承認完了。23-Bで[正式標準手順](POKEMON_ADDITION_STANDARD.md)、参照先、検証チェックリスト、[再利用可能な依頼文](POKEMON_ADDITION_PROMPT.md)を整備した。統合後の最終確認・正式クローズ判定は管理Workが行う。
+23-A（新規追加経路）・23-A2（既存性能変更経路）は調査・管理審議・承認完了。23-Bで[正式標準手順](POKEMON_ADDITION_STANDARD.md)、参照先、検証チェックリスト、[再利用可能な依頼文](POKEMON_ADDITION_PROMPT.md)を整備した。統合後の最終確認・正式クローズ判定は管理Workが担当する。
 
-新規追加・既存性能変更はユーザーが任意に対象を指定した時に実施する。今回は管理資料のみで製品・試験変更なし。実際のポケモン追加・性能調整は行わず、正式安定版v201を維持する。
+新規追加・既存性能変更はユーザーが任意に対象を指定した時に実施する。保守23当時は管理資料のみを整備し、製品・試験の変更やポケモン追加・性能調整は行わず、正式安定版v201を維持した。
 
 ## 6大工程の完了時点と保守方針
 
