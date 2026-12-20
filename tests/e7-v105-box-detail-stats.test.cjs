@@ -88,8 +88,10 @@ test('v107 upstream PokemonIv source pinned/current contains the unchanged F1-B 
  // Static code contract copied from upstream source after independently checking
  // PokemonIv.ts @ 663bf018 and @ 26047ad8, identical git blob a74f573c.
  const rates=read('f1/f1-b-base-rates-v1.js');
- assert.match(rates,/Math\.min\(\.35,\.07\*/);
- assert.match(rates,/\.05\*\(\(options\.teammateHelpingBonusCount/);
+ assert.match(rates,/const speed=\.07\*\(total\('Helping Speed M'\)\+total\('Helping Speed S'\)\)/);
+ assert.match(rates,/Math\.min\(\.35,speed\+bonus\)/);
+ assert.match(rates,/bonus=detail\?0:\.05\*\(others\+Number\(helpingBonus\)\)/);
+ assert.match(rates,/helpSeconds\(options\.teammateHelpingBonusCount\?\?0\)/);
  assert.match(rates,/5\*Math\.max\(0,tr\.evolutionCount\)/);
  assert.match(rates,/6\*\(total\('Inventory Up L'\)/);
  assert.match(js,/const n=Math\.floor\(seconds\)/);

@@ -1,5 +1,5 @@
 /* E7 v105: read-only display values; pinned F1-B source and model.
-   Individual values assume zero energy, no camp, no teammate bonuses.
+   Individual values assume zero energy, no camp, no Helping Bonuses.
    Carry uses the current species/form baseline. The pinned upstream carries
    pre-v2.9.0 values, so their +5 per species evolution STAGE is a static
    source-version normalization, not a specimen's actual evolution history. */
@@ -27,11 +27,11 @@ function duration(seconds){
 async function calculate(item){
  try{
   const {snapshot,traits}=await sources();
-  const name=String(item?.pokemon||'').normalize('NFKC').trim();
+  const name=root.PokeF1LegalBuild.norm(item?.pokemon);
   const target=snapshot.targets.find(t=>t.name===name)||root.PokeF1LegalBuild.additionalForm(name);
   if(!target)return {helpTime:'F1対象外',carry:'F1対象外',state:'OUT_OF_SCOPE'};
   const result=root.PokeF1BaseRates.evaluate(item,snapshot,traits,{
-   goodCamp:false,teammateHelpingBonusCount:0
+   individualDetail:true
   });
   if(Number.isFinite(result.referenceHelpSeconds)&&result.referenceHelpSeconds>0&&
    Number.isSafeInteger(result.carryLimit)&&result.carryLimit>0)

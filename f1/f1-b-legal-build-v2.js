@@ -38,7 +38,9 @@
  });
  function mewSelection(value,dict){
   const label=norm(value).replace(/\s/g,'');
-  return label&&MEW_SKILL_KEYS.find(key=>norm(dict.mainSkills[key]).replace(/\s/g,'')===label);
+  if(!label)return;
+  const matches=MEW_SKILL_KEYS.filter(key=>norm(dict.mainSkills[key]).replace(/\s/g,'')===label);
+  if(matches.length===1)return matches[0];
  }
  const SPECIAL_FOODS=Object.freeze({
   'ミュウ':Object.freeze([
@@ -73,7 +75,8 @@
  ])]);
  const additionalForms=ADDITIONAL_FAMILIES.flat();
  function additionalForm(name){
-  return additionalForms.find(t=>t.name===norm(name))||null;
+  const key=norm(name);
+  return additionalForms.find(t=>t.name===key)||null;
  }
  function validateSource(snapshot){
   if(snapshot?.schema!==PIN.schema||
@@ -92,10 +95,15 @@
   if(SUBSKILL_KEYS.some(k=>!norm(dict.subskills[k]))||
      MEW_SKILL_KEYS.some(k=>!norm(dict.mainSkills[k])))
    throw error('LEGAL_RULE_DICTIONARY_DRIFT');
+  // Reject ambiguous lookup keys, including collisions with the added families.
+  for(const table of [dict.natures,dict.subskills,dict.ingredients,dict.mainSkills]){
+   const keys=Object.values(table).map(norm);
+   if(new Set(keys).size!==keys.length)throw error('DICTIONARIES');
+  }
   const byName=new Map(),bySource=new Set();
   for(const target of snapshot.targets){
    const n=norm(target?.name),p=target?.sourceProfile;
-   if(!n||byName.has(n)||!norm(target?.upstreamName)||
+   if(!n||byName.has(n)||additionalForms.some(t=>t.name===n)||!norm(target?.upstreamName)||
       bySource.has(target.upstreamName)||!Number.isInteger(target?.pokedexId)||
       target.pokedexId<=0||target.status!=='SOURCE_MAPPED_CALCULATION_BLOCKED'||
       !p||!Number.isFinite(p.frequency)||p.frequency<=0||
@@ -120,7 +128,7 @@
    if(typeof count!=='number'||count<=0)continue;
    const jp=dict.ingredients[ref.name];
    if(!norm(jp))return 'SOURCE_UNKNOWN';
-   allowed.push(jp);
+   allowed.push(norm(jp));
   }
   if(allowed.includes(food))return 'SOURCE_MATCH';
   return unknown?'SOURCE_UNKNOWN':'INVALID_FOOD';
@@ -128,7 +136,7 @@
  function specialFood(t,slot,food,dict){
   const pool=SPECIAL_FOODS[t.name][slot-1];
   for(const key of Object.keys(pool)){
-   if(dict.ingredients[key]===food&&pool[key]>0)return 'SOURCE_MATCH';
+   if(norm(dict.ingredients[key])===food&&pool[key]>0)return 'SOURCE_MATCH';
   }
   return 'INVALID_FOOD';
  }
@@ -161,7 +169,7 @@
   const knownNatures=new Set(Object.values(dict.natures).map(norm));
   const nature=knownNatures.has(norm(row.nature))?'SOURCE_MATCH':'INVALID_NATURE';
   add('nature',nature);
-  const allowedSubs=new Set(SUBSKILL_KEYS.map(key=>dict.subskills[key]));
+  const allowedSubs=new Set(SUBSKILL_KEYS.map(key=>norm(dict.subskills[key])));
   const observed=new Set();
   for(let i=0;i<SLOTS.length;i++){
    const key=SLOTS[i],value=norm(row[key]);
@@ -225,6 +233,6 @@
    calculation:'BLOCKED',userRowsRetained:false
   });
  }
- return Object.freeze({PIN,SUBSKILL_KEYS,MEW_SKILL_KEYS,MEW_RATES,mewSelection,SPECIAL_FOODS,
+ return Object.freeze({PIN,norm,SUBSKILL_KEYS,MEW_SKILL_KEYS,MEW_RATES,mewSelection,SPECIAL_FOODS,
   ADDITIONAL_FAMILIES,additionalForm,validateSource,auditBuild,auditRoster});
 });

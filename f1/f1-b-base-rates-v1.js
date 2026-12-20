@@ -85,16 +85,16 @@ function skillMax(skill){
  return 6;
 }
 function getIngredient(t,slot,jp,legalFood){
- const food=String(jp||'').normalize('NFKC').trim();
+ const food=legal.norm(jp);
  if(!food)return null;
  if(legalFood){
   for(const [code,count] of Object.entries(legal.SPECIAL_FOODS[t.name][slot-1]))
-   if(t.dictionaryIngredients[code]===food&&count>0)return {code,count};
+   if(legal.norm(t.dictionaryIngredients[code])===food&&count>0)return {code,count};
   return null;
  }
  for(const entry of [t.sourceProfile.ing1,t.sourceProfile.ing2,t.sourceProfile.ing3].slice(0,slot)){
   if(!entry||entry.name==='unknown'||!(entry['c'+slot]>0))continue;
-  if(t.dictionaryIngredients[entry.name]===food)return {code:entry.name,count:entry['c'+slot]};
+  if(legal.norm(t.dictionaryIngredients[entry.name])===food)return {code:entry.name,count:entry['c'+slot]};
  }
  return null;
 }
@@ -117,25 +117,32 @@ function evaluate(row,snapshot,traits,options={}){
  // CSV ribbon = sleeping hours, NOT the 0-4 ribbon tier in upstream PokemonIv.
  const ribbon=ribbonTier(row.ribbon);
  if(ribbon===null)return block('UNKNOWN_SLEEP_HOURS');
- const inverse=new Map(Object.entries(snapshot.dictionaries.natures).map(([code,jp])=>[jp,code]));
- const n=inverse.get(row.nature);if(!n)return block('NATURE_NOT_FOUND');
+ const inverse=new Map(Object.entries(snapshot.dictionaries.natures).map(([code,jp])=>[legal.norm(jp),code]));
+ const n=inverse.get(legal.norm(row.nature));if(!n)return block('NATURE_NOT_FOUND');
  if(row.mint&&neutral.includes(n))return block('MINT_ON_NEUTRAL_NATURE');
  // Toxicity form nature restrictions need dedicated verification to avoid false legality.
  if(t.upstreamName.startsWith('Toxtricity'))return block('TOXTRICITY_NATURE_FORM_UNMODELED');
- const names=Object.entries(snapshot.dictionaries.subskills).map(([code,jp])=>[jp,code]);
+ const names=Object.entries(snapshot.dictionaries.subskills).map(([code,jp])=>[legal.norm(jp),code]);
  const fromJapanese=new Map(names);
  const active=KEYS.filter((_,i)=>row.level>=LEVELS[i])
-  .map(k=>fromJapanese.get(row[k])).filter(Boolean);
+  .map(k=>fromJapanese.get(legal.norm(row[k]))).filter(Boolean);
  const total=key=>active.reduce((sum,x)=>sum+(ADD[x]||0)*(x===key?1:0),0);
- const helpingFactor=Math.min(.35,.07*(total('Helping Speed M')+total('Helping Speed S'))+
-  .05*((options.teammateHelpingBonusCount??0)+Number(active.includes('Helping Bonus'))));
+ const helpingBonus=active.includes('Helping Bonus');
+ const speed=.07*(total('Helping Speed M')+total('Helping Speed S'));
+ const detail=options.individualDetail===true;
+ const camp=!detail&&options.goodCamp;
  const speedNature=natureFactor(n,row.mint,'speed');
  const ri=tr.evolutionLeft;
  const ribbonFactor=RIBBON_FACTOR[ri]?.[ribbon];
  if(ribbonFactor===undefined)return block('RIBBON_FORM_UNKNOWN');
- const seconds=t.sourceProfile.frequency*
-  trunc4(((501-row.level)/500)*speedNature*ribbonFactor*(1-helpingFactor))/
-  (options.goodCamp?1.2:1);
+ const baseFactor=((501-row.level)/500)*speedNature*ribbonFactor;
+ function helpSeconds(others){
+  // Individual status excludes all Helping Bonuses. Teams count self once.
+  const bonus=detail?0:.05*(others+Number(helpingBonus));
+  return t.sourceProfile.frequency*trunc4(baseFactor*(1-Math.min(.35,speed+bonus)))/
+   (camp?1.2:1);
+ }
+ const seconds=helpSeconds(options.teammateHelpingBonusCount??0);
  const ingRate=trunc4(t.sourceProfile.ingredientRate/100*
   natureFactor(n,row.mint,'ingredient')*
   (1+.18*(total('Ingredient Finder M')+total('Ingredient Finder S'))));
@@ -155,7 +162,7 @@ function evaluate(row,snapshot,traits,options={}){
  const baseCarryLimit=t.sourceProfile.carryLimit+
   5*Math.max(0,tr.evolutionCount)+ribbonBonus[ribbon]+
   6*(total('Inventory Up L')+total('Inventory Up M')+total('Inventory Up S'));
- const carry=options.goodCamp?Math.ceil(baseCarryLimit*6/5):baseCarryLimit;
+ const carry=camp?Math.ceil(baseCarryLimit*6/5):baseCarryLimit;
  const berry=(t.specialty==='Berries'||t.specialty==='All'?2:1)+
   Number(active.includes('Berry Finding S'));
  const slots=[],special=!!legal.SPECIAL_FOODS[t.name];
@@ -185,6 +192,9 @@ function evaluate(row,snapshot,traits,options={}){
   // Values below are per completed normal help at fixed 0-energy frequency.
   // Never multiply by 24h here: energy, fullness, sleep/tap cycles are separate.
   referenceHelpSeconds:seconds,
+  // Reuse the verified build for the five roster profiles. No cross-row cache.
+  ...(options.rosterProfiles===true&&!detail?{helpingBonus,
+   teamSeconds:Object.freeze([0,1,2,3,4].map(helpSeconds))}:{}),
   ingredientProbabilityPerHelp:ingRate,
   berryProbabilityPerHelp:1-ingRate,
   mainSkillProbabilityPerEligibleHelp:skillRate,

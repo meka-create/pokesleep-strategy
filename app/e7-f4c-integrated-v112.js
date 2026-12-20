@@ -5,7 +5,7 @@
 (function(root){'use strict';
 const doc=root.document,q=id=>doc.getElementById(id);
 const store=root.PokeF4CRealStoreV112,mid=root.PokeF5MidweekV119;
-const generation='v202/2',reloadMessage='更新を確認できません。すべての作戦室を閉じてから開き直してください。';
+const generation='v203/2',reloadMessage='更新を確認できません。すべての作戦室を閉じてから開き直してください。';
 if(![store,mid,root.PokeCollection,root.PokeF4CAutoV112,root.PokeM1LiteEnergyV128]
  .every(api=>api?.generation===generation)||
  root.frameElement?.id==='view-plan'&&root.parent.strategyGeneration!==generation){
@@ -599,11 +599,11 @@ function drawReview(){
  if(note&&draft.officialEffectsExcluded)
   note.append(textNode('p','未確認のイベント効果あり','forecast-warning'));
  if(note&&draft.slots.some(slot=>slot.slot==='sleep'&&
-  slot.team.some(id=>itemAt(Number(id.slice(1)))?.pokemon==='ダークライ')))
+  slot.team.some(id=>deps.legal.norm(itemAt(Number(id.slice(1)))?.pokemon)==='ダークライ')))
   note.append(textNode('p','ダークライのげんき低下は未評価','forecast-warning'));
  const unmodeled={'フワライド':'たくわえる','メタモン':'へんしん','トゲキッス':'ゆびをふる'};
  const present=new Set(draft.slots.flatMap(slot=>slot.team.map(id=>
-  unmodeled[itemAt(Number(id.slice(1)))?.pokemon])).filter(Boolean));
+  unmodeled[deps.legal.norm(itemAt(Number(id.slice(1)))?.pokemon)])).filter(Boolean));
  if(note&&present.size)note.append(textNode('p',[...present].join('・')+'は予測に未反映','forecast-warning'));
  const adopt=q('review-adopt');
  adopt.disabled=false;
@@ -1478,9 +1478,11 @@ function drawSleep(){
  root.PokeSprite?.enhance(target);
  const c=sleepContext();
  const days=sleepSnapshotCurrent(c)?deps.weekClock.editableSleepDays(c.clock):[];
+ const ineligible=chosen&&s.eligible&&chosen.some(i=>!s.eligible.has(i));
  if(chosen&&days.includes(sleepDay)&&s.eligible&&
-  !deps.skillValues.legalSpecialTeam(chosen.map(i=>s.eligible.get(i)))){
-  const notice=textNode('p','特別なポケモンが複数います。1匹までに変更してください。','hint');
+  (ineligible||!deps.skillValues.legalSpecialTeam(chosen.map(i=>s.eligible.get(i))))){
+  const notice=textNode('p',ineligible?'計算対象外の個体を外してください。':
+   '特別なポケモンが複数います。1匹までに変更してください。','hint');
   notice.style.gridColumn='1 / -1';
   target.append(notice);
  }

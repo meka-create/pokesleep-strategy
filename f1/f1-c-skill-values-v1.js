@@ -78,7 +78,10 @@
   const [lo,hi]=RANDOM_CHARGE[level-1];
   let result=0;
   for(let i=0;i<=150;i++)
-   result+=Math.ceil((lo+(hi-lo)*i/150)*(1+fieldBonusPercent/100));
+   // Largest integer numerator is 150 * 6424 * 200. Round each roll.
+   result+=Number.isInteger(fieldBonusPercent)?
+    Math.ceil(((150-i)*lo+i*hi)*(100+fieldBonusPercent)/15000):
+    Math.ceil((lo+(hi-lo)*i/150)*(1+fieldBonusPercent/100));
   return result/151;
  }
  function skillValue(skill,level,options={}){
@@ -108,7 +111,8 @@
   if(skill.startsWith('Charge Strength ')){
    const notes=skill.includes('Bad Dreams')?['PARTIAL_NIGHTMARE_TEAM_ENERGY_COST_UNMODELED']:[];
    return output(skill,level,notes.length?'PARTIAL_SIDE_EFFECT_UNMODELED':'BASE_VALUE_ONLY',
-    'ENERGY_PER_ACTIVATION',Math.ceil(raw*(1+bonus/100)),notes);
+    'ENERGY_PER_ACTIVATION',Number.isInteger(bonus)?
+     Math.ceil(raw*(100+bonus)/100):Math.ceil(raw*(1+bonus/100)),notes);
   }
   const note=[];
   if(skill==='Energy for Everyone S (Berry Juice)')note.push('BERRY_JUICE_EXTRA_EFFECT_UNMODELED');
