@@ -1,12 +1,12 @@
 # ポケスリ作戦室・正式ロードマップ（2026-12-21 JST）
 
-**現行運用版・正式安定版はv205。直前の正式安定版はv204。** 6大工程はv200で6/6正式完了。保守28を正式公開し、Android実機受入の必須4/4 PASSを確認した。2026-12-21 JST、ユーザーの明示承認によりv205を正式安定版に確定した。
+**現行運用版・正式安定版はv206。直前の正式安定版はv205。** 6大工程はv200で6/6正式完了。保守22～29の管理を完了した。保守29の正式公開後、Android実機受入の必須3/3 PASSとユーザーの明示承認により、2026-12-21 JSTにv206を正式安定版に確定した。
 
-[正式公開先](https://meka-create.github.io/pokesleep-strategy/) ／ [製品PR #401](https://github.com/meka-create/pokesleep-strategy/pull/401) ／ [正式製品commit 30a05d16ec3dafd44fbfe1e5b848bf43a9e9c492](https://github.com/meka-create/pokesleep-strategy/commit/30a05d16ec3dafd44fbfe1e5b848bf43a9e9c492)。独立検証済みC1固定候補 `c64d7a921d010f7cd7eeecdd3a4660903bfafb44` と正式製品のtreeはともに `ca7af143da3b4727b0b72890faedcac4e0f93b90`。管理資料の統合後もこの正式製品基準を維持する。
+[正式公開先](https://meka-create.github.io/pokesleep-strategy/) ／ [製品PR #403](https://github.com/meka-create/pokesleep-strategy/pull/403) ／ [正式製品commit 9ffb84d7e1a8d180eb10b206dcef6bdb474a2bfa](https://github.com/meka-create/pokesleep-strategy/commit/9ffb84d7e1a8d180eb10b206dcef6bdb474a2bfa)。独立検証済み固定候補 `b12e3da2e1d1fc6f3b7a259d83986d60c5848123` と正式製品のtreeはともに `54f291676ce480af1bc30e871d492daf88ccf499`。管理資料の統合後もこの正式製品基準を維持する。
 
-application-version はv205、実行世代はv205/2、collectionVersion は2。Service Workerのキャッシュ名は `pokesleep-strategy-root-v205`。必須公開資産は90件、2,113,315 bytes。
+application-version はv206、実行世代はv206/2、collectionVersion は2。Service Workerのキャッシュ名は `pokesleep-strategy-root-v206`。必須公開資産は90件、2,115,082 bytes。
 
-## 通常保守の決定と次の案件
+## 通常保守の決定と運用状況
 
 - [保守22　週間編成のエナジー貢献度順表示](MAINTENANCE_22_DECISION_20261218.md) は調査・審議完了。ユーザー承認により実装見送り確定。必須残存工程なし。
 - [保守24　週間編成の現在時間帯カード強調表示](MAINTENANCE_24_COMPLETION_20261218.md) はv201で正式完了。採用済み作戦の現在枠を強調する。
@@ -14,10 +14,11 @@ application-version はv205、実行世代はv205/2、collectionVersion は2。S
 - [保守26　個体計算修正](MAINTENANCE_26_COMPLETION_20261220.md) は個体詳細と編成評価の区別、表記揺れ、直接エナジーの端数処理、旧保存レベル互換性の4項目をv203で修正し、正式完了。
 - [保守27　旧UI整理・初期化障害時の保存保護](MAINTENANCE_27_COMPLETION_20261221.md) はv204で正式公開・実機受入完了。保守26から引き継いだ準備タブのイベント未選択時の例外表示も解消した。確認画像は正式root相当から共通タブを操作して撮影する。
 - [保守28　月曜早朝の朝食調理状態対応・作戦提案／再提案改善](MAINTENANCE_28_COMPLETION_20261221.md) はv205で正式完了。月曜04:00以上07:30未満の初回提案・再提案で「調理前／調理済」を選べる。採用後の在庫再保存を条件に調理済へ変更し、朝食予測の二重計上を防いで朝編成を再最適化する。パーティ評価は07:30開始を維持。既存保存・UIを保護し、準備スキル実績の継承と空欄確定時の直前値復元を改善した。保守28の追加必須修正・追加必須検証は各0件。
+- [保守29　実績入力済みイベントの削除不具合修正](MAINTENANCE_29_COMPLETION_20261221.md) はv206で正式完了。保守28-Eで発見したM28-E-I01を正式解消した。実績（actual-skills）専用の削除前検査で過去分を含む正規version 1・2・3に対応。不正な実績は専用メッセージで削除を中止し、他イベント・BOX・個体台帳を保護する。保存から削除までの正式回帰試験を追加し、保存形式・計算処理・既存UIを維持した。
 
-### 次回　保守29　実績入力済みイベントの削除不具合修正
+### 保守29完了後の通常保守運用
 
-**対応決定済み・未着手。次回製品バージョン候補はv206。** 保守28-Eで発見したM28-E-I01（重大度中）は、通常操作で準備スキル実績を入力するとイベント削除を拒否する既存不具合。v204・v205双方で再現し、保存消失は確認されていない。保守28では未修正。ユーザー承認により保守29で限定修正する。
+保守29の追加必須修正・追加必須検証は各0件。現在、着手必須の新規開発案件はない。次回保守番号候補は保守30、次回製品バージョン候補はv207。案件は未登録で、ユーザーから改修要望、不具合報告、ポケモン追加・既存性能変更依頼等を受けた際に管理Workが調査・審議して決定する。
 
 ### 保守23　ポケモンの新規追加・既存性能変更に関する標準実装手順確立
 
