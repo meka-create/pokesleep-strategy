@@ -182,3 +182,81 @@ test('E7 v78 Chromium: delete event without deleting another event in the same w
  [path.resolve(__dirname,'preview_browser_e7_v71.py')],
  {cwd:path.resolve(__dirname,'..'),stdio:'pipe',timeout:175000});
 });
+
+const skills=vm.runInNewContext(read('../f4/f4-c-real-storage-v112.js')+'\nPokeF4CRealStoreV112');
+const weekStart='2026-11-16',eventId='manual:'+weekStart,owner={weekStart,eventId};
+const selection={weekStart,id:eventId},actual=skills.key('actual-skills',weekStart,eventId);
+const inventorySavedAt=weekStart+'T06:00:00+09:00';
+const revisions={conditionRevision:'f4b-conditions',inventoryRevision:'e2:'+inventorySavedAt};
+const timeline='pokesleep-strategy-u2-e2-v1:'+weekStart+':'+encodeURIComponent(eventId)+':timeline';
+function actualStore(){
+ const s=storage({...record(eventId,weekStart),...record('other',weekStart),...record('past'),
+  [SELECTED]:JSON.stringify(selection),
+  [timeline]:JSON.stringify({...owner,version:2,currentInventory:{
+   savedAt:inventorySavedAt,revision:revisions.inventoryRevision,values:{とくせんリンゴ:60}}}),
+  [skills.LEDGER]:'untouched'});
+ const context={...owner,...revisions,status:'CONTEXT_READY',inventorySavedAt,
+  clock:{phase:'DURING',asOf:weekStart+'T06:05:00+09:00',
+   windows:[{startsAt:weekStart+'T04:00:00+09:00',endsAt:weekStart+'T07:30:00+09:00'}]}};
+ assert.equal(skills.saveSkills(s,context,{potExtra:17,tastyExtra:null},['potExtra']).status,'SAVED');
+ assert.equal(JSON.parse(s.getItem(actual)).origins.potExtra.value,17);
+ return s;
+}
+test('M29: saveSkills output participates in exact event deletion without conversion',()=>{
+ const e=engine(),s=actualStore(),before=values(s);
+ const snapshot=e.snapshot(s,selection,{requireSelected:true});
+ assert.deepEqual(values(s),before);
+ e.remove(s,snapshot);
+ assert.deepEqual(values(s),{...record('other',weekStart),...record('past'),[skills.LEDGER]:'untouched'});
+});
+test('M29: historical actual skills, automatic observations and empty origins remain deletable',()=>{
+ const e=engine(),legacy={...owner,...revisions,potExtra:0,tastyExtra:70};
+ const current={...owner,version:3,conditionRevision:'older'};
+ const r={at:inventorySavedAt,inventoryRevision:'old',value:0,auto:true};
+ for(const data of [{...legacy,version:1},{...legacy,version:2,inventorySavedAt,potExtra:null},
+  {...legacy,version:2,inventorySavedAt:null,tastyExtra:null},
+  {...current,origins:{}},{...current,origins:{tastyExtra:r}},
+  {...current,origins:{potExtra:{...r,legacy:true,value:200},tastyExtra:{...r,at:'2026-11-18T05:00:00Z'}}}]){
+  const s=actualStore();
+  s.setItem(actual,JSON.stringify(data));
+  e.remove(s,e.snapshot(s,selection));
+  assert.equal(s.getItem(actual),null);
+ }
+});
+test('M29: invalid actual skills fail closed with a specific message',()=>{
+ const e=engine(),s=actualStore(),data=JSON.parse(s.getItem(actual)),r=data.origins.potExtra;
+ const invalid=[
+  {...data,eventId:'other'},{...data,weekStart:WEEK},
+  {...data,version:4},{...data,origins:undefined},{...data,origins:[]},
+  {...owner,...revisions,version:1,potExtra:1},
+  {...owner,...revisions,version:2,inventorySavedAt,potExtra:null,tastyExtra:71},
+  ...[{value:-1},{value:201},{value:'17'},{auto:1},{at:'invalid'},{at:'2026-11-17T06:00'},{at:'2026-11-23T04:00:00+09:00'},
+   {inventoryRevision:null}].map(change=>({...data,origins:{potExtra:{...r,...change}}}))
+ ];
+ for(const raw of ['{','null','[]',...invalid.map(v=>JSON.stringify(v))]){
+  s.setItem(actual,raw);
+  const before=values(s);
+  assert.throws(()=>e.snapshot(s,selection),/準備スキルの実績データ.*削除を中止/);
+  assert.deepEqual(values(s),before);
+ }
+});
+test('M29: reject actual skill changes during confirmation and restore raw bytes after failure',()=>{
+ const e=engine();
+ for(const change of ['add','remove','edit']){
+  const s=actualStore(),raw=s.getItem(actual);
+  if(change==='add')s.removeItem(actual);
+  const snap=e.snapshot(s,selection);
+  if(change==='remove')s.removeItem(actual);
+  else s.setItem(actual,change==='add'?raw:raw.replace('"value":17','"value":18'));
+  const changed=values(s);
+  assert.throws(()=>e.remove(s,snap),/変更/);
+  assert.deepEqual(values(s),changed);
+ }
+ const s=actualStore(),before=values(s),remove=s.removeItem;
+ s.removeItem=k=>{
+  if(k===timeline)throw Error('inventory removal failed');
+  remove(k);
+ };
+ assert.throws(()=>e.remove(s,e.snapshot(s,selection)),/元の保存内容を復元/);
+ assert.deepEqual(values(s),before);
+});
