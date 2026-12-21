@@ -21,4 +21,4 @@
 #f5-breakfast-status button[aria-pressed="true"]{color:#ffe5b4}
 #f5-breakfast-status button[aria-pressed="true"]::before{content:"";position:absolute;inset:9px 2px;z-index:-1;border:1px solid #d8ad69;border-radius:6px;background:#554a39}
 #f5-breakfast-status button:focus-visible{outline:2px solid var(--gold);outline-offset:-3px}
-#week-content #e3-primary:has(#f5-breakfast-control:not([hidden])){flex-wrap:wrap;row-gap:1px}
+#week-content #e3-primary:has(#f5-breakfast-control:not([hidden])){flex-wrap:wrap;row-gap:7px}
