@@ -20,6 +20,32 @@ function valid(selection){
 }
 function same(a,b){return !!a&&a.id===b.id&&a.weekStart===b.weekStart;}
 function readJSON(raw){try{return JSON.parse(raw);}catch(e){throw Error('保存内容が壊れています。削除を中止しました。');}}
+// Validate the stored observation, independent of today's inventory and meal window.
+function validActualSkills(raw,week,id){
+ let data;
+ try{data=JSON.parse(raw);}catch{return false;}
+ if(data?.weekStart!==week||data.eventId!==id||typeof data.conditionRevision!=='string')return false;
+ // Match the explicit-offset inventory timestamps accepted by E1 instantMs.
+ const INSTANT_RE = /^\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d{1,3})?)?(?:Z|[+-](?:0\d|1\d|2[0-3]):[0-5]\d)$/;
+ const timestamp=v=>typeof v==='string'&&INSTANT_RE.test(v)?Date.parse(v):NaN;
+ const limits={potExtra:200,tastyExtra:70};
+ const inRange=(key,value)=>Number.isSafeInteger(value)&&value>=0&&value<=limits[key];
+ if(data.version===1||data.version===2){
+  if(typeof data.inventoryRevision!=='string')return false;
+  if(data.version===2&&data.inventorySavedAt!==null&&
+     !Number.isFinite(timestamp(data.inventorySavedAt)))return false;
+  return Object.keys(limits).every(key=>inRange(key,data[key])||data.version===2&&data[key]===null);
+ }
+ const {origins}=data;
+ if(data.version!==3||!origins||typeof origins!=='object'||Array.isArray(origins))return false;
+ const start=Date.parse(week+'T04:00:00+09:00');
+ return Object.entries(origins).every(([key,r])=>{
+  if(!Object.hasOwn(limits,key)||!inRange(key,r?.value))return false;
+  const at=timestamp(r.at);
+  return start<=at&&at<start+7*86400000&&typeof r.inventoryRevision==='string'&&
+   typeof r.auto==='boolean'&&(!Object.hasOwn(r,'legacy')||r.legacy===true);
+ });
+}
 function snapshot(storage,selection,{requireSelected=false}={}){
  if(!valid(selection))throw Error('削除対象のイベントを特定できません。');
  const week=selection.weekStart,id=selection.id,encoded=encodeURIComponent(id);
@@ -33,6 +59,12 @@ function snapshot(storage,selection,{requireSelected=false}={}){
  for(const key of sidecars){
   const raw=storage.getItem(key);
   if(raw===null)continue;
+  if(key.startsWith(F4C+'actual-skills:')){
+   if(!validActualSkills(raw,week,id))
+    throw Error('準備スキルの実績データを確認できません。データ保護のため削除を中止しました。');
+   keys.push(key);values[key]=raw;
+   continue;
+  }
   const data=readJSON(raw);
   if(data?.weekStart!==week||data?.eventId!==id||
    (key.startsWith(F5)?

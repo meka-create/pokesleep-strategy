@@ -1,5 +1,5 @@
 /* App shell and versioned offline assets for the official project root. */
-const CACHE='pokesleep-strategy-root-v205';
+const CACHE='pokesleep-strategy-root-v206';
 const IMAGE_FILES=Array.from({length:20},(_,i)=>
  'assets/ingredients/ingredient-'+String(i+1).padStart(2,'0')+'.png');
 const APP_FILES=[
@@ -102,7 +102,7 @@ self.addEventListener('fetch',event=>{
 
 self.addEventListener('message', event => {
  if(event.data?.type==='strategy-generation'){
-  event.ports[0]?.postMessage('v205/2');
+  event.ports[0]?.postMessage('v206/2');
   return;
  }
  if (event.data?.type !== 'retire-legacy-cache' || !event.source?.url) return;
