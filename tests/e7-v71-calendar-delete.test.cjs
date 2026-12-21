@@ -189,16 +189,19 @@ const selection={weekStart,id:eventId},actual=skills.key('actual-skills',weekSta
 const inventorySavedAt=weekStart+'T06:00:00+09:00';
 const revisions={conditionRevision:'f4b-conditions',inventoryRevision:'e2:'+inventorySavedAt};
 const timeline='pokesleep-strategy-u2-e2-v1:'+weekStart+':'+encodeURIComponent(eventId)+':timeline';
-function actualStore(){
- const s=storage({...record(eventId,weekStart),...record('other',weekStart),...record('past'),
+const actualContext={...owner,...revisions,status:'CONTEXT_READY',inventorySavedAt,
+  clock:{phase:'DURING',asOf:weekStart+'T06:05:00+09:00',
+   windows:[{startsAt:weekStart+'T04:00:00+09:00',endsAt:weekStart+'T07:30:00+09:00'}]}};
+function actualBase(){
+ return storage({...record(eventId,weekStart),...record('other',weekStart),...record('past'),
   [SELECTED]:JSON.stringify(selection),
   [timeline]:JSON.stringify({...owner,version:2,currentInventory:{
    savedAt:inventorySavedAt,revision:revisions.inventoryRevision,values:{とくせんリンゴ:60}}}),
   [skills.LEDGER]:'untouched'});
- const context={...owner,...revisions,status:'CONTEXT_READY',inventorySavedAt,
-  clock:{phase:'DURING',asOf:weekStart+'T06:05:00+09:00',
-   windows:[{startsAt:weekStart+'T04:00:00+09:00',endsAt:weekStart+'T07:30:00+09:00'}]}};
- assert.equal(skills.saveSkills(s,context,{potExtra:17,tastyExtra:null},['potExtra']).status,'SAVED');
+}
+function actualStore(){
+ const s=actualBase();
+ assert.equal(skills.saveSkills(s,actualContext,{potExtra:17,tastyExtra:null},['potExtra']).status,'SAVED');
  assert.equal(JSON.parse(s.getItem(actual)).origins.potExtra.value,17);
  return s;
 }
@@ -259,4 +262,52 @@ test('M29: reject actual skill changes during confirmation and restore raw bytes
  };
  assert.throws(()=>e.remove(s,e.snapshot(s,selection)),/元の保存内容を復元/);
  assert.deepEqual(values(s),before);
+});
+
+// One raw record per row: current manual input and ownership-safe deletion
+// intentionally have different acceptance rules. Only the writer row calls saveSkills.
+test('actual-skills contract: manual read, retained origins and deletion on the same bytes',()=>{
+ const deletion=engine();
+ const v1={...owner,...revisions,version:1,potExtra:0,tastyExtra:35};
+ const v2={...v1,version:2,inventorySavedAt};
+ const earlier=weekStart+'T05:50:00+09:00';
+ const past={value:0,at:earlier,inventoryRevision:'previous',auto:false};
+ const v3={...owner,version:3,conditionRevision:revisions.conditionRevision,origins:{potExtra:past}};
+ const manual={value:17,at:inventorySavedAt,inventoryRevision:revisions.inventoryRevision,auto:false};
+ const mixed={potExtra:{...manual,value:0,legacy:true},tastyExtra:{...manual,value:35,auto:true}};
+ const cases=[
+  // label, stored record (null = untouched writer output), manual pair, origins, deletable
+  ['v1 initial zero',v1,[null,35],{},true],
+  ['v2 explicit zero',v2,[0,35],{},true],
+  ['v2 blank',{...v2,tastyExtra:null},[0,null],{},true],
+  ['v2 stale time',{...v2,inventorySavedAt:earlier},[null,null],{},true],
+  ['v2 stale revision',{...v2,inventoryRevision:'previous'},[null,null],{},true],
+  ['current writer',null,[17,null],{potExtra:manual},true],
+  ['v3 past observation',v3,[null,null],{potExtra:past},true],
+  ['v3 legacy zero and automatic',{...v3,origins:mixed},[0,null],mixed,true],
+  ['v3 previous conditions',{...v3,origins:{potExtra:manual},conditionRevision:'previous'},[null,null],{},true],
+  ['unsupported version',{...v3,version:4},[null,null],{},false],
+  ['wrong event',{...v2,eventId:'other'},[null,null],{},false]
+ ];
+ for(const [label,input,pair,origins,deletable] of cases){
+  const s=input===null?actualStore():actualBase();
+  if(input!==null)s.setItem(actual,JSON.stringify(input));
+  const before=values(s);
+  const {potExtra,tastyExtra}=skills.readSkills(s,actualContext);
+  assert.deepEqual([potExtra,tastyExtra],pair,label+' readSkills');
+  assert.deepEqual(structuredClone(skills.readSkillOrigins(s,actualContext)),origins,label+' origins');
+  assert.deepEqual(values(s),before,label+' read changed storage');
+  const snapshot=()=>deletion.snapshot(s,selection,{requireSelected:true});
+  if(!deletable){
+   assert.throws(snapshot,/準備スキルの実績データ/,label);
+   assert.deepEqual(values(s),before,label+' rejected deletion');
+   continue;
+  }
+  let target;
+  assert.doesNotThrow(()=>{target=snapshot();},label+' snapshot');
+  assert.deepEqual(values(s),before,label+' snapshot changed storage');
+  assert.doesNotThrow(()=>deletion.remove(s,target),label+' remove');
+  assert.deepEqual(values(s),{...record('other',weekStart),...record('past'),
+   [skills.LEDGER]:'untouched'},label+' remaining storage');
+ }
 });
