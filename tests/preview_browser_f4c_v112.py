@@ -1063,7 +1063,14 @@ def main():
             assert ex_page.locator('#m5-pot-control').is_visible()
             ex_page.goto(BASE.replace('2026-11-16T00:10','2026-11-16T04:00'),wait_until='domcontentloaded')
             ex_page.locator('#week-plan-body').wait_for(state='visible')
-            assert not ex_page.locator('#e3-next').is_visible()
+            # The opening control is independent of the input-change dot.
+            expect(ex_page.locator('#e3-next[data-action="F5_REPROPOSE"]')).to_be_visible()
+            wait_difference(ex_page,False)
+            breakfast=ex_page.get_by_role('group',name='月曜の朝食')
+            breakfast.get_by_role('button',name='調理済').click()
+            expect(ex_page.locator('#e3-next')).to_be_disabled()
+            expect(ex_page.locator('#e3-warning')).to_contain_text('現在庫を保存')
+            breakfast.get_by_role('button',name='調理前').click()
             ex_page.locator('#m5-prep-skills-open').click()
             assert ex_page.locator('#m5-current-pot-extra').input_value()==''
             assert ex_page.locator('#m5-current-tasty-extra').input_value()==''
@@ -1138,14 +1145,27 @@ def main():
             ex_input.fill('')
             ex_input.press('Enter')
             ex_open.click()
-            assert ex_input.input_value()==ex_tasty.input_value()==''
+            assert ex_input.input_value()=='0' and ex_tasty.input_value()==''
             origins_key='pokesleep-strategy-f4c-v112:actual-skills:'+week+':'+quote(event_id,safe="~!*'()-._")
             observed=ex_page.evaluate('k=>JSON.parse(localStorage.getItem(k)).origins.potExtra',origins_key)
-            assert observed['value']==0 and observed['auto'] is True
+            assert observed['value']==0 and observed['auto'] is False
             assert observed['at']=='2026-11-18T13:35:00+09:00'
             # M15-E: no reset/discard control; clearing an editor retains its origin.
             assert ex_pop.locator('button').count()==0
             assert ex_page.evaluate('k=>JSON.parse(localStorage.getItem(k)).origins.potExtra',origins_key)==observed
+            # A temporary blank must allow replacement, and committed blanks
+            # restore the latest value without creating a new observation.
+            ex_tasty.fill('20')
+            ex_tasty.press('Tab')
+            ex_tasty.fill('')
+            assert ex_tasty.input_value()==''
+            ex_tasty.fill('10')
+            ex_input.click()
+            kept=ex_page.evaluate('k=>localStorage.getItem(k)',origins_key)
+            ex_tasty.fill('')
+            ex_input.click()
+            assert ex_tasty.input_value()=='10'
+            assert ex_page.evaluate('k=>localStorage.getItem(k)',origins_key)==kept
             ex_tasty.fill('35')
             ex_tasty.press('Enter')
             ex_open.click()
@@ -1339,7 +1359,7 @@ def main():
         option=morning.get_by_role('group',name='月曜の朝食')
         option.wait_for(state='visible')
         propose=morning.locator('#e3-next[data-action="F4C_PROPOSE"]:not([disabled])')
-        uncooked=option.get_by_role('button',name='未調理')
+        uncooked=option.get_by_role('button',name='調理前')
         cooked=option.get_by_role('button',name='調理済')
         expect(uncooked).to_have_attribute('aria-pressed','true')
         expect(propose).to_be_enabled()
@@ -1349,7 +1369,11 @@ def main():
             first,last=uncooked.bounding_box(),cooked.bounding_box()
             assert first['width']==last['width'] and first['height']==last['height']>=44
             assert first['y']==last['y'] and outer['x']>=0 and outer['x']+outer['width']<=width
-            assert morning.locator('#f5-breakfast-control + #e3-next').is_visible()
+            action=morning.locator('#f5-breakfast-control ~ #e3-next')
+            assert action.is_visible()
+            rect=action.bounding_box()
+            assert first['y']+first['height']<=rect['y'] and rect['height']>=44
+            assert rect['x']>=0 and rect['x']+rect['width']<=width
         cooked.click()
         morning.locator('#m5-prep-skills-open').click()
         morning.locator('#m5-current-pot-extra').fill('0')
@@ -1425,7 +1449,7 @@ def main():
         morning.goto(origin+'/?tab=plan&previewNow='+('2026-11-16T07:40'),wait_until='domcontentloaded')
         repropose=same_anchor.locator('#e3-next[data-action="F5_REPROPOSE"]')
         expect(same_anchor.locator('#week-plan-body')).to_be_visible()
-        for control,value,needed in [('tasty','16',True),('tasty','15',False),('pot','',True),('pot','0',False)]:
+        for control,value,needed in [('tasty','16',True),('tasty','15',False),('pot','',False),('pot','1',True),('pot','0',False)]:
             same_anchor.locator('#m5-prep-skills-open').click()
             field=same_anchor.locator('#m5-current-'+control+'-extra')
             field.fill(value)
@@ -1435,13 +1459,23 @@ def main():
                 expect(repropose).to_be_visible()
             else:
                 expect(repropose).to_be_hidden()
-        print('F-I02 Chromium: revision-only with manual 0/15, reload, real value/auto edits PASS')
+        print('F-I02 Chromium: revision-only with manual 0/15, reload, real value/blank edits PASS')
         same_anchor.locator('#m5-prep-skills-open').click()
         same_anchor.locator('#m5-current-pot-extra').fill('')
         same_anchor.locator('#m5-current-pot-extra').press('Enter')
         same_anchor.locator('#m5-prep-skills-open').click()
         same_anchor.locator('#m5-current-tasty-extra').fill('')
         same_anchor.locator('#m5-current-tasty-extra').press('Enter')
+        assert morning.evaluate('k=>localStorage.getItem(k)',actual_key)==actual_before
+        expect(repropose).to_be_hidden()
+        # Existing v3 auto records remain readable even though clearing the
+        # current editor no longer creates them.
+        morning.evaluate('''k=>{
+          const record=JSON.parse(localStorage.getItem(k));
+          for(const v of Object.values(record.origins))v.auto=true;
+          localStorage.setItem(k,JSON.stringify(record));
+        }''',actual_key)
+        morning.reload(wait_until='domcontentloaded')
         same_anchor.locator('#e3-next[data-action="F5_REPROPOSE"]:not([disabled])').click()
         same_anchor.locator('#review-dialog').wait_for(state='visible',timeout=30000)
         same_anchor.locator('#review-adopt').click()
@@ -1454,9 +1488,9 @@ def main():
         assert morning.evaluate('k=>JSON.parse(localStorage.getItem(k))',timeline_key)['currentInventory']==start_inventory['currentInventory']
         morning.evaluate('k=>localStorage.removeItem(k)',breakfast_key)
         option=same_anchor.get_by_role('group',name='月曜の朝食')
-        uncooked=option.get_by_role('button',name='未調理')
+        uncooked=option.get_by_role('button',name='調理前')
         propose=same_anchor.locator('#e3-next[data-action="F4C_PROPOSE"]:not([disabled])')
-        for stamp,should_show in [('2026-11-16T07:29',False),('2026-11-16T07:30',True),
+        for stamp,should_show in [('2026-11-16T07:29',True),('2026-11-16T07:30',True),
                                   ('2026-11-16T12:00',False),('2026-11-17T07:40',False)]:
             morning.evaluate('''([key,stamp])=>{
               const record=JSON.parse(localStorage.getItem(key));
@@ -1468,6 +1502,14 @@ def main():
             propose.wait_for(state='visible')
             if should_show:
                 expect(uncooked).to_have_attribute('aria-pressed','true')
+                if stamp.endswith('07:29'):
+                    option.get_by_role('button',name='調理済').click()
+                    propose.click()
+                    review=same_anchor.locator('#review-dialog')
+                    expect(review.locator('[data-slot=morning] .meal')).to_have_text('調理済',timeout=30000)
+                    expect(review.locator('.forecast-heading')).to_contain_text('週間予測')
+                    review.locator('#review-cancel').click()
+                    assert morning.evaluate('k=>localStorage.getItem(k)',breakfast_key) is None
             else:
                 expect(option).to_be_hidden()
         breakfast_context.close()

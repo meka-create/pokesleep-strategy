@@ -6,7 +6,7 @@
 if(root.__e7ScreenPending&&!root.__e7PlanMounted)return;
 const doc=root.document,q=id=>doc.getElementById(id);
 const store=root.PokeF4CRealStoreV112,mid=root.PokeF5MidweekV119;
-const generation='v204/2',reloadMessage='更新を確認できません。すべての作戦室を閉じてから開き直してください。';
+const generation='v205/2',reloadMessage='更新を確認できません。すべての作戦室を閉じてから開き直してください。';
 if(![store,mid,root.PokeCollection,root.PokeF4CAutoV112,root.PokeM1LiteEnergyV128]
  .every(api=>api?.generation===generation)||
  root.frameElement?.id==='view-plan'&&root.parent.strategyGeneration!==generation){
@@ -46,27 +46,46 @@ const selected=()=>val('pokesleep-strategy-u3-e3-v1:selected');
  const skillField=buildSkillField();
  const breakfastControl=doc.createElement('div'),breakfastGroup=doc.createElement('div');
  const breakfastButtons=new Map();
- let breakfastScope=null,breakfastChoice='UNCOOKED';
+ let breakfastScope=null,breakfastChoice='UNCOOKED',observedPlan=null;
+ const earlyWindow=c=>c?.clock?.phase==='DURING'&&
+  Date.parse(c.clock.asOf)<Date.parse(c.clock.windows[1].startsAt);
+ function breakfastKey(c){
+  if(!skillScope(c))return null;
+  return JSON.stringify([skillScope(c),plan?.plan?.revision,earlyWindow(c)]);
+ }
+ function saveProof(c){
+  const p=plan?.plan;
+  if(!p||p.earlyBreakfast||!earlyWindow(c)||plan.frozen||!bound)return null;
+  try{
+   const keys=eventInputKeys(c);
+   const undo=raw(keys.undo),parsed=JSON.parse(undo);
+   if(undo!==null&&parsed===null)return null;
+   return mid.breakfastProof(c,p,val(keys.stock),parsed,
+    observedPlan?.raw===plan.revision?observedPlan.at:null);
+  }catch(_){return null;}
+ }
  breakfastControl.id='f5-breakfast-control';
  breakfastControl.hidden=true;
  breakfastGroup.id='f5-breakfast-status';
  breakfastGroup.setAttribute('role','group');breakfastGroup.setAttribute('aria-label','月曜の朝食');
  breakfastControl.append('月曜の朝食',breakfastGroup);
- for(const [value,label] of [['UNCOOKED','未調理'],['COOKED','調理済']]){
+ for(const [value,label] of [['UNCOOKED','調理前'],['COOKED','調理済']]){
   const button=doc.createElement('button');button.type='button';button.textContent=label;
   button.addEventListener('click',()=>{
    breakfastChoice=value;renderBreakfastButtons();
+   if(plan){error='';drawAdopted();}
   });
   breakfastButtons.set(value,button);breakfastGroup.append(button);
  }
- q('e3-next')?.before(breakfastControl);
+ q('e3-primary')?.prepend(breakfastControl);
  function renderBreakfastButtons(){
   for(const [value,button] of breakfastButtons){
    button.setAttribute('aria-pressed',String(value===breakfastChoice));button.disabled=pending;
   }
  }
  function showBreakfast(c,visible){
-  const scope=mid.canConfirmBreakfast(c?.clock,c?.inventorySavedAt)?skillScope(c):null;
+  const scope=visible&&(earlyWindow(c)||mid.canConfirmBreakfast(c?.clock,c?.inventorySavedAt))?
+   breakfastKey(c):null;
   if(scope!==breakfastScope)breakfastChoice='UNCOOKED';
   breakfastScope=scope;breakfastControl.hidden=!visible||!scope;
   renderBreakfastButtons();
@@ -183,7 +202,9 @@ const selected=()=>val('pokesleep-strategy-u3-e3-v1:selected');
   for(const key of keys){
    const input=field.inputs[key];
    if(!validSkillInput(input)){input.reportValidity();return false;}
-   next[key]=input.value===''?null:input.valueAsNumber;
+   // A blank actual keeps the current scoped value (including zero or auto).
+   // fillSkills restores it after commit without writing a new observation.
+   if(input.value!=='')next[key]=input.valueAsNumber;
   }
   const changed=keys.filter(k=>saved[k]!==next[k]);
   const result=changed.length?store.saveSkills(localStorage,c,next,changed):{status:'SAVED'};
@@ -235,7 +256,8 @@ const ctx=(storage=localStorage)=>{
   openingPotExtra:opening.potExtra,
   openingTastyExtra:opening.tastyExtra,
   actualSkillOrigins:store.readSkillOrigins(localStorage,c),
-  breakfastStatus:!breakfastControl.hidden&&breakfastScope===skillScope(c)?breakfastChoice:null};
+  breakfastStatus:!breakfastControl.hidden&&breakfastScope===breakfastKey(c)?breakfastChoice:null,
+   breakfastProof:breakfastChoice==='COOKED'?saveProof(c):null};
 };
 const textNode=(tag,txt,cl)=>{
  const e=doc.createElement(tag);if(txt!==undefined)e.textContent=txt;
@@ -258,6 +280,7 @@ function refusalMessage(result,action){
   FRESH_MIDWEEK_INVENTORY_REQUIRED:'現在庫の保存時刻・対象週を確認できません。'+recovery,
   F5_INVENTORY_WINDOW_CHANGED:inventory.WINDOW_CHANGED,
   F5_INVENTORY_PREDATES_ADOPTION:'前回の採用より古い在庫です。'+recovery,
+  F5_BREAKFAST_SAVE_REQUIRED:'朝食の調理後に、準備タブで現在庫を保存してください。',
   F5_BREAKFAST_STOCK_RECONFIRM_REQUIRED:'採用済みの食事分を在庫から差し引けません。'+recovery,
   F5_STOCK_INVALID:'食材在庫の内容を確認できません。'+recovery,
   F5_STOCK_OVER_CAPACITY:'食材在庫がバッグ容量を超えています。在庫とプレイヤー設定を確認してください。',
@@ -396,7 +419,7 @@ function altIndex(){
 }
 function altKey(idx=altIndex()){
  const sel=selected();
- if(!idx||!plan.slots[idx]?.recipeId||sel?.id!==data.eventId||sel.weekStart!==data.weekStart)return null;
+ if(!idx||idx===1&&plan.plan.earlyBreakfast||!plan.slots[idx]?.recipeId||sel?.id!==data.eventId||sel.weekStart!==data.weekStart)return null;
  const {player,fields,inventoryRevision,inventorySavedAt,conditionRevision}=data;
  return JSON.stringify([data.weekStart,data.eventId,idx,plan.plan.revision,inventoryRevision,inventorySavedAt,
   conditionRevision,player.pot,player.bag,player.bonuses[fields.field],fields]);
@@ -470,10 +493,11 @@ function drawSlots(parent,visible,day){
   }
   section.append(lineup);
   if(w.slot!=='sleep'){
+   const done=day===0&&w.slot==='morning'&&(visible===plan?plan.plan.earlyBreakfast:visible.earlyBreakfast);
    const name=w.recipeId?(known.get(w.recipeId)||'未照合レシピ'):
-    w.windowPhase==='PAST_FORECAST_ONLY'&&!w.teamIndices.length?'未評価':'料理なし';
+    done?'調理済':w.windowPhase==='PAST_FORECAST_ONLY'&&!w.teamIndices.length?'未評価':'料理なし';
    const notes=doc.createDocumentFragment();
-   if(!visible.history&&w.potChance>0){
+   if(!done&&!visible.history&&w.potChance>0){
     const pct=Math.round(w.potChance*100);
     notes.append(textNode('p',w.potChance===1?'鍋拡張が必要。調理前にゲーム内の容量を確認してください。':
      '鍋容量の成立見込み '+(pct===0?'1%未満':pct===100?'99%超':pct+'%')+'。容量不足ならこの料理を見送る想定。','hint'));
@@ -481,8 +505,9 @@ function drawSlots(parent,visible,day){
    // The meal clock can still point to yesterday's dinner in a past F5 window.
    // Only the adopted current recipe shares the alternative meal's exception.
    const index=1+day*4+offset;
-   const currentKey=parent===q('slots')&&visible===plan&&w.recipeId&&index===altIndex()?altKey(index):null;
-   if(currentKey||(w.windowPhase!=='PAST_FORECAST_ONLY'&&w.windowPhase!=='ACTIVE_REMAINDER')){
+   const current=parent===q('slots')&&visible===plan&&w.recipeId&&index===altIndex();
+   const currentKey=current?altKey(index):null;
+   if(currentKey||(current&&done)||(w.windowPhase!=='PAST_FORECAST_ONLY'&&w.windowPhase!=='ACTIVE_REMAINDER')){
      const after=reserve?.status==='RESERVES_READY'?
      reserve.afterByWindow[1+day*4+offset]:null;
     if(!after){
@@ -532,8 +557,8 @@ function viewForDraft(){
  if(!draft||!bound)return null;
  const ids=draft.slots.map(w=>({...w,
   teamIndices:w.team.map(s=>Number(s.slice(1)))}));
- if(!plan||draft.stage!=='F5_REMAINING_V119')return {slots:ids};
- return {slots:ids,plan:plan.plan,displayRoot:plan.displayRoot,protectedThrough:draft.anchorIndex};
+ if(!plan||draft.stage!=='F5_REMAINING_V119')return {slots:ids,earlyBreakfast:draft.earlyBreakfast};
+ return {slots:ids,earlyBreakfast:draft.earlyBreakfast,plan:plan.plan,displayRoot:plan.displayRoot,protectedThrough:draft.anchorIndex};
 }
 function eventReferenceNote(keys,previous=false){
  if(!Array.isArray(keys)||!keys.length)return '';
@@ -683,16 +708,25 @@ function drawAdopted(){
  placeWeekControls(true,true);
  const button=q('e3-next'),card=q('e3-primary');
  const showSkillControl=Boolean(bound&&skillScope(data));
- card.hidden=!stale;button.hidden=!stale;
- showBreakfast(data,false);
+ const choose=!!bound&&!plan.history&&!plan.frozen&&earlyWindow(data)&&!plan.plan.earlyBreakfast;
+ // A verified read is a lower bound for a replacement save only when
+ // this exact adoption has no undo snapshot. Never persist that fallback.
+ if(!choose)observedPlan=null;
+ else if(observedPlan?.raw!==plan.revision)observedPlan={raw:plan.revision,at:Date.parse(instant())};
+ card.hidden=button.hidden=!(stale||choose);
+ showBreakfast(data,choose);
  showSkills(data,showSkillControl);
- if(stale){
+ if(stale||choose){
   button.textContent='作戦を再提案';
   button.dataset.action=data?.clock?.phase==='DURING'?'F5_REPROPOSE':'F4C_REPROPOSE';
   button.disabled=pending||!bound||Boolean(plan.frozen&&data?.clock?.phase==='DURING');
   const anchorProblem=data?.status==='CONTEXT_READY'&&data.clock.phase==='DURING'?
    mid.anchorIssue(data.clock,Date.parse(data.inventorySavedAt)):null;
-  flash(error||(anchorProblem?refusalMessage(anchorProblem,'propose'):planningEventNote(data)),
+  const needsSave=choose&&breakfastChoice==='COOKED'&&!saveProof(data);
+  if(needsSave){
+   button.disabled=true;
+   flash(refusalMessage({reason:'F5_BREAKFAST_SAVE_REQUIRED'},'propose'),true);
+  }else flash(error||(anchorProblem?refusalMessage(anchorProblem,'propose'):planningEventNote(data)),
    Boolean(error||anchorProblem));
  }else flash(error||eventReferenceNote(plan.plan.eventOmissions)||eventReferenceNote(plan.plan.priorEventOmissions,true),Boolean(error));
  q('current-state-title').textContent='週間編成';
@@ -997,7 +1031,7 @@ function renderEffective(){
 }
 function dataFingerprint(c){
  return JSON.stringify([c?.status,c?.eventId,c?.weekStart,c?.conditionRevision,
-  c?.inventoryRevision,c?.inventorySavedAt,c?.inventoryValues,c?.clock?.phase,c?.openingPotExtra,c?.openingTastyExtra,c?.actualSkillOrigins,c?.breakfastStatus,
+  c?.inventoryRevision,c?.inventorySavedAt,c?.inventoryValues,c?.clock?.phase,c?.openingPotExtra,c?.openingTastyExtra,c?.actualSkillOrigins,c?.breakfastStatus,c?.breakfastProof,
   c?.preparationSkillBasis,c?.autoSleep,c?.fields,c?.player,c?.savedBerrySetup,c?.previousCarryRevision,
   c?.privateBoxRows,val(sleepBoxKey)?.excludedIds,localStorage.getItem(store.LEDGER),
   c?.autoSleep?null:localStorage.getItem(store.SLEEP_GLOBAL),
@@ -1018,6 +1052,7 @@ let resetReady;
 async function synchronize(force=false){
  if(!storageReady())return;
  const id=++readToken,sel=selected();
+ if(!sel||sel.id!==data?.eventId||sel.weekStart!==data?.weekStart)observedPlan=null;
  if(!resetReady){
   resetReady=Promise.resolve().then(()=>store.boxLock(()=>store.resetOldPlans(localStorage)));
  }
@@ -1276,7 +1311,7 @@ async function runProposal(job,input){
  if(input.plans&&(result.rootPlanRaw!==input.plans.get(store.key('plan',c.weekStart,c.eventId))||
     result.expectedPartialRaw!==input.plans.get(mid.key(c))||result.inventorySavedAt!==c.inventorySavedAt||
     anchorIndex<0||result.anchorIndex!==anchorIndex||Date.parse(result.anchorAt)!==anchor||
-    result.firstAnchorIndex!==first))throw Error('Invalid partial proposal');
+    result.firstAnchorIndex!==first||!mid.matchesBreakfast(c,input.previous?.plan,result)))throw Error('Invalid partial proposal');
  return result;
 }
 function proposalInputs(c){
@@ -1414,7 +1449,9 @@ async function adopt(){
    if(!current()||!root.PokeEventEditor.proposalCurrent()||!reviewed||[...reviewed].some(([k,v])=>raw(k)!==v)||
     final.status!=='CONTEXT_READY'||dataFingerprint(final)!==draftFingerprint)
     return {status:'BLOCKED',reason:'F5_PROPOSAL_CONTEXT_CHANGED'};
-   c={...c,clock:final.clock,undoWrites:undoWriter(final),teamModel:{...deps,...mods}};
+   c={...c,clock:final.clock,undoWrites:undoWriter(final),
+    breakfastProof:final.breakfastProof,
+    breakfastObservedAt:observedPlan?.raw===plan?.revision?observedPlan?.at:null,teamModel:{...deps,...mods}};
    return partial?mid.adopt(localStorage,c,draft,refs,
     mods.snapshot.upstream.commit,deps.recipes,c.clock,store,deps.master.ingredients):
     store.adopt(localStorage,c,draft,refs,

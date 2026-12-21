@@ -354,6 +354,8 @@
    p.planningBasis,p.sourceMode,p.inputBasis,p.displayTeams,p.displayIndividuals,p.rootCheck,p.prepForecastFrom,
    p.weekStart,p.eventId,p.rootPlanRevision,p.firstAnchorIndex,
    p.anchorIndex,p.anchorAt,p.primaryId,p.secondaryId,p.openingSeed,p.anchorEffects,p.breakfastUse,
+   // Absent on older plans. Keep their exact checksum tuple.
+   ...(Object.hasOwn(p,'earlyBreakfast')?[['earlyBreakfast',p.earlyBreakfast]]:[]),
    p.slots.map(w=>[w.day,w.slot,w.source,w.startsAt,w.endsAt,w.windowPhase,w.remainingHours,w.teamIds,w.recipeId,w.foodChance,w.potChance,w.mealAt,w.energyForecast?.check])]);
  }
  // Bind the ordered stable IDs to their adopted displays. Equal rows may be
@@ -391,6 +393,15 @@
   const first=p.firstAnchorIndex??0,active=partial?p.anchorIndex:0;
   if(!Number.isInteger(first)||!Number.isInteger(active)||first<0||active<first||active>28)return false;
   if(partial&&Date.parse(p.anchorAt)!==Date.parse(p.inventorySavedAt))return false;
+  if(Object.hasOwn(p,'earlyBreakfast')){
+   const mark=p.earlyBreakfast,w=p.slots[1],e=w.energyForecast;
+   if(!partial||mark?.v!==1||mark.status!=='COOKED'||Object.keys(mark).length!==2||
+      first!==0||!p.anchorEffects||p.breakfastUse!==undefined||
+      w.mealAt!==undefined||w.foodChance!==undefined||w.potChance!==undefined||
+      !energy(e?.before)||e.instant?.meal!==0||e.spread?.meal!==0||
+      (w.recipeId===null?e.before.meal!==0:!e.before.meal)||
+      active===0&&(e.before.berry||e.before.skill))return false;
+  }
   if(partial&&p.anchorEffects!==null){
    const state=p.anchorEffects;
    const distribution=a=>Array.isArray(a)&&a.every(positive)&&Math.abs(a.reduce((s,v)=>s+v,0)-1)<1e-12;
@@ -418,7 +429,7 @@
   const expected=partial?p.expectedRemainingEnergy:p.expectedEnergy;
   return positive(expected)&&Math.abs(total-expected)<=.001;
  }
- const api={generation:"v204/2",pieces,sleep,duration,screen,collect,post,depart,reserves,guard,rescue,engine,
+ const api={generation:"v205/2",pieces,sleep,duration,screen,collect,post,depart,reserves,guard,rescue,engine,
   ledger,balance,clone,add,rows,visit,exposure,support,elapsed,seal,valid,validPlan,planCheck,checksum};
  root.PokeCollection=Object.freeze(api);
  if(typeof module==='object'&&module.exports)module.exports=root.PokeCollection;

@@ -46,11 +46,63 @@
  }
  function canConfirmBreakfast(clock,inventorySavedAt){
   const anchor=Date.parse(inventorySavedAt),morning=clock?.windows?.[1];
-  return morning?.day===0&&morning.slot==='morning'&&anchor>=Date.parse(morning.startsAt)&&
+  return morning?.day===0&&morning.slot==='morning'&&anchor>=Date.parse(clock.startsAt)&&
    anchor<Date.parse(morning.endsAt)&&!anchorIssue(clock,anchor);
  }
  const breakfastStatus=c=>canConfirmBreakfast(c.clock,c.inventorySavedAt)?
   (c.breakfastStatus==='COOKED'?'COOKED':'UNCOOKED'):null;
+ // Proof is built from event-owned storage on the main thread. The worker
+ // receives only the reviewed revision and time, never the undo snapshot.
+ function breakfastProof(c,p,timeline,undo,observedAt){
+  const stock=timeline?.currentInventory,at=Date.parse(c.inventorySavedAt);
+  if(!p||p.weekStart!==c.weekStart||p.eventId!==c.eventId||
+     timeline?.version!==2||timeline.weekStart!==c.weekStart||timeline.eventId!==c.eventId||
+     stock?.weekStart!==c.weekStart||stock.savedAt!==c.inventorySavedAt||
+     stock.revision!==c.inventoryRevision||stock.revision!=='e2:'+stock.savedAt||
+     stock.revision===p.inventoryRevision||!plain(stock.values)||
+     stockSignature(stock.values)!==stockSignature(c.inventoryValues)||
+     !Object.keys(c.inventoryValues).every(k=>stock.values[k]===c.inventoryValues[k]))return null;
+  const partial=p.kind==='F5_PARTIAL_PLAN_V119',start=Date.parse(c.clock.startsAt);
+  let after=observedAt;
+  if(undo!==null){
+   if(!plain(undo)||typeof undo.stock!=='string')return null;
+   const snapshot=JSON.parse(undo.stock),prior=snapshot?.currentInventory;
+   if(snapshot?.eventId!==p.eventId||snapshot.weekStart!==p.weekStart)return null;
+   if(undo.version!==1||undo.revision!==p.revision||undo.weekStart!==p.weekStart||undo.eventId!==p.eventId||
+      undo.phase!==(partial?'DURING':'BEFORE')||prior?.weekStart!==p.weekStart||
+      prior.revision!==p.inventoryRevision||prior.savedAt!==undo.inventoryAt||
+      (partial&&undo.inventoryAt!==p.inventorySavedAt)||
+      (p.inputBasis&&p.inputBasis.inventoryAt!==undo.inventoryAt))return null;
+   after=Date.parse(undo.at);
+   if(!(Date.parse(undo.inventoryAt)<=after&&(partial?after>=start:after<start)))return null;
+  }else if(!partial&&Date.parse(p.inputBasis?.inventoryAt)<start)after=start-1;
+  return finite(after)&&at>after?{revision:p.revision,after}:null;
+ }
+ function confirmsSave(c,p){
+  const proof=c.breakfastProof;
+  return proof?.revision===p.revision&&finite(proof.after)&&
+   (p.anchorAt===undefined||Date.parse(p.anchorAt)<=proof.after)&&
+   proof.after<Date.parse(c.inventorySavedAt)&&c.inventoryRevision!==p.inventoryRevision&&
+   c.inventoryRevision==='e2:'+c.inventorySavedAt;
+ }
+ const earlyMark=()=>({v:1,status:'COOKED'});
+ function carriedMeal(p){
+  const w=p?.slots[1],e=w?.energyForecast;
+  return {id:w?.recipeId??null,energy:p?(p.earlyBreakfast?e.before.meal:e.instant.meal):0};
+ }
+ function matchesBreakfast(ctx,p,draft){
+  const early=draft.anchorIndex===0;
+  const choice=p?.earlyBreakfast?'COOKED':(!p||early)?breakfastStatus(ctx):null;
+  if(draft.breakfastStatus!==choice)return false;
+  const cooked=!!p?.earlyBreakfast||early&&choice==='COOKED';
+  if(!cooked)return !Object.hasOwn(draft,'earlyBreakfast');
+  if(!draft.earlyBreakfast||Object.keys(draft.earlyBreakfast).length!==2)return false;
+  const w=draft.slots[1],meal=carriedMeal(p);
+  return draft.earlyBreakfast?.v===1&&draft.earlyBreakfast.status==='COOKED'&&
+   w.recipeId===meal.id&&w.energyForecast?.before?.meal===meal.energy&&
+   w.energyForecast.instant.meal===0&&w.energyForecast.spread.meal===0&&
+   (!early||!p||!!p.earlyBreakfast||confirmsSave(ctx,p));
+ }
  // Both the catalog and the inventory labels are pinned by the caller.
  const stockSignature=stock=>JSON.stringify(Object.keys(stock).sort().map(label=>stock[label]));
  // FNV-1a over canonical label/quantity pairs detects damaged saved breakdowns.
@@ -147,6 +199,15 @@
   return plus(plus(prior,e.instant),collection.elapsed(w,anchor));
  }
  const elapsedForecast=(w,anchor)=>elapsedPart(w,anchor);
+ function emptyOpening(w,plan){
+  const e=w.energyForecast,team=w.teamIds??w.team;
+  const start=Date.parse(plan.weekStart+'T04:00:00+09:00');
+  return plan.earlyBreakfast?.v===1&&plan.earlyBreakfast.status==='COOKED'&&
+   w.day===-1&&w.slot==='sleep'&&w.source==='PREVIOUS_WEEK_SLEEP'&&
+   Date.parse(w.startsAt)===start&&Date.parse(w.endsAt)===start+3.5*HOUR&&
+   Array.isArray(team)&&!team.length&&w.recipeId===null&&
+   !energySum(e.instant)&&!energySum(e.spread)&&(!e.knownBefore||!energySum(e.knownBefore));
+ }
  function energySummary(slots,plan){
   if(!Array.isArray(slots)||slots.length!==29)return {weekly:null,remaining:null};
   let weekly=zero(),remaining=zero(),known=true,remainingKnown=true;
@@ -156,7 +217,12 @@
     continue;
    }
    const e=w.energyForecast,rest=plus(e.instant,e.spread);
-   if(e.before===null)known=false;else weekly=plus(weekly,plus(e.before,rest));
+   // Only the unevaluated, empty opening may be absent. Keep its stored
+   // unknown prefix intact and never turn other unknown history into zero.
+   if(i===0&&plan?.earlyBreakfast){
+    if(!emptyOpening(w,plan)||energySum(e.before??zero()))known=false;
+   }else if(e.before===null)known=false;
+   else weekly=plus(weekly,plus(e.before,rest));
    if(w.windowPhase!=='PAST_FORECAST_ONLY')remaining=plus(remaining,rest);
   }
   return {weekly:known&&validEnergy(weekly)?weekly:null,
@@ -164,15 +230,19 @@
  }
  // Replay the adopted forecast from each supported observation. The
  // observation itself is scoped to the stock snapshot where it was entered.
- function openingSkillState({ctx,previous,initial,old,anchor,anchorIndex,recipes,store,
+ function effectSnapshot(ctx,pot,tasty){
+  return {pot:[...pot],tasty:tasty.tastyDistribution,inputs:[
+   ctx.openingPotExtra??ctx.actualSkillOrigins?.potExtra?.value??null,
+   ctx.openingTastyExtra??ctx.actualSkillOrigins?.tastyExtra?.value??null]};
+ }
+ function openingSkillState({ctx,prior,initial,old,anchor,anchorIndex,store,
    level70ById,m1Lite,kernel,fieldBonus,event,effectivePot}){
   const potManual=ctx.openingPotExtra!=null,tastyManual=ctx.openingTastyExtra!=null;
   // The previous anchor stores post-meal state. Replay only newly elapsed
   // projections, in tap order, including the new temporary collection.
-  const prior=previous?.plan;
-  const from=initial?anchor:Date.parse(prior.anchorAt??old[1].startsAt);
-  // The opening sleep is outside the confirmation UI, but precedes breakfast.
-  const defaults=initial&&(anchorIndex===0||breakfastStatus(ctx)==='UNCOOKED')?[200,70]:[0,0];
+  const transition=!initial&&anchorIndex===0&&!prior.earlyBreakfast&&breakfastStatus(ctx)==='COOKED';
+  const from=initial?anchor:Date.parse(prior.anchorAt??old[anchorIndex===0?0:1].startsAt);
+  const defaults=initial&&breakfastStatus(ctx)==='UNCOOKED'?[200,70]:[0,0];
   const seed=(key,max)=>{
    const v=ctx.actualSkillOrigins?.[key],at=Date.parse(v?.at);
    // The first inventory is a collection boundary, not an observation.
@@ -180,6 +250,10 @@
    const carry=initial&&at<anchor&&at>=Date.parse(ctx.weekStart+'T04:00:00+09:00')&&
     (breakfastStatus(ctx)==='UNCOOKED'||breakfastStatus(ctx)===null&&
      store.skillMealPeriod(v.at)===store.skillMealPeriod(ctx.inventorySavedAt));
+   // A confirmed breakfast excludes pre-cook observations at the transition.
+   // Later observations, including auto, use the normal anchor/input guards.
+   if((transition||initial&&breakfastStatus(ctx)==='COOKED')&&
+      (at!==anchor||v?.inventoryRevision!==ctx.inventoryRevision||v.auto))return null;
    return !v?.legacy&&v?.value!=null&&boundedInput(v.value,max)&&(at>=from||carry)&&at<=anchor?
     {at,value:v.value}:null;
   };
@@ -191,6 +265,16 @@
   const state=prior?.anchorEffects;
   let potOdds=new Map(state?.pot??[[openingSeed[0],1]]);
   let tasty=state?{...init(0),tastyDistribution:state.tasty}:init(openingSeed[1]);
+  if(transition){
+   // No casts or uncertain production before 07:30. Use the adopted
+   // distribution and the kernel's weekday reset, never today's pot/price.
+   const w=prior.slots[1];
+   if(w.recipeId){
+    if(prior.anchorAt&&!state||(w.foodChance??1)!==1||(w.potChance??1)!==1)throw Error('F5_SKILL_HISTORY_UNVERIFIED');
+    tasty=kernel.cook(tasty,{baseEnergy:1,successEnergy:2,day:0,useCritical:true}).state;
+   }else tasty=init(0);
+   potOdds=new Map([[0,1]]);
+  }
   // A repeated pre-meal snapshot already had its meal applied. A changed
   // explicit value is still meaningful, including zero.
   const observed=(manual,origin,k,i)=>{
@@ -207,14 +291,14 @@
   if(chance!==null)tasty=init(chance);
   const potFrom=pot===null?from:potManual?anchor:potSeed.at;
   const tastyFrom=chance===null?from:tastyManual||!tastySeed?anchor:tastySeed.at;
-  if(!initial)for(let i=prior.anchorIndex??1;i<=anchorIndex;i++){
+  if(!initial&&anchorIndex>0)for(let i=prior.anchorIndex??1;i<=anchorIndex;i++){
    const w=old[i],start=Date.parse(w.startsAt);
    if(!w.team.length)continue;
    // The first adoption has already paid for its active meal. Other
    // recipes consume only the odds forecast for that saved meal.
    const dish=w.recipeId&&level70ById.get(w.recipeId);
    const repeat=state&&i===prior.anchorIndex&&w.mealAt&&Date.parse(w.mealAt)===anchor;
-   if(dish&&(!state||i!==prior.anchorIndex||repeat)){
+   if(dish&&!(i===1&&prior.earlyBreakfast)&&(!state||i!==prior.anchorIndex||repeat)){
     const food=w.foodChance??1,prob=w.potChance??1;
     if(repeat?chance!==null:start>tastyFrom||start===tastyFrom&&chance===null){
      const result=m1Lite.cook(tasty,dish,fieldBonus,event.dish,w.day,kernel);
@@ -390,7 +474,11 @@
    });
    if(previous?.plan?.kind==='F5_PARTIAL_PLAN_V119'&&anchor<Date.parse(previous.plan.anchorAt))
     return fail('F5_INVENTORY_PREDATES_ADOPTION');
-   const breakfast=initial?breakfastStatus(ctx):null;
+   const breakfast=savedPlan?.earlyBreakfast?'COOKED':(initial||anchorIndex===0)?breakfastStatus(ctx):null;
+   const cookedEarly=anchorIndex===0&&breakfast==='COOKED';
+   if(cookedEarly&&savedPlan&&!savedPlan.earlyBreakfast&&!confirmsSave(ctx,savedPlan))
+    return fail('F5_BREAKFAST_SAVE_REQUIRED');
+   if(cookedEarly&&!m1)return fail('F5_SKILL_HISTORY_UNVERIFIED');
    const nightTeams=new Map();
    const refreshNights=initial||(!ctx.autoSleep&&Array.isArray(deps.manualNights))||
     (ctx.autoSleep&&(ctx.boxUpdated||previous?.plan?.autoSleep===false));
@@ -471,7 +559,7 @@
       foods.reduce((s,f)=>s+r.ingredientCountsPerHelp[f]*demand[f]/totalDemand,0));
     },0);
    }
-   const opening=m1?openingSkillState({ctx,previous,initial,old,anchor,anchorIndex,recipes,store:deps.store,
+   const opening=m1?openingSkillState({ctx,prior:savedPlan,initial,old,anchor,anchorIndex,store:deps.store,
     level70ById,m1Lite:deps.m1Lite,kernel:deps.cookingSkills,fieldBonus,event,effectivePot}):null;
    const active=old[anchorIndex];
    const step=collection.engine(rawById,deps.skillValues,m1?deps.m1Lite:null,deps.cookingSkills,
@@ -567,7 +655,7 @@
      const teams=fixed?[fixed.team]:initial?(w.slot==='sleep'?[nightTeams.get(w.day)??[]]:dayTeams(candidateKey)):
       !future?[old[i].team]:w.slot==='sleep'?[nightTeams.get(w.day)??old[i].team]:dayTeams(candidateKey);
      const mondayBreakfast=w.day===0&&w.slot==='morning';
-     const canCook=w.slot!=='sleep'&&(future||initial&&
+     const canCook=!(cookedEarly&&mondayBreakfast)&&w.slot!=='sleep'&&(future||initial&&
       (mondayBreakfast?breakfast==='UNCOOKED':anchor===Date.parse(w.startsAt)));
      const expanded=[];
      for(const state of beam){
@@ -652,9 +740,8 @@
          instant:{berry:0,meal,skill:0},
          spread:{berry:estimated.berry,meal:0,skill:estimated.skillEnergy}};
         const retainedDraws=estimated.draws;
-        expanded.push({stock:estimated.stock,pressure:state.pressure||!!alt||estimated.pressure,anchorEffects:future?state.anchorEffects:afterMeal?{
-          pot:[...afterPot],tasty:afterMeal.tastyDistribution,inputs:[ctx.openingPotExtra??ctx.actualSkillOrigins?.potExtra?.value??null,
-           ctx.openingTastyExtra??ctx.actualSkillOrigins?.tastyExtra?.value??null]}:null,held,draws:retainedDraws,
+        expanded.push({stock:estimated.stock,pressure:state.pressure||!!alt||estimated.pressure,anchorEffects:future?state.anchorEffects:
+         afterMeal?effectSnapshot(ctx,afterPot,afterMeal):null,held,draws:retainedDraws,
 
          ...(strategy&&strategy!=='berry'?{...futureCredit[i](estimated.stock,estimated.tasty,estimated.potOdds,
           retainedDraws),
@@ -777,6 +864,13 @@
    const healerComparison=solo.length?{one:modeSummary(one),two:modeSummary(two)}:null;
    const prefix=old.slice(0,anchorIndex).map((w,i)=>({...w,...forecastField(savedPlan?.slots[i]),
     windowPhase:'PAST_FORECAST_ONLY',remainingHours:0}));
+   // Keep the dish out of search, reservations and filler replay. Only
+   // the selected forecast carries the already earned cooking credit.
+   if(cookedEarly){
+    const meal=carriedMeal(savedPlan),morning=best.winner.slots[1];
+    morning.recipeId=meal.id;
+    morning.energyForecast.before.meal=meal.energy;
+   }
    collection.seal(best.winner.slots);const slots=[...prefix,...best.winner.slots];
    if(slots.length!==29||slots.some((s,i)=>!clockFields(s,clock.windows[i])))
     return fail('F5_OUTPUT_TIMELINE_MISMATCH');
@@ -790,7 +884,7 @@
    const priorEventOmissions=[...new Set([
     ...(previous?.plan?.priorEventOmissions??[]),...(previous?.plan?.eventOmissions??[])])];
    return Object.freeze({
-    status:'PROVISIONAL',generation:'v204/2',stage:'F5_REMAINING_V119',weekStart:ctx.weekStart,
+    status:'PROVISIONAL',generation:'v205/2',stage:'F5_REMAINING_V119',weekStart:ctx.weekStart,
     eventId:ctx.eventId,sourceCommit:roster.sourceCommit,
     conditionRevision:ctx.conditionRevision,inventoryRevision:ctx.inventoryRevision,
     inventorySavedAt:ctx.inventorySavedAt,planningBasis:basis(ctx),
@@ -800,7 +894,9 @@
 
     ...(opening?{prepForecastFrom:opening.from,openingSkills:opening.summary}:{}),
     expectedPartialRaw:partialRaw,baseRaw:previous?.revision??null,
-    ...(initial?{initial:true,firstAnchorIndex:anchorIndex,breakfastStatus:breakfast}:
+    breakfastStatus:breakfast,
+    ...(cookedEarly||savedPlan?.earlyBreakfast?{earlyBreakfast:earlyMark()}:{}),
+    ...(initial?{initial:true,firstAnchorIndex:anchorIndex}:
      Number.isInteger(unplanned)?{firstAnchorIndex:unplanned}:{}),
     ...(breakfastUsed?{breakfastUse:{snapshot:stockSignature(ctx.inventoryValues),used:breakfastUsed,
      checksum:breakfastChecksum(breakfastUsed)}}:{}),
@@ -830,6 +926,8 @@
  }
  function shape(p,clock,recipes,initialAdoption=false,parent){
   if(!collection.validPlan(p,parent))return 'F5_SKILL_HISTORY_UNVERIFIED';
+  if(p.earlyBreakfast&&(!emptyOpening(p.slots[0],p)||
+     energySum(p.slots[0].energyForecast.before??zero())))return 'F5_SKILL_HISTORY_UNVERIFIED';
   const validOmissions=keys=>keys===undefined||Array.isArray(keys)&&keys.length>0&&
    keys.length<=20&&new Set(keys).size===keys.length&&
    keys.every(k=>typeof k==='string'&&/^[a-zA-Z][a-zA-Z0-9]{0,59}$/.test(k));
@@ -936,7 +1034,7 @@
     return fail('F5_PROPOSAL_CONTEXT_CHANGED');
    const freshness=anchorIssue(clock,Date.parse(proposal.inventorySavedAt));
    if(freshness)return fail(freshness.reason,freshness.inventoryIssue);
-   if(proposal.generation!=='v204/2'||store.generation!==proposal.generation)return fail('RELEASE_MISMATCH');
+   if(proposal.generation!=='v205/2'||store.generation!==proposal.generation)return fail('RELEASE_MISMATCH');
    if(proposal.initial===true&&breakfastStatus(ctx)!==proposal.breakfastStatus)
     return fail('F5_PROPOSAL_CONTEXT_CHANGED');
    const currentRoot=storage.getItem(oldKey(store,ctx));
@@ -952,6 +1050,23 @@
    const baseline=currentPartial?JSON.parse(currentPartial):old;
    if(!store.sameLedger(baseline,identity)||old&&(!store.planShape(old)||!store.sameLedger(old,identity))||
     currentPartial&&shape(baseline,clock,recipes,false,old))return fail('F5_SKILL_HISTORY_UNVERIFIED');
+   if(!matchesBreakfast(ctx,baseline,proposal))return fail('F5_PROPOSAL_CONTEXT_CHANGED');
+   if(proposal.earlyBreakfast&&proposal.anchorIndex===0){
+    // There are no actors or taps in the opening window. Independently
+    // check the worker's post-meal distribution against the stored plan.
+    const expected=openingSkillState({ctx,prior:baseline,initial:!baseline,old:clock.windows,
+     anchor:Date.parse(ctx.inventorySavedAt),anchorIndex:0,store,kernel:ctx.teamModel.cookingSkills});
+    if(JSON.stringify(expected.openingSeed)!==JSON.stringify(proposal.openingSeed)||
+       JSON.stringify(effectSnapshot(ctx,expected.potOdds,expected.tasty))!==JSON.stringify(proposal.anchorEffects))
+     return fail('F5_SKILL_HISTORY_UNVERIFIED');
+   }
+   if(baseline&&!baseline.earlyBreakfast&&proposal.earlyBreakfast){
+    const scoped=ctx.teamModel.scope.scopedKey(ctx.weekStart,ctx.eventId);
+    const undo=storage.getItem(store.key('undo',ctx.weekStart,ctx.eventId));
+    const proof=breakfastProof(ctx,baseline,JSON.parse(storage.getItem(scoped)),
+     undo===null?null:JSON.parse(undo),ctx.breakfastObservedAt);
+    if(!proof||proof.after!==ctx.breakfastProof.after)return fail('F5_BREAKFAST_SAVE_REQUIRED');
+   }
    if(!breakfastAdjustment(baseline,ctx,recipes,ingredients))
     return fail('F5_BREAKFAST_STOCK_RECONFIRM_REQUIRED');
    const translate=team=>team.map(id=>{
@@ -972,6 +1087,7 @@
    }));
    const breakfastUse=currentPartial?baseline.breakfastUse:proposal.breakfastUse;
    const record={kind:'F5_PARTIAL_PLAN_V119',version:1,collectionVersion:2,
+    ...(proposal.earlyBreakfast?{earlyBreakfast:earlyMark()}:{}),
     openingSeed:proposal.openingSeed,anchorEffects:proposal.anchorEffects,
     weekStart:ctx.weekStart,eventId:ctx.eventId,
     rootPlanRevision:old?.revision??null,rootCheck:old?.collectionCheck??null,
@@ -1063,5 +1179,5 @@
    return checked;
   }catch(_){return fail('F5_ADOPTION_FAILED_WITHOUT_CONFIRMED_SAVE');}
  }
- return Object.freeze({generation:'v204/2',key,reference,read,adopt,shape,energySummary,elapsedForecast,canConfirmBreakfast,anchorIssue});
+ return Object.freeze({generation:'v205/2',key,reference,read,adopt,shape,energySummary,elapsedForecast,canConfirmBreakfast,anchorIssue,breakfastProof,matchesBreakfast});
 });

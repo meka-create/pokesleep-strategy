@@ -434,7 +434,7 @@ test('M5 v165: first midweek snapshot at the exact lunch boundary may plan that 
   null,identity,d).status,'BLOCKED');
 });
 
-test('12-J: initial Monday breakfast is enabled by default and uses stock and prep skills once',()=>{
+function breakfastFixture(){
  const f=make();
  f.storage.removeItem(store.key('plan',W,ID));
  const catalog=recipes.map((r,i)=>({...r,type:i===80?'salad':r.type,strength70:1000,
@@ -452,7 +452,184 @@ test('12-J: initial Monday breakfast is enabled by default and uses stock and pr
    actualSkillOrigins:{potExtra:{at,value:1},tastyExtra:{at,value:20}}};
  }
  const stamp=t=>`${W}T${t}+09:00`;
- for(const [t,answer,eligible,cooks] of [['07:29:59',null,false,false],['07:30:00',null,true,true],
+ return {f,catalog,d,context,stamp};
+}
+
+test('M28: lock the dish, not the team, across early, active and past windows',()=>{
+ const {f,catalog,d,context,stamp}=breakfastFixture();
+ const collection=require('./collection-host.cjs').PokeCollection;
+ const adopt=(c,r)=>mid.adopt(f.storage,c,r,identity,COMMIT,catalog,c.clock,store,dict);
+ const ctx=t=>{
+  const at=stamp(t+':00');
+  return {...context(at,'COOKED'),teamModel:d,inventoryRevision:'e2:'+at,actualSkillOrigins:{},
+   openingPotExtra:null,openingTastyExtra:null};
+ };
+ const c=ctx('06:00');
+ const unknown=mid.reference(c,null,identity,d);
+ assert.equal(mid.canConfirmBreakfast(ctx('04:00').clock,ctx('04:00').inventorySavedAt),true);
+ const override=mid.reference({...c,openingPotExtra:0,openingTastyExtra:17},null,identity,d);
+ assert.deepEqual([...override.openingSeed],[0,17]);
+ assert.equal(unknown.slots[1].recipeId,null);
+ assert.deepEqual([...unknown.openingSeed],[0,0]);
+ assert.equal(unknown.slots[1].team.length,5);
+ assert.equal(f.storage.getItem(mid.key(c)),null);
+ const start=context(c.inventorySavedAt,'UNCOOKED');
+ const first=mid.reference(start,null,identity,d);
+ const initial=adopt(start,first);
+ assert.equal(initial.status,'ADOPTED',initial.reason);
+ const old=initial.plan,meal=old.slots[1];
+ assert.equal(meal.energyForecast.instant.meal,1300);
+ const next=ctx('06:15');
+ const timeline={weekStart:W,eventId:ID,version:2,currentInventory:{weekStart:W,
+  revision:next.inventoryRevision,savedAt:next.inventorySavedAt,values:next.inventoryValues}};
+ const undo={weekStart:W,eventId:ID,version:1,revision:old.revision,phase:'DURING',
+  at:stamp('06:05:00'),inventoryAt:old.inventorySavedAt,stock:JSON.stringify({weekStart:W,eventId:ID,
+   currentInventory:{weekStart:W,revision:old.inventoryRevision,savedAt:old.inventorySavedAt,values:start.inventoryValues}})};
+ const proof=(u,t=timeline)=>mid.breakfastProof(next,old,t,u,Date.parse(undo.at));
+ assert.equal(proof({...undo,at:next.inventorySavedAt}),null);
+ assert.equal(proof({...undo,revision:'other'}),null);
+ assert.equal(proof(undo,{...timeline,eventId:'other'}),null);
+ assert.equal(mid.breakfastProof(next,old,timeline,null,Date.parse(next.inventorySavedAt)),null);
+ const opts={...d,initial:false};
+ const empty=ctx('06:12');
+ empty.inventoryValues[dict.apple]=0;
+ assert.equal(mid.reference({...empty,breakfastStatus:'UNCOOKED'},initial,identity,opts).slots[1].recipeId,null);
+ assert.equal(mid.reference(next,initial,identity,opts).reason,'F5_BREAKFAST_SAVE_REQUIRED');
+ assert.deepEqual(proof(null),proof(undo));
+ next.breakfastProof=proof(undo);
+ next.teamModel={...d,scope:{scopedKey:()=> 'inventory'}};
+ f.storage.setItem('inventory',JSON.stringify(timeline));
+ f.storage.setItem(store.key('undo',W,ID),JSON.stringify(undo));
+ const changed=mid.reference({...next,openingPotExtra:8,openingTastyExtra:0},initial,identity,opts);
+ assert.equal(changed.openingSkills.pot.expected,8);
+ assert.equal(changed.openingSkills.tasty.expected,0);
+ const r=mid.reference(next,initial,identity,opts);
+ assert.equal(r.status,'PROVISIONAL',r.reason);
+ assert.equal(r.slots[1].energyForecast.before.meal,1300);
+ assert.equal(r.slots[1].energyForecast.instant.meal,0);
+ assert.equal(r.slots[1].recipeId,meal.recipeId);
+ assert.equal(r.anchorEffects.pot[0][0],0);
+ assert(Math.abs(r.anchorEffects.tasty[20]-.7)<1e-10);
+ assert(Math.abs(r.anchorEffects.tasty[0]-.3)<1e-10);
+ assert.equal(adopt({...next,breakfastStatus:'UNCOOKED'},r).status,'BLOCKED');
+ for(const mutate of [p=>delete p.earlyBreakfast,p=>p.slots[1].recipeId='recipe_7',
+  p=>p.anchorEffects.pot=[[200,1]],p=>p.slots[1].energyForecast.before.meal++]){
+  const bad=structuredClone(r);mutate(bad);
+  collection.seal(bad.slots);
+  assert.equal(adopt(next,bad).status,'BLOCKED');
+  assert.equal(f.storage.getItem(mid.key(next)),initial.revision);
+ }
+ f.storage.removeItem(store.key('undo',W,ID));
+ assert.equal(adopt(next,r).status,'BLOCKED');
+ f.storage.setItem(store.key('undo',W,ID),JSON.stringify(undo));
+ const write=f.storage.setItem;
+ f.storage.setItem=()=>{throw Error('quota');};
+ assert.equal(adopt(next,r).status,'BLOCKED');
+ f.storage.setItem=write;
+ assert.equal(f.storage.getItem(mid.key(next)),initial.revision);
+ let prior=adopt(next,r);
+ assert.equal(prior.status,'ADOPTED',prior.reason);
+ for(const mutate of [p=>delete p.earlyBreakfast,p=>p.earlyBreakfast.v=2,
+  p=>p.slots[1].recipeId=null,p=>p.anchorEffects=null]){
+  const bad=structuredClone(prior.plan);mutate(bad);
+  if(bad.earlyBreakfast)bad.collectionCheck=collection.planCheck(bad);
+  const raw=JSON.stringify(bad);
+  f.storage.setItem(mid.key(next),raw);
+  assert.equal(mid.read(f.storage,next,identity,COMMIT,catalog,next.clock,store).status,'BLOCKED');
+  assert.equal(f.storage.getItem(mid.key(next)),raw);
+ }
+ f.storage.setItem(mid.key(next),prior.revision);
+ for(const i of [0,1,2]){
+  const p=structuredClone(prior.plan),e=p.slots[i].energyForecast;
+  e.before=null;e.knownBefore={berry:0,skill:0,meal:0};
+  collection.seal(p.slots);
+  assert.equal(!!mid.energySummary(p.slots,p).weekly,i===0);
+  e.knownBefore.berry=1;collection.seal(p.slots);
+  assert.equal(mid.energySummary(p.slots,p).weekly,null);
+ }
+ for(const t of ['06:15','06:40','07:40','12:10']){
+  const live=ctx(t);
+  if(t!=='06:15')live.inventoryValues[dict.apple]=0;
+  // The old auto origins precede the saved post-breakfast distribution.
+  live.actualSkillOrigins={potExtra:{value:1,at:start.inventorySavedAt,auto:true},
+   tastyExtra:{value:20,at:start.inventorySavedAt,auto:true}};
+  const plan=mid.reference(live,prior,identity,opts);
+  assert.equal(plan.status,'PROVISIONAL',plan.reason);
+  assert.equal(plan.openingSkills.pot.expected,0);
+  assert(Math.abs(plan.openingSkills.tasty.expected-14)<1e-9);
+  prior=adopt(live,plan);
+  assert.equal(prior.status,'ADOPTED',prior.reason);
+  const p=prior.plan,s=mid.energySummary(p.slots,p);
+  // Same stock can still fund one Sunday dish (30% + 14% critical, x3).
+  const later=t==='06:15'?1880:0;
+  assert.equal(s.weekly.meal,1300+later);
+  assert.equal(s.remaining.meal,later);
+  assert.equal(p.slots[0].energyForecast.before,null);
+  assert.equal(p.slots[1].recipeId,meal.recipeId);
+  assert.equal(p.slots[1].energyForecast.before.meal,1300);
+  assert.equal(p.earlyBreakfast.status,'COOKED');
+ }
+});
+
+function observedAfterBreakfast(start,values,mode,day=W){
+ const {f,catalog,d,context}=breakfastFixture(),storage=f.storage;
+ let prior=null;
+ function at(t,date=W){
+  const stamp=date+'T'+t+':00+09:00';
+  const c={...context(stamp,'COOKED'),inventoryRevision:'e2:'+stamp,teamModel:d};
+  const current=store.readSkills(storage,c);
+  return {...c,openingPotExtra:current.potExtra,openingTastyExtra:current.tastyExtra,
+   actualSkillOrigins:store.readSkillOrigins(storage,c)};
+ }
+ function run(c){
+  const r=mid.reference(c,prior,identity,{...d,initial:!prior});
+  assert.equal(r.status,'PROVISIONAL',r.reason);
+  prior=mid.adopt(storage,c,r,identity,COMMIT,catalog,c.clock,store,dict);
+  assert.equal(prior.status,'ADOPTED',prior.reason);
+  return r;
+ }
+ run(at(start));
+ run(at('12:10'));
+ const observation=at('13:00',day);
+ assert.equal(store.saveSkills(storage,observation,values).status,'SAVED');
+ if(mode!=='keep')assert.equal(store.saveSkills(storage,observation,{potExtra:null,tastyExtra:null},
+  Object.keys(values),mode==='discard').status,'SAVED');
+ const c=at('13:05',day),stock=JSON.stringify(c.inventoryValues);
+ const r=run(c),state=r.anchorEffects;
+ assert.equal(JSON.stringify(c.inventoryValues),stock);
+ const next=r.slots.find(w=>w.recipeId);
+ return {start,mode,day,values,origins:c.actualSkillOrigins,from:r.prepForecastFrom,at:c.inventorySavedAt,
+  result:[r.openingSkills.pot.expected,r.openingSkills.tasty.expected],state,
+  next:[next?.day,next?.slot,next?.recipeId],stockUnchanged:true};
+}
+
+test('M28-C1: later auto observations follow the same rules after either breakfast start',()=>{
+ for(const [start,mode,potExtra,tastyExtra,day] of [
+  ['06:00','auto',10,20],['07:40','auto',10,20],['06:00','keep',10,20],
+  ['06:00','discard',10,20],['06:00','auto',10,null],['06:00','auto',null,20],
+  ['06:00','auto',0,0],['06:00','auto',10,20,'2026-11-17']]){
+  const r=observedAfterBreakfast(start,{potExtra,tastyExtra},mode,day);
+  const [pot,chance]=mode==='discard'?[0,0]:[potExtra??0,tastyExtra??0];
+  assert.deepEqual(r.result,[pot,chance]);
+  assert.equal(r.state.tasty[chance],1);
+  assert.equal(r.state.pot.length,1);
+  assert.deepEqual([...r.state.pot[0]],[pot,1]);
+  for(const [k,v] of Object.entries(r.values)){
+   if(v===null||mode==='discard')assert.equal(r.origins[k],undefined);
+   else{
+    assert.equal(r.origins[k].auto,mode==='auto');
+    assert.equal(r.origins[k].at,r.day+'T13:00:00+09:00');
+    assert.equal(r.origins[k].value,v);
+   }
+  }
+  // Eight apples fit a seven-slot weekday pot only with expansion.
+  assert.equal(r.next[0]<6,pot>0);
+ }
+});
+
+test('12-J: initial Monday breakfast is enabled by default and uses stock and prep skills once',()=>{
+ const {f,catalog,d,context,stamp}=breakfastFixture();
+ for(const [t,answer,eligible,cooks] of [['07:29:59',null,true,false],['07:30:00',null,true,true],
   ['07:30:00','UNCOOKED',true,true],['07:30:01','UNCOOKED',true,true],
   ['07:40:00','UNCOOKED',true,true],['07:40:00','COOKED',true,false],['12:00:00','UNCOOKED',false,false]]){
   const c=context(stamp(t),answer);
