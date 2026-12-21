@@ -6,6 +6,8 @@
 
 application-version はv206、実行世代はv206/2、collectionVersion は2。Service Workerのキャッシュ名は `pokesleep-strategy-root-v206`。必須公開資産は90件、2,115,082 bytes。
 
+[機能別の実装・試験索引](CODE_MAP.md)から、対象機能の正式仕様・実装入口と関連試験を選び、変更の影響に応じて調査・検証範囲を広げる。
+
 ## 通常保守の決定と運用状況
 
 - [保守22　週間編成のエナジー貢献度順表示](MAINTENANCE_22_DECISION_20261218.md) は調査・審議完了。ユーザー承認により実装見送り確定。必須残存工程なし。
