@@ -37,13 +37,16 @@ function contracts(path, fields = 0, source = read(path)) {
   const code = source.replace(/\/\/[^\r\n]*|\/\*[\s\S]*?\*\/|'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`/g,
     token => {
       if (token.startsWith('/')) return ' ';
+      if (token === '"generation"' || token === "'generation'") return '@generation@';
       const value = token.slice(1, -1);
       if (value === 'PROVISIONAL' || value === 'strategy-generation') return `@${value}@`;
       return `@${strings.push(value) - 1}@`;
     })
-    .replace(/\s+/g, ' ').replace(/\s*([^\w\s$])\s*/g, '$1');
+    .replace(/\s+/g, ' ').replace(/\s*([^\w\s$])\s*/g, '$1')
+    // Normalize quoted keys only in property position, leaving string values masked.
+    .replace(/([,{])@generation@:/g, '$1generation:');
   // Also catch an extra property overriding an otherwise correct declaration.
-  const properties = code.match(/\bgeneration:/g) ?? [];
+  const properties = code.match(/[,{]generation:/g) ?? [];
   if (properties.length > fields) check(path, 'generation properties', properties.length, fields);
   return (role, pattern, expected = generation) => {
     const values = Array.from(code.matchAll(pattern), ([, value]) => {
