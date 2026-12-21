@@ -172,10 +172,10 @@ test('M26 synthetic weekly Worker, adoption, legacy mixed Box and remaining Work
 test('M26 Worker rejects a previous runtime generation before input access',()=>{
  let reply;
  host.postMessage=data=>{reply=data;};
- for(const generation of ['v202/2','v203/2']){
+ for(const generation of ['v202/2','v203/2','v204/2']){
   reply=null;
   host.onmessage({data:{id:2,generation}});
   assert.equal(reply.result.reason,'RELEASE_MISMATCH');
-  assert.equal(reply.generation,'v204/2');
+  assert.equal(reply.generation,'v205/2');
  }
 });

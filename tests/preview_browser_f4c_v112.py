@@ -1063,7 +1063,14 @@ def main():
             assert ex_page.locator('#m5-pot-control').is_visible()
             ex_page.goto(BASE.replace('2026-11-16T00:10','2026-11-16T04:00'),wait_until='domcontentloaded')
             ex_page.locator('#week-plan-body').wait_for(state='visible')
-            assert not ex_page.locator('#e3-next').is_visible()
+            # The opening control is independent of the input-change dot.
+            expect(ex_page.locator('#e3-next[data-action="F5_REPROPOSE"]')).to_be_visible()
+            wait_difference(ex_page,False)
+            breakfast=ex_page.get_by_role('group',name='月曜の朝食')
+            breakfast.get_by_role('button',name='調理済').click()
+            expect(ex_page.locator('#e3-next')).to_be_disabled()
+            expect(ex_page.locator('#e3-warning')).to_contain_text('現在庫を保存')
+            breakfast.get_by_role('button',name='調理前').click()
             ex_page.locator('#m5-prep-skills-open').click()
             assert ex_page.locator('#m5-current-pot-extra').input_value()==''
             assert ex_page.locator('#m5-current-tasty-extra').input_value()==''
@@ -1339,7 +1346,7 @@ def main():
         option=morning.get_by_role('group',name='月曜の朝食')
         option.wait_for(state='visible')
         propose=morning.locator('#e3-next[data-action="F4C_PROPOSE"]:not([disabled])')
-        uncooked=option.get_by_role('button',name='未調理')
+        uncooked=option.get_by_role('button',name='調理前')
         cooked=option.get_by_role('button',name='調理済')
         expect(uncooked).to_have_attribute('aria-pressed','true')
         expect(propose).to_be_enabled()
@@ -1349,7 +1356,11 @@ def main():
             first,last=uncooked.bounding_box(),cooked.bounding_box()
             assert first['width']==last['width'] and first['height']==last['height']>=44
             assert first['y']==last['y'] and outer['x']>=0 and outer['x']+outer['width']<=width
-            assert morning.locator('#f5-breakfast-control + #e3-next').is_visible()
+            action=morning.locator('#f5-breakfast-control ~ #e3-next')
+            assert action.is_visible()
+            rect=action.bounding_box()
+            assert first['y']+first['height']<=rect['y'] and rect['height']>=44
+            assert rect['x']>=0 and rect['x']+rect['width']<=width
         cooked.click()
         morning.locator('#m5-prep-skills-open').click()
         morning.locator('#m5-current-pot-extra').fill('0')
@@ -1454,9 +1465,9 @@ def main():
         assert morning.evaluate('k=>JSON.parse(localStorage.getItem(k))',timeline_key)['currentInventory']==start_inventory['currentInventory']
         morning.evaluate('k=>localStorage.removeItem(k)',breakfast_key)
         option=same_anchor.get_by_role('group',name='月曜の朝食')
-        uncooked=option.get_by_role('button',name='未調理')
+        uncooked=option.get_by_role('button',name='調理前')
         propose=same_anchor.locator('#e3-next[data-action="F4C_PROPOSE"]:not([disabled])')
-        for stamp,should_show in [('2026-11-16T07:29',False),('2026-11-16T07:30',True),
+        for stamp,should_show in [('2026-11-16T07:29',True),('2026-11-16T07:30',True),
                                   ('2026-11-16T12:00',False),('2026-11-17T07:40',False)]:
             morning.evaluate('''([key,stamp])=>{
               const record=JSON.parse(localStorage.getItem(key));
@@ -1468,6 +1479,14 @@ def main():
             propose.wait_for(state='visible')
             if should_show:
                 expect(uncooked).to_have_attribute('aria-pressed','true')
+                if stamp.endswith('07:29'):
+                    option.get_by_role('button',name='調理済').click()
+                    propose.click()
+                    review=same_anchor.locator('#review-dialog')
+                    expect(review.locator('[data-slot=morning] .meal')).to_have_text('調理済',timeout=30000)
+                    expect(review.locator('.forecast-heading')).to_contain_text('週間予測')
+                    review.locator('#review-cancel').click()
+                    assert morning.evaluate('k=>localStorage.getItem(k)',breakfast_key) is None
             else:
                 expect(option).to_be_hidden()
         breakfast_context.close()
