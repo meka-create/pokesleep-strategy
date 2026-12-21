@@ -550,6 +550,9 @@ test('M28: lock the dish, not the team, across early, active and past windows',(
  for(const t of ['06:15','06:40','07:40','12:10']){
   const live=ctx(t);
   if(t!=='06:15')live.inventoryValues[dict.apple]=0;
+  // The old auto origins precede the saved post-breakfast distribution.
+  live.actualSkillOrigins={potExtra:{value:1,at:start.inventorySavedAt,auto:true},
+   tastyExtra:{value:20,at:start.inventorySavedAt,auto:true}};
   const plan=mid.reference(live,prior,identity,opts);
   assert.equal(plan.status,'PROVISIONAL',plan.reason);
   assert.equal(plan.openingSkills.pot.expected,0);
@@ -565,6 +568,62 @@ test('M28: lock the dish, not the team, across early, active and past windows',(
   assert.equal(p.slots[1].recipeId,meal.recipeId);
   assert.equal(p.slots[1].energyForecast.before.meal,1300);
   assert.equal(p.earlyBreakfast.status,'COOKED');
+ }
+});
+
+function observedAfterBreakfast(start,values,mode,day=W){
+ const {f,catalog,d,context}=breakfastFixture(),storage=f.storage;
+ let prior=null;
+ function at(t,date=W){
+  const stamp=date+'T'+t+':00+09:00';
+  const c={...context(stamp,'COOKED'),inventoryRevision:'e2:'+stamp,teamModel:d};
+  const current=store.readSkills(storage,c);
+  return {...c,openingPotExtra:current.potExtra,openingTastyExtra:current.tastyExtra,
+   actualSkillOrigins:store.readSkillOrigins(storage,c)};
+ }
+ function run(c){
+  const r=mid.reference(c,prior,identity,{...d,initial:!prior});
+  assert.equal(r.status,'PROVISIONAL',r.reason);
+  prior=mid.adopt(storage,c,r,identity,COMMIT,catalog,c.clock,store,dict);
+  assert.equal(prior.status,'ADOPTED',prior.reason);
+  return r;
+ }
+ run(at(start));
+ run(at('12:10'));
+ const observation=at('13:00',day);
+ assert.equal(store.saveSkills(storage,observation,values).status,'SAVED');
+ if(mode!=='keep')assert.equal(store.saveSkills(storage,observation,{potExtra:null,tastyExtra:null},
+  Object.keys(values),mode==='discard').status,'SAVED');
+ const c=at('13:05',day),stock=JSON.stringify(c.inventoryValues);
+ const r=run(c),state=r.anchorEffects;
+ assert.equal(JSON.stringify(c.inventoryValues),stock);
+ const next=r.slots.find(w=>w.recipeId);
+ return {start,mode,day,values,origins:c.actualSkillOrigins,from:r.prepForecastFrom,at:c.inventorySavedAt,
+  result:[r.openingSkills.pot.expected,r.openingSkills.tasty.expected],state,
+  next:[next?.day,next?.slot,next?.recipeId],stockUnchanged:true};
+}
+
+test('M28-C1: later auto observations follow the same rules after either breakfast start',()=>{
+ for(const [start,mode,potExtra,tastyExtra,day] of [
+  ['06:00','auto',10,20],['07:40','auto',10,20],['06:00','keep',10,20],
+  ['06:00','discard',10,20],['06:00','auto',10,null],['06:00','auto',null,20],
+  ['06:00','auto',0,0],['06:00','auto',10,20,'2026-11-17']]){
+  const r=observedAfterBreakfast(start,{potExtra,tastyExtra},mode,day);
+  const [pot,chance]=mode==='discard'?[0,0]:[potExtra??0,tastyExtra??0];
+  assert.deepEqual(r.result,[pot,chance]);
+  assert.equal(r.state.tasty[chance],1);
+  assert.equal(r.state.pot.length,1);
+  assert.deepEqual([...r.state.pot[0]],[pot,1]);
+  for(const [k,v] of Object.entries(r.values)){
+   if(v===null||mode==='discard')assert.equal(r.origins[k],undefined);
+   else{
+    assert.equal(r.origins[k].auto,mode==='auto');
+    assert.equal(r.origins[k].at,r.day+'T13:00:00+09:00');
+    assert.equal(r.origins[k].value,v);
+   }
+  }
+  // Eight apples fit a seven-slot weekday pot only with expansion.
+  assert.equal(r.next[0]<6,pot>0);
  }
 });
 

@@ -1145,14 +1145,27 @@ def main():
             ex_input.fill('')
             ex_input.press('Enter')
             ex_open.click()
-            assert ex_input.input_value()==ex_tasty.input_value()==''
+            assert ex_input.input_value()=='0' and ex_tasty.input_value()==''
             origins_key='pokesleep-strategy-f4c-v112:actual-skills:'+week+':'+quote(event_id,safe="~!*'()-._")
             observed=ex_page.evaluate('k=>JSON.parse(localStorage.getItem(k)).origins.potExtra',origins_key)
-            assert observed['value']==0 and observed['auto'] is True
+            assert observed['value']==0 and observed['auto'] is False
             assert observed['at']=='2026-11-18T13:35:00+09:00'
             # M15-E: no reset/discard control; clearing an editor retains its origin.
             assert ex_pop.locator('button').count()==0
             assert ex_page.evaluate('k=>JSON.parse(localStorage.getItem(k)).origins.potExtra',origins_key)==observed
+            # A temporary blank must allow replacement, and committed blanks
+            # restore the latest value without creating a new observation.
+            ex_tasty.fill('20')
+            ex_tasty.press('Tab')
+            ex_tasty.fill('')
+            assert ex_tasty.input_value()==''
+            ex_tasty.fill('10')
+            ex_input.click()
+            kept=ex_page.evaluate('k=>localStorage.getItem(k)',origins_key)
+            ex_tasty.fill('')
+            ex_input.click()
+            assert ex_tasty.input_value()=='10'
+            assert ex_page.evaluate('k=>localStorage.getItem(k)',origins_key)==kept
             ex_tasty.fill('35')
             ex_tasty.press('Enter')
             ex_open.click()
@@ -1436,7 +1449,7 @@ def main():
         morning.goto(origin+'/?tab=plan&previewNow='+('2026-11-16T07:40'),wait_until='domcontentloaded')
         repropose=same_anchor.locator('#e3-next[data-action="F5_REPROPOSE"]')
         expect(same_anchor.locator('#week-plan-body')).to_be_visible()
-        for control,value,needed in [('tasty','16',True),('tasty','15',False),('pot','',True),('pot','0',False)]:
+        for control,value,needed in [('tasty','16',True),('tasty','15',False),('pot','',False),('pot','1',True),('pot','0',False)]:
             same_anchor.locator('#m5-prep-skills-open').click()
             field=same_anchor.locator('#m5-current-'+control+'-extra')
             field.fill(value)
@@ -1446,13 +1459,23 @@ def main():
                 expect(repropose).to_be_visible()
             else:
                 expect(repropose).to_be_hidden()
-        print('F-I02 Chromium: revision-only with manual 0/15, reload, real value/auto edits PASS')
+        print('F-I02 Chromium: revision-only with manual 0/15, reload, real value/blank edits PASS')
         same_anchor.locator('#m5-prep-skills-open').click()
         same_anchor.locator('#m5-current-pot-extra').fill('')
         same_anchor.locator('#m5-current-pot-extra').press('Enter')
         same_anchor.locator('#m5-prep-skills-open').click()
         same_anchor.locator('#m5-current-tasty-extra').fill('')
         same_anchor.locator('#m5-current-tasty-extra').press('Enter')
+        assert morning.evaluate('k=>localStorage.getItem(k)',actual_key)==actual_before
+        expect(repropose).to_be_hidden()
+        # Existing v3 auto records remain readable even though clearing the
+        # current editor no longer creates them.
+        morning.evaluate('''k=>{
+          const record=JSON.parse(localStorage.getItem(k));
+          for(const v of Object.values(record.origins))v.auto=true;
+          localStorage.setItem(k,JSON.stringify(record));
+        }''',actual_key)
+        morning.reload(wait_until='domcontentloaded')
         same_anchor.locator('#e3-next[data-action="F5_REPROPOSE"]:not([disabled])').click()
         same_anchor.locator('#review-dialog').wait_for(state='visible',timeout=30000)
         same_anchor.locator('#review-adopt').click()

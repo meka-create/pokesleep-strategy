@@ -250,7 +250,8 @@
    const carry=initial&&at<anchor&&at>=Date.parse(ctx.weekStart+'T04:00:00+09:00')&&
     (breakfastStatus(ctx)==='UNCOOKED'||breakfastStatus(ctx)===null&&
      store.skillMealPeriod(v.at)===store.skillMealPeriod(ctx.inventorySavedAt));
-   if(prior?.earlyBreakfast&&v?.auto)return null;
+   // A confirmed breakfast excludes pre-cook observations at the transition.
+   // Later observations, including auto, use the normal anchor/input guards.
    if((transition||initial&&breakfastStatus(ctx)==='COOKED')&&
       (at!==anchor||v?.inventoryRevision!==ctx.inventoryRevision||v.auto))return null;
    return !v?.legacy&&v?.value!=null&&boundedInput(v.value,max)&&(at>=from||carry)&&at<=anchor?

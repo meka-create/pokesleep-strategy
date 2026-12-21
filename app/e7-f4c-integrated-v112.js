@@ -202,7 +202,9 @@ const selected=()=>val('pokesleep-strategy-u3-e3-v1:selected');
   for(const key of keys){
    const input=field.inputs[key];
    if(!validSkillInput(input)){input.reportValidity();return false;}
-   next[key]=input.value===''?null:input.valueAsNumber;
+   // A blank actual keeps the current scoped value (including zero or auto).
+   // fillSkills restores it after commit without writing a new observation.
+   if(input.value!=='')next[key]=input.valueAsNumber;
   }
   const changed=keys.filter(k=>saved[k]!==next[k]);
   const result=changed.length?store.saveSkills(localStorage,c,next,changed):{status:'SAVED'};
