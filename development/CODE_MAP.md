@@ -1,0 +1,63 @@
+# 機能別の実装・試験索引
+
+1. 最新の remote main の HEAD・tree と調査基準を照合し、正式製品の commit と管理統合後の HEAD を区別する。
+2. [ロードマップ冒頭](ROADMAP_CURRENT.md)で現行版・採否・進捗を確認。対象の承認仕様と最新完了記録を照合し、後続の正式決定を優先する。古い「現行」「次工程」「未着手」は記録当時の情報。過去の依頼文は今回の実行許可にならない。
+3. 該当行の入口と試験から読み、右欄の条件で広げる。仕様は承認資料、挙動は対象の正式ソースで確認する。食い違う場合は索引だけで修正を決めない。
+
+## 画面から採用まで
+
+- 正式root [index.html](../index.html) が [U2 準備](../app/U2_Prep_Local_Ingredients_20261109_v50_E7.html)・[U3 作戦](../app/U3_Strategy_UI_20261109_v50_E7.html)・[U4 BOX](../app/U4_Box_Preview_20261109_v50_E7.html) の iframe を保持。[共通通知](../app/e7-feedback-v66.js)と[画面間bridge](../app/e7-unified-bridge-v51.js)を確認。classic script のグローバルAPIは画面ごとに読込み順を追う。ファイル名の vXX は歴史的な識別子を含み、現行製品版を示すとは限らない。
+- U3 の `saveEventConditions` で条件を保存。以下「統合」は[作戦UI](../app/e7-f4c-integrated-v112.js)。`propose` → `proposalInputs`・`runProposal` → [提案Worker](../app/e7-proposal-worker.js)。`importScripts` の順と依存注入を確認。週開始前は [F4](../f4/f4-c-auto-v112.js) の `propose`、週途中は [F5](../f5/f5-midweek-v119.js) の `reference`。前作戦なしの初回と既採用からの再提案を区別する。
+- 送信する `context`・`options`・`models` と週途中の `previous`・`plans`、応答の `id`・`generation`・`result` を統合で照合。仮提案の確認後、メイン側の `adopt` が U3 の `proposalCurrent` や入力の変化を再検査し、週間は[保存](../f4/f4-c-real-storage-v112.js)、週途中は F5 の `adopt` へ。F1 は個体・スキル、F3 は準備、[回収](../f4/f4-collection-v197.js)と[M1](../f4/f4-m1-lite-energy-v128.js)は生産・評価の共通経路。
+
+## ポケモン・BOX
+
+追加・性能変更は[標準手順](POKEMON_ADDITION_STANDARD.md)から[原典と反映先](POKEMON_ADDITION_SOURCES.md)・[検証表](POKEMON_ADDITION_CHECKLIST.md)・[依頼文](POKEMON_ADDITION_PROMPT.md)へ。表示・登録・提案・保存を別々に確認する。
+
+|変更|最初の実装と試験|追加確認の条件|
+|---|---|---|
+|新規追加|[F1合法性](../f1/f1-b-legal-build-v2.js) `ADDITIONAL_FAMILIES` → [構成試験](../tests/f1-b-legal-build-v2.test.cjs)|系統・フォーム別に画像、食材、CSV、特殊枠の不足を原典表で確認。初期固定原典を置換しない|
+|既存性能|初期収録は固定値と[基礎率](../f1/f1-b-base-rates-v1.js)等の実効値を区別。追加系統は上記プロフィール。[基礎率試験](../tests/f1-b-base-rates-v1.test.cjs)|[保守26](MAINTENANCE_26_COMPLETION_20261220.md)と[個体・Worker試験](../tests/maintenance26.test.cjs)。補正が変われば旧作戦の読込みと継続F5成功を別に検証|
+|BOX登録・CSV・詳細|[CSV](../app/e7-box-csv-v50.js) `parseBox`・`syncPlan` → U4 `validBox`。[取込試験](../tests/e7-box-csv-v50.test.cjs)|[詳細](../app/e7-box-individual-stats-v105.js) `calculate` と[編成](../f4/f4-f1b-roster-adapter-v1.js) `adapt` の補正を分ける。並び・重複変更は保存 `replaceBox` と台帳・本人性も確認|
+|メインスキル|[スキル値](../f1/f1-c-skill-values-v1.js) `skillValue` → [数値試験](../tests/f1-c-skill-values-v1.test.cjs)|全所持種、上限・丸めは保守26。発動分布は[ストック試験](../tests/f13-stock.test.cjs)、回収 `project`、F5 `directPerCast`、下の週間・残期間へ|
+
+## 作戦・時計・料理
+
+|変更・判断資料|最初の実装と試験|追加確認の条件|
+|---|---|---|
+|イベント登録・選択・条件変更|U3 `e7OpenSavedEvent`・`saveEventConditions`、[候補取込](../app/e7-f2-event-catalog-v1.js) → [F2試験](../tests/f2-event-source-integration.test.cjs)|未確定と保存済みの差、他タブ・採用競合は[画面結合試験](../tests/phase5-browser.test.cjs)の `phase6_events.py`|
+|週間提案・[候補探索](V125_A_DIVERSE_CANDIDATES_DELIVERY_20261120.md)|F4 `evaluate` → [順位評価](../f4/f4-c-item-aware-rank-v101.js) `rank`・`simulate`。[候補生成](../f4/f4-c-diverse-candidates-v125.js) `selectTeams` → [候補試験](../tests/f4-v125-diversity-oracle.test.cjs)|`rankingEnergyProxy` と最終 `expectedEnergy` を区別。[軽量評価方針](V125_B_LIGHTWEIGHT_ENERGY_SURPLUS_POLICY_20261120.md)、M1 `withEvent`、[統合数値試験](../tests/f4-m1-v128-integrated-rank.test.cjs)。候補順・同点順・近似・丸めに触れたらF5とWorkerも比較|
+|[ヒーラー](MAINTENANCE_01_HEALER_SELECTION_20261206.md)・編成合法性|F4 `assessHealer`・`shortlistHealerPairs` → [選出試験](../tests/f4-f5-v175-healer-priority.test.cjs)|特殊枠はスキル値 `legalSpecialTeam`、[方針](../f4/f4-c-healer-policy-v100.js) `daytimeScreen`。睡眠・再提案・採用時も確認|
+|[睡眠編成](V126_PERSISTENT_SLEEP_TEMPLATE_20261120.md)|自動は F4 `selectNight`、手動は統合 `saveNight` → 保存 `saveSleep`。[引継ぎ試験](../tests/f4-v126-persistent-sleep-template.test.cjs)|イベント削除時の共通テンプレート、BOX変更、経過済みの夜を確認|
+|[回収・各種時計](MAINTENANCE_19_C_APPROVED_SPEC_20261215.md)|[ゲーム週](../f4/f4-b-game-week-v1.js) `build` の週境界・編成窓と `collectionOffsets` の回収時刻を分ける。回収 `pieces`・`step` → [回収試験](../tests/maintenance19.test.cjs)|食事は代替料理 `mealIndex`、[実績期限](MAINTENANCE_15E_PREP_SKILL_MEAL_BOUNDARY_20261214.md)は保存 `skillMealPeriod`。回収変更時は F4・F5、実績、`elapsed`・`validPlan` と旧保存予測も照合|
+|週途中初回・再提案・[月曜早朝](MAINTENANCE_28_COMPLETION_20261221.md)|F5 `anchorIssue`（在庫鮮度）・`canConfirmBreakfast`・`reference` の `initial` → [残期間試験](../tests/f5-midweek-v119.test.cjs)|探索は `searchPair`・`search`・`choose`、結果は `expectedRemainingEnergy`。調理済・在庫再保存、`statusFor` の過去枠と ACTIVE 編成保護、`adopt` と[Worker画面試験](../tests/e7-ui01-proposal.test.cjs)まで追う|
+|料理評価・[代替料理](M5_ALT01_APPROVED_SPEC_20261216.md)|M1 `recipeEnergy`・`strategyMealCredit` と[代替料理](../app/e7-alternative-meal.js) `best` を分ける。[代替試験](../tests/phase5-alt.test.cjs)|鍋・最低残数・追加食材に触れたら[残数試験](../tests/f4-m2-v129-future-meal-reserves.test.cjs)、週間・残期間と画面結合試験へ|
+|新食材・新料理|[マスター](../app/e7-master-v122.js)・[料理表](../app/e7-recipes-v122.js) → [追加・移行例](../tests/v122-nuts-81-recipes-migration.test.cjs)。[ロードマップ](ROADMAP_CURRENT.md)の「公開食材と料理の追加」は移行事例。新食材体系は標準手順の特殊対応を確認|食材追加は旧在庫、F3、画像・特徴、表示順、[アイコン試験](../tests/e7-v123-nut-icon-parity.test.cjs)、SWの対象も照合|
+
+### 週間編成カード・現在時間帯の強調
+
+- [配色](MAINTENANCE_25_COMPLETION_20261218.md)は U3 の `#slots .slot.current-slot`（外枠・グラデーション）と `#slots .slot.current-slot .slot-title`（見出し色）から。配色だけなら F4・F5 の探索変更は不要。
+- [強調対象](MAINTENANCE_24_COMPLETION_20261218.md)は統合 `markCurrentSlot`。採用状態、履歴・凍結、表示日を確認。日付・枠更新は `refreshAdoptedDay`・`refreshBoundary`、描画は `drawSlots`、詳細展開は `details.meal-details`、代替操作は `addAlternative`。
+- [Node起動元](../tests/f4-c-v110-baseline-proposal.test.cjs) → [Chromium](../tests/preview_browser_f4c_v112.py) `expect_slot` が対象枠・計算済みCSSを検査。表示変更時は保守25のAndroid受入項目から視認性、曜日切替・復帰、個体・料理操作を選ぶ。
+
+## 在庫・保存・復旧
+
+|変更・判断資料|最初の実装と試験|追加確認の条件|
+|---|---|---|
+|実在庫・備蓄|U2 → [E1](../app/e7-e1-core-v84.js) `applyInventorySave`、[所有者試験](../tests/e7-v78-inventory-ownership.test.cjs)。[F3](../f3/f3-stockpile-v120.js) `requiredOpeningStock` → [備蓄試験](../tests/f3-stockpile-v120.test.cjs)|準備設定の対書込みは[準備設定](../app/e7-prep-settings-v120.js) `writePair`。目標・実在庫・予測消費を分け、失敗時は保守27へ|
+|[食材画像の一括読取](MAINTENANCE_09_UI02_INVENTORY_SCREENSHOT_PLAN_20261213.md)|[画像Worker](../app/e7-stock-worker.js) `scan` → [取込](../app/e7-stock-import.js) `combine`（合計・重複・完全性）→ [読取試験](../tests/ui02-stock.test.cjs)|U2 `scanOptions` は通常在庫、U3 は代替料理側の `PokeStockImport.bind` で別入力。認識変更は[特徴](../app/e7-stock-features.json)・[画像](../app/assets/ingredients/)・両画面と代替試験を確認|
+|準備スキル・実績|統合 `commitSkills` → 保存 `saveSkills`・`readSkills` → [保存結合試験](../tests/f4-c-v112-integrated-auto-storage.test.cjs)|`storedSkillOrigins`・`readSkillOrigins` で過去の保持と現在利用を区別。空欄・v1 の 0・v2/v3 の明示0を一律扱いせず、期限・削除・復元も確認|
+|[イベント削除・M28-E-I01](MAINTENANCE_29_COMPLETION_20261221.md)|[削除](../app/e7-event-delete-v71.js) `snapshot` が対象列挙、`validActualSkills` が実績の世代別検査、`remove` が再照合・削除・巻戻し。[削除試験](../tests/e7-v71-calendar-delete.test.cjs)の `actual-skills contract` で同一原文の読取・由来保持・削除を照合し、`M29` で破損・巻戻しを確認（同ファイルから [削除画面試験](../tests/preview_browser_e7_v71.py)も起動）|現行保存出力、過去の正規実績、破損、所有者違い、確認中の変更、失敗後の原文・別イベント保護を照合。現在の鮮度条件で削除可否を決めない|
+|採用済み作戦・履歴・凍結・UNDO|保存 `readPlan`、F5 `read`、統合 `frozenPlan`・`synchronize` → 保存結合・残期間試験|書込み範囲の変更は保存 `commitLocal`・`commitUndo`・`recoverUndo`、画面結合試験の `phase5_f5_undo.py` へ|
+|バックアップ・復元・[初期化障害](MAINTENANCE_27_COMPLETION_20261221.md)|[設定](../app/e7-settings-v56.js) `readStore`・`parseBackup`・`replaceStore` → [設定試験](../tests/e7-v56-browser.test.cjs)|保存 `checkedPlans`・`recoverBox`・`resetOldPlans`、旧保存・巻戻しは残期間試験、起動失敗・復旧限界は[保守27試験](../tests/maintenance27.test.cjs)|
+
+## 版更新・PWA・試験の選び方
+
+- 機能差分と版追随を分ける。[保守29の更新例](MAINTENANCE_29_COMPLETION_20261221.md)では index の `application-version`、[SW](../e7-sw-v50.js) の `CACHE` に加え、SWの実行世代応答・indexの照合と統合、提案Worker、設定、F4、保存、回収、M1、F5 の `generation` が対象。回収予測の `collectionVersion`、原典照合用 `sourceCommit`、各保存形式の `version` は通常の版更新に連動させない。
+- 資産変更は SW `FILES`、画面・Workerの参照、[公開入力検証](../scripts/verify-publication.mjs)・[公開ガード](../tests/e7-pre-f1-publish-guard.test.cjs)・[検証workflow](../.github/workflows/publish-app.yml)へ。更新時は[オフライン試験](../tests/e7-m5-offline-fetch.test.cjs)、[F6](../tests/f6-release-browser.test.cjs) → [更新試験](../tests/preview_browser_f6_release.py)で旧画面・保存・再起動を確認。入力検証、正式CI、Pages実配信照合、Android実機受入は別判定。
+- [package.json](../package.json) の `npm run build` は公開入力検証。版・実行世代は上記検証スクリプトの `contracts`、保存互換の固定値は `collectionVersion`・`sourceCommit` を確認。Node単体・計算・保存の限定例は `node --test tests/maintenance26.test.cjs`。ブラウザ結合は Node 側から `python3` と Playwright Chromium を起動する。動的登録・ヘルパー経由も追い、保存・SWは環境を隔離。[個別更新確認](../tests/ui01_update.py)は別実行。[旧資産取得](../tests/released-fixture.cjs)にはGit履歴が必要。[独立期待値](../tests/f13-oracle.cjs)と[旧作戦例](../tests/fixtures/v158-v196-plans.json)は補助資料で、製品式の流用や一括更新を避ける。
+- [正式CI](../.github/workflows/ci.yml)は[ci-scope](../scripts/ci-scope.mjs)が判定。development 直下の許可名Markdown追加・変更だけで差分・履歴・参照条件等を満たす場合は docs。製品・試験・開発スクリプト変更や判定不能時は full（`npm run check`）。限定実行で正式CIを代替しない。
+
+## 索引の保守
+
+移動・改名、責務や正本、試験入口・起動元が変わった箇所だけ直す。主要機能の追加・廃止時は入口を加除する。版更新だけなら更新不要。行番号・試験総数・数値仕様は転記しない。
