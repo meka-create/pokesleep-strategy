@@ -20,15 +20,15 @@ test('ALT uses JST meals independently of collection and ends at Sunday midnight
 test('ALT incomplete input, zero and composite image completeness',()=>{
  for(const s of ['','1.','-1','1.5','1e3',' ','99999999999999999'])assert.equal(number(s),null);
  assert.equal(number('0'),0);
- const single=count=>host.PokeStockImport.combine([{bag:{total:count,capacity:1200},cards:[{id:'apple',count}]}],foods,1);
+ const single=count=>host.PokeStockImport.combine([{bag:{total:count,capacity:1200},cards:[{id:'apple',state:'normal',count}]}],foods,1);
  assert.equal(single(999)[foods.indexOf('apple')],999);
  assert.throws(()=>single(1000));
- const frames=[{cards:foods.map(id=>({id,count:1})),bag:null}];
+ const frames=[{cards:foods.map(id=>({id,state:'normal',count:1})),bag:null}];
  const combine=()=>host.PokeStockImport.combine(frames,foods,frames.length);
  assert.equal(combine().length,20);
  frames[0].cards.pop();assert.throws(combine);
  frames[0].bag={total:19,capacity:800};assert.equal(combine()[19],0);
- frames.push({cards:[{id:foods[0],count:2}],bag:null});assert.throws(combine);
+ frames.push({cards:[{id:foods[0],state:'normal',count:2}],bag:null});assert.throws(combine);
 });
 test('ALT suffix and winner vs direct enumeration, no double reservation or mutations',()=>{
  const raw=host.PokeRecipes,m1=host.PokeM1LiteEnergyV128,master=host.PokeMaster;

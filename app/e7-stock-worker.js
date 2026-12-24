@@ -68,9 +68,13 @@ function rank(v,refs,abs=false){
  let [[id,d],[,next]]=Object.entries(scores).sort((a,b)=>a[1]-b[1])
  return {id,d:+d.toFixed(2),gap:+(next-d).toFixed(2)}
 }
+function matchName(p,x,y,refs,length){
+ return [-1,0,1].flatMap(dx=>[-1,0,1].map(dy=>
+  rank(word(p,{x:x+dx,y},dy).subarray(0,length),refs))).sort((a,b)=>a.d-b.d)[0]
+}
 function inspect(p,z,R){
  let {x,y,boxes}=z
- let name=[-1,0,1].flatMap(dx=>[-1,0,1].map(dy=>rank(word(p,{x:x+dx,y},dy),R.names))).sort((a,b)=>a.d-b.d)[0]
+ let name=matchName(p,x,y,R.names)
  let image=rank(icon(p,x-37,y-51,90),R.icons)
  let numbers=boxes.map(q=>rank(digit(p,q),R.digits))
  // Retry only the glyph boundary. Both metrics must still agree on the original class.
@@ -90,7 +94,20 @@ function inspect(p,z,R){
  let alt=boxes.map(q=>rank(digit(p,q),R.digits,true).id).join('')
  return {x,y,name,image,numbers,alt,raw:numbers.map(k=>k.id).join('')}
 }
-// The tab underline gives the scroll origin. A visible total must be legible on both sides of the slash.
+function totalDigit(v,refs){
+ const raw=rank(v,refs)
+ // Match white-on-orange ink to the contrast of the badge references.
+ const corrected=v.map(a=>Math.round(Math.max(0,a-32)*.9))
+ const n=rank(corrected,refs)
+ if(raw.id!==n.id||n.d>88||n.gap<5)throw Error('total')
+ if((raw.d>88||raw.gap<5)&&(n.d>45||n.gap<15||rank(corrected,refs,true).id!==n.id))throw Error('total')
+ return n.id
+}
+// At 691px screen width, reject joined columns before resampling erases their span.
+function checkTotalShape(w,h){
+ if(w>18||w>1.2*h)throw Error('total')
+}
+// The tab underline gives the scroll origin. Both sides of a visible total are mandatory.
 function header(p){
  let line,bar=[]
  for(let y=0;y<p.h;y++){
@@ -108,50 +125,73 @@ function header(p){
  if(!bar.length)return null
  let y=Math.round((bar[0]+bar.at(-1))/2),x=line.x+363
  let boxes=glyphs(p,x-54,y-11,108,23,true)
+ const refs=p.refs.digits.filter(([id])=>id!=='x')
  let raw=boxes.map(q=>{
   let [l,t,w,h]=q
   if(w<10&&h>=13&&p.at(l+1,t+2,2)<130&&p.at(l+w-2,t+h-3,2)<130&&p.at(l+1,t+h-2,2)>135&&p.at(l+w-2,t+2,2)>135)return 'x'
-  let v=digit(p,q,true)
-  let n=rank(v,p.refs.digits.filter(([id])=>id!=='x'))
-  if(n.d>88||n.gap<5)throw Error('total glyph '+JSON.stringify(n))
-  return n.id
+  checkTotalShape(w,h)
+  return totalDigit(digit(p,q,true),refs)
  }).join('')
- if(!/^[1-9]\d*x[1-9]\d*$/.test(raw))throw Error('total format '+raw)
+ if(!/^[1-9]\d*x[1-9]\d*$/.test(raw))throw Error('total')
  p.body=y+100
  let [total,capacity]=raw.split('x').map(Number)
- if(total>capacity)throw Error('capacity')
+ if(total>capacity)throw Error('total')
  return {total,capacity}
+}
+// A single orange scanline is not enough to establish the scroll boundary.
+function footerTop(p){
+ const orange=(x,y)=>p.at(x,y,0)>230&&p.at(x,y,2)<130&&p.at(x,y)>135
+ let streak=0
+ for(let j=Math.max(p.top+60,Math.floor(p.h*.7));j<p.h;j++){
+  let hits=0
+  for(let i=32;i<p.w;i+=68)if(orange(i,j)&&orange(i-12,j)&&orange(i+12,j))hits++
+  streak=hits>=8?streak+1:0
+  if(streak===6)return j-5
+ }
+ return null
+}
+function cardState(p,c,footer){
+ const {x,y,name,image}=c
+ const visible=y-p.top>105
+ const goodIcon=image.d<29&&image.gap>10
+ if((visible&&!goodIcon)||(goodIcon&&image.id!==name.id))throw Error('icon')
+ // Leave 44px below the tab line for the fixed header (icon starts at y-96).
+ // Include +/-1 name alignment, the badge search and the full 90px icon.
+ const inside=x-110>=0&&x+38<=p.w&&y>=p.top+140&&footer!==null
+ if(name.d<26&&name.gap>10)return inside&&y+74<=footer?'full':'normal'
+ if(!inside||y+74<=footer)throw Error('name')
+ // Exclude the footer shadow and the alignment margin from the 43px window.
+ const rows=Math.floor((footer-y-36)*22/43)
+ if(rows<12)throw Error('name')
+ const length=rows*73
+ const refs=p.refs.names.map(([id,v])=>[id,v.subarray(0,length)])
+ const partial=matchName(p,x,y,refs,length)
+ if(partial.id!==image.id||partial.d>=26||partial.gap<=10)throw Error('name')
+ return 'edge'
 }
 function scan(im,R){
  let p=pixels(im),cards=[]
  p.refs=R
- let bag=header(p)
+ const bag=header(p)
+ const footer=footerTop(p)
  for(let z of badges(p)){
   if(z.y<p.top+16)continue
-  let c=inspect(p,z,R),{name,image,numbers,raw,alt,x,y}=c
-  let visible=y-p.top>105
-  let goodIcon=image.d<29&&image.gap>10
-  let goodName=name.d<26&&name.gap>10
-  let id=name.id
-  cards.push({...c,id,visible})
-  if(!goodName)throw Error('name')
-  if((visible&&!goodIcon)||(goodIcon&&image.id!==name.id))throw Error('icon')
+  let c=inspect(p,z,R),{numbers,raw,alt}=c
+  const id=c.name.id
   let boxes=z.boxes
   if(boxes.slice(1).some(([l,t,w,h],i)=>h<10||w>12||l-boxes[i][0]-boxes[i][2]>6))throw Error('spacing')
   if(!/^x[1-9]\d{0,2}$/.test(raw)||raw!==alt||numbers.some(n=>n.d>54||n.gap<10))throw Error('digit')
-  if(cards.slice(0,-1).some(k=>k.id===id))throw Error('repeat in frame')
+  if(cards.some(k=>k.id===id))throw Error('repeat in frame')
+  cards.push({x:z.x,y:z.y,id,raw,state:cardState(p,c,footer)})
  }
  // Independently look for unpaired dark neutral labels within the scroll area.
- let end=p.h,begin=p.body??p.top+12
- // Detect the sort marker and footer by colour continuity, independent of scroll offset.
+ let end=footer??p.h,begin=p.body??p.top+12
+ // Detect the sort marker by colour continuity.
  for(let j=p.top+12;j<Math.min(p.h,(cards[0]?.y??p.top)-100);j++){
   let i=43+p.dx
   if(p.at(i,j,0)<95&&p.at(i,j)>145&&p.at(i,j,2)<155&&p.at(i,j+8,0)<95&&p.at(i,j+8)>145&&p.at(i,j+8,2)<155){
    begin=j+12
   }
- }
- for(let j=p.top+60;j<p.h;j++){
-  if(range(10).filter(i=>p.at(32+i*68,j,0)>230&&p.at(32+i*68,j,2)<130&&p.at(32+i*68,j)>135).length>=8){end=j;break}
  }
  for(let x=139+p.dx;x+30<p.w;x+=160){
   let lane=cards.filter(c=>c.x===x)
@@ -166,7 +206,7 @@ function scan(im,R){
   }
  }
  if(!cards.length)throw Error('no cards')
- return {cards:cards.map(({id,raw})=>({id,count:Number(raw.slice(1))})),bag}
+ return {cards:cards.map(({id,raw,state})=>({id,state,count:Number(raw.slice(1))})),bag}
 }
 
 async function asset(path){
@@ -201,18 +241,24 @@ async function references(items){
  return {names,digits,icons}
 }
 
-self.onmessage=async ({data:{items,files}})=>{
+// Protocol 2 has a distinct success envelope. Legacy clients cannot consume edge cards.
+self.onmessage=async ({data})=>{
+ const fail=(error,index)=>self.postMessage({protocol:2,error,index})
  try{
-  const refs=await references(items),frames=[]
+  if(data?.protocol!==2)return fail('load',null)
+  const {items,files}=data
+  const refs=await references(items),results=[]
   for(const file of files){
    const bitmap=await createImageBitmap(file)
    try{
-    if(bitmap.height>bitmap.width*6||bitmap.width*bitmap.height>32000000)throw Error('dimensions')
-    frames.push(scan(bitmap,refs))
+    if(bitmap.height>bitmap.width*6||bitmap.width*bitmap.height>32000000)return fail('load',null)
+    results.push(scan(bitmap,refs))
+   }catch(e){
+    return fail(e.message==='total'?'total':'food',results.length+1)
    }finally{bitmap.close()}
   }
-  self.postMessage({frames})
+  self.postMessage({protocol:2,results})
  }catch{
-  self.postMessage({error:true})
+  fail('load',null)
  }
 }

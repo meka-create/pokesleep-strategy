@@ -404,8 +404,8 @@ try:
             postMessage(){jobs.push(this)}
             terminate(){this.stopped=true}
           };
-          window.reply=i=>jobs[i].onmessage({data:{frames:[
-            {cards:[{id:'egg',count:7}],bag:{total:7,capacity:50}}
+          window.reply=i=>jobs[i].onmessage({data:{protocol:2,results:[
+            {cards:[{id:'egg',state:'normal',count:7}],bag:{total:7,capacity:50}}
           ]}});
         }""")
         def select():
