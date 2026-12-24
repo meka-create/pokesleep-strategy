@@ -166,16 +166,36 @@ test('M26 synthetic weekly Worker, adoption, legacy mixed Box and remaining Work
  assert.deepEqual(restored.ids,identity.ids);
  const loaded=store.readPlan(storage,mid,restored,commit,deps.recipes,mid.clock);
  assert.equal(loaded.status,'STALE_ADOPTED');
- assert.equal(run(mid,loaded).expectedRemainingEnergy,1374124.222);
+ // Retain the pinned S0 result and independently sum the improved ledger.
+ const auto=host.PokeF4CAutoV112;
+ let baseline;
+ host.PokeF4CAutoV112={...auto,improve:args=>{
+  baseline=args.path;
+  return auto.improve(args);
+ }};
+ let remaining;
+ try{remaining=run(mid,loaded);}finally{host.PokeF4CAutoV112=auto;}
+ assert.equal(Math.round(baseline.energy*1000)/1000,1374124.222);
+ assert.equal(remaining.expectedRemainingEnergy,1374260.158);
+ const future=remaining.slots.slice(remaining.anchorIndex);
+ const sum=future.reduce((s,w,i)=>{
+  const prev=baseline.slots[i],e=w.energyForecast;
+  assert.equal(prev.recipeId,w.recipeId);
+  assert((w.foodChance??1)>=(prev.foodChance??1)-1e-9);
+  assert((w.potChance??1)>=(prev.potChance??1)-1e-9);
+  if(!i||w.slot==='sleep')assert.deepEqual([...w.team],[...prev.team]);
+  return s+e.spread.berry+e.spread.skill+e.instant.meal;
+ },0);
+ assert.equal(Math.round(sum*1000)/1000,remaining.expectedRemainingEnergy);
  assert.equal(storage.getItem(box),raw);
 });
 test('M26 Worker rejects a previous runtime generation before input access',()=>{
  let reply;
  host.postMessage=data=>{reply=data;};
- for(const generation of ['v202/2','v203/2','v204/2','v205/2']){
+ for(const generation of ['v202/2','v203/2','v204/2','v205/2','v206/2']){
   reply=null;
   host.onmessage({data:{id:2,generation}});
   assert.equal(reply.result.reason,'RELEASE_MISMATCH');
-  assert.equal(reply.generation,'v206/2');
+  assert.equal(reply.generation,'v207/2');
  }
 });
