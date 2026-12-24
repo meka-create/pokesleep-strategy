@@ -367,6 +367,13 @@
    if(!evaluated.length)return fail(reasons[0]||'NO_FEASIBLE_CANDIDATE');
    evaluated.sort(compare);
    let winner=evaluated[0];
+   // Fixed replay uses the cooked schedule, including skipped and repaired
+   // meals. The caller retains one simulator per proposal, never in storage.
+   if(fillers&&deps.bindReplay)deps.bindReplay(slots=>{
+    const result=simulate({slots},'KEEP_CANDIDATE',collection.reserves(foods,slots,recipeMap));
+    if(result.status!=='PROVISIONAL')throw Error(result.reason);
+    return result;
+   });
    collection.seal(winner.slots);return Object.freeze({...winner,
     ...(withoutExtras?{withoutExtras}:{}),
     status:'PROVISIONAL',

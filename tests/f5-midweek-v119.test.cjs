@@ -1175,7 +1175,10 @@ test('C13-03-01 F5: remaining reference changes rank, not forecast or saved past
   recipes:recipes.map(r=>({...r,strength70:1000})),
   roster:{adapt:()=>({status:'READY',sourceCommit:COMMIT,profiles:raw})}};
  const before=JSON.stringify([...f.storage.raw]),stock=JSON.stringify(ctx.inventoryValues);
- const run=skillValues=>mid.reference(ctx,f.previous,identity,{...d,skillValues});
+ // Keep all C13 assertions on the original search, then check the real
+ // final proposal independently: the reference cannot veto a berry gain.
+ const run=skillValues=>mid.reference(ctx,f.previous,identity,{...d,skillValues,
+  auto:{...auto,improve:()=>null}});
  const old=run({...skills,averageIngredientEnergy:()=>null}),priced=run(skills);
  for(const result of [old,priced])assert.equal(result.status,'PROVISIONAL',result.reason);
  assert(priced.ingredientMagnetReferenceExpected>0);
@@ -1195,6 +1198,16 @@ test('C13-03-01 F5: remaining reference changes rank, not forecast or saved past
  const future=result=>result.slots.slice(result.anchorIndex+1,27).filter(w=>w.slot!=='sleep'&&w.team.includes('p6')).length;
  assert(future(priced)>future(old));
  assert(priced.slots[27].team.includes('p6'));
+ const improved=mid.reference(ctx,f.previous,identity,d);
+ assert.equal(improved.status,'PROVISIONAL',improved.reason);
+ assert(improved.expectedRemainingEnergy>priced.expectedRemainingEnergy);
+ assert.equal(improved.ingredientMagnetReferenceExpected,0);
+ assert.equal(future(improved),0);
+ assert(!improved.slots[27].team.includes('p6'));
+ assert.deepEqual(improved.slots.slice(0,26),priced.slots.slice(0,26));
+ assert.deepEqual(improved.slots[28],priced.slots[28]);
+ assert.equal(JSON.stringify([...f.storage.raw]),before);
+ assert.equal(JSON.stringify(ctx.inventoryValues),stock);
  const adopted=mid.adopt(f.storage,ctx,priced,identity,COMMIT,d.recipes,ctx.clock,store);
  assert.equal(adopted.status,'ADOPTED',adopted.reason);
  const saved=JSON.parse(f.storage.getItem(mid.key(ctx)));

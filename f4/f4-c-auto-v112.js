@@ -134,6 +134,137 @@
   }
   return Math.round(expected*10)/10;
  }
+ function chargeValue(p,skillValues,fieldBonus){
+  if(!['Charge Strength S','Charge Strength M','Charge Strength S (Random)',
+   'Charge Strength M (Bad Dreams)'].includes(p.skillCode))return 0;
+  const effect=skillValues?.skillValue?.(p.skillCode,p.selectedMainSkillLevel,
+   {fieldBonusPercent:fieldBonus});
+  return (effect?.status==='BASE_VALUE_ONLY'||p.skillCode==='Charge Strength M (Bad Dreams)'&&
+   effect?.status==='PARTIAL_SIDE_EFFECT_UNMODELED')&&
+   ['ENERGY_PER_ACTIVATION','ENERGY_PER_ACTIVATION_EXPECTED'].includes(effect.unit)&&
+   Number.isFinite(effect.value)?effect.value:0;
+ }
+ // Zero teammate bonuses for screening only. Keep bounded lists even for a full Box.
+ function improvementPool(ids,profiles,skillValues,fieldBonus){
+  const power=[],bonus=[],tasty=[];
+  function add(list,id,value,limit){
+   if(list.length===limit&&list.at(-1).value>=value)return;
+   list.push({id,value});
+   list.sort((a,b)=>b.value-a.value);
+   if(list.length>limit)list.pop();
+  }
+  for(const id of ids){
+   const p=profiles.get(id),r=p.ratesByTeammateBonus[0];
+   const direct=p.skillCode==='Berry Burst'?skillValues.berryBurstEnergy(p,0):chargeValue(p,skillValues,fieldBonus);
+   const casts=r.skillProbabilityPerEligibleHelp/r.helpSeconds;
+   const energy=r.berryEnergyPerHelp/r.helpSeconds+casts*direct;
+   add(power,id,energy,4);
+   if(p.helpingBonus)add(bonus,id,energy,3);
+   if(p.skillCode==='Tasty Chance S')add(tasty,id,casts*p.selectedMainSkillLevel,2);
+  }
+  const terminal=[...new Set([...power,...bonus].map(x=>x.id))];
+  return {terminal,day:[...new Set([...terminal,...tasty.map(x=>x.id)])]};
+ }
+ // S0 is immutable. Each round compares siblings against one source and carries
+ // forward only a strict gain in replayed energy, never the search proxy.
+ function improve({path,pair,pairs,solo,profiles,automatic,windows,initial=false,
+  hoursFor,fieldBonus,policy,skillValues,m1Lite,cookingSkills,step,replay,recipeKey}){
+  const energy=x=>x.energyExpected??x.energy;
+  const validate=ids=>policy.validate({profiles:automatic,primaryHealerId:ids[0],
+   secondaryHealerId:ids[1],soloBonusCounts:solo?.eligibleBonusCounts,
+   legalSpecialTeam:skillValues.legalSpecialTeam,sleepScore:100});
+  let best={path,pair,rule:validate(pair)};
+  // Index zero is the previous night or the F5 anchor. A missing dish does
+  // not remove a cooking opportunity from the clock.
+  const day=windows.map((w,i)=>i).filter(i=>i>0&&windows[i].slot!=='sleep');
+  if(!day.length)return null;
+  const terminal=day.at(-1);
+  function consider(source,slots,ids=source.pair,rule=source.rule,afterMeals=false){
+   const next=replay(slots);
+   if(!next||!Number.isFinite(energy(next))||energy(next)<=energy(best.path)+1e-6||
+    Math.round(energy(next)*1000)<=Math.round(energy(best.path)*1000))return;
+   if(!source.path.slots.every((s,i)=>{
+    const n=next.slots[i];
+    return m1Lite.keepsMeal(s,n,recipeKey)&&
+     (!(afterMeals||i===0)||s.energyForecast.instant.meal===n.energyForecast.instant.meal);
+   }))return;
+   if(initial&&JSON.stringify(path.slots[0].breakfastUsed)!==JSON.stringify(next.slots[0].breakfastUsed))return;
+   const recovery=plannedDaytimeRecovery(next.slots,profiles,hoursFor,skillValues,solo);
+   if(!Number.isFinite(recovery))return;
+   best={path:next,pair:ids,rule,recovery};
+  }
+  const count=w=>w.slot==='morning'&&!solo?3:4;
+  // G. Only the healer positions may change. An initial F5 anchor also
+  // participates in the new plan's healer contract, but cannot be edited.
+  const original=best;
+  if(!solo){
+   const floor=healerPairQuality(pair,profiles,skillValues).recoveryPriority;
+   for(const ids of pairs){
+    if(ids[0]===pair[0]&&ids[1]===pair[1])continue;
+    const quality=healerPairQuality(ids,profiles,skillValues);
+    if(!quality.qualified||quality.recoveryPriority<floor)continue;
+    const active=path.slots[0];
+    if(initial&&active.slot!=='sleep'&&(active.team[4]!==ids[0]||
+     active.slot==='morning'&&active.team[3]!==ids[1]))continue;
+    const rule=validate(ids);
+    if(rule.status!=='POLICY_READY')continue;
+    const slots=path.slots.slice();
+    const valid=day.every(i=>{
+     const s=slots[i],made=policy.makeTeam(rule,s.slot,s.team.slice(0,count(s)));
+     if(made.status!=='TEAM_READY')return false;
+     slots[i]={...s,team:made.team};
+     return true;
+    });
+    if(valid)consider(original,slots,ids,rule);
+   }
+  }
+  const pool=improvementPool(best.rule.fillerIds,profiles,skillValues,fieldBonus);
+  const replace=(source,i,team)=>{
+   const slots=source.path.slots.slice();
+   slots[i]={...slots[i],team};
+   return slots;
+  };
+  // C. One pass, with the terminal window reserved for T.
+  const hourly=i=>{
+   const w=best.path.slots[i],e=w.energyForecast.spread;
+   return (e.berry+e.skill)/hoursFor(w);
+  };
+  const weak=[...day].sort((a,b)=>hourly(a)-hourly(b)||a-b).slice(0,2);
+  for(const i of new Set([...weak,...day.slice(-2)])){
+   if(i===terminal)continue;
+   const source=best,s=source.path.slots[i],fill=s.team.slice(0,count(s));
+   for(let j=0;j<fill.length;j++)for(const id of pool.day){
+    if(fill.includes(id))continue;
+    const copy=fill.slice();
+    copy[j]=id;
+    const made=policy.makeTeam(source.rule,s.slot,copy);
+    if(made.status==='TEAM_READY')consider(source,replace(source,i,made.team));
+   }
+  }
+  // T. At most C(11,4) short collection runs with empty hands. Only the
+  // two leaders get a real replay from the original inventory and stocks.
+  const source=best,last=source.path.slots[terminal],n=count(last);
+  const members=[...new Set([...last.team.slice(0,n),...pool.terminal])],leaders=[];
+  function visit(start,fill){
+   if(fill.length<n){
+    for(let k=start;k<=members.length-n+fill.length;k++)visit(k+1,[...fill,members[k]]);
+    return;
+   }
+   const made=policy.makeTeam(source.rule,last.slot,fill);
+   if(made.status!=='TEAM_READY')return;
+   const z=step(made.team,windows[terminal],0,{},{},cookingSkills.initial({tastyExtra:0,potExtra:0}),
+    new Map([[0,1]]),[],{},null);
+   leaders.push({team:made.team,value:z.berry+z.skillEnergy});
+   leaders.sort((a,b)=>b.value-a.value);
+   if(leaders.length>2)leaders.pop();
+  }
+  visit(0,[]);
+  for(const {team} of leaders){
+   if(team.every((id,j)=>last.team[j]===id))continue;
+   consider(source,replace(source,terminal,team),source.pair,source.rule,true);
+  }
+  return best===original?null:best;
+ }
  function quickScore(p,primary,allyGain){
   const rate=p.ratesByTeammateBonus[0];
   const hours=primary?16.5:4.5;
@@ -156,14 +287,7 @@
    const berryUnit=rate.berryItemsPerHelp>0?rate.berryEnergyPerHelp/rate.berryItemsPerHelp:0;
    const berries=helps*(accepted*rate.berryEnergyPerHelp+
     (accepted<1?(1-accepted)*(rate.baseYield??rate).berryCountPerBerryHelp*berryUnit:0));
-   const effect=skillValues?.skillValue?.(p.skillCode,p.selectedMainSkillLevel,
-    {fieldBonusPercent:fieldBonus});
-   const direct=['Charge Strength S','Charge Strength M',
-    'Charge Strength S (Random)','Charge Strength M (Bad Dreams)'].includes(p.skillCode)&&
-    (effect?.status==='BASE_VALUE_ONLY'||p.skillCode==='Charge Strength M (Bad Dreams)'&&effect?.status==='PARTIAL_SIDE_EFFECT_UNMODELED')&&
-    ['ENERGY_PER_ACTIVATION','ENERGY_PER_ACTIVATION_EXPECTED'].includes(effect.unit)&&
-    Number.isFinite(effect.value)&&
-    casts!=null?effect.value*casts:0;
+   const direct=casts!=null?chargeValue(p,skillValues,fieldBonus)*casts:0;
    const burstCasts=p.skillCode==='Berry Burst'?(casts??0):0;
    const teamCasts=skillValues?.usesTeamHelps?.(p)?casts:0;
    const magnet=skillValues?.ingredientMagnetReference?.(p,casts,magnetMean)??0;
@@ -426,6 +550,7 @@
    const v125=typeof deps.diversity?.selectTeams==='function';
    const errors=[];
    const windowHours=w=>(Date.parse(w.endsAt)-Date.parse(w.startsAt))/3600000;
+   let replayWeek;
    function evaluate(pair,nightTeams,independentStrategySearch=false,solo=null){
     const result=deps.itemRank.rank({...input,nightTeams,
      primaryHealerId:pair[0],secondaryHealerId:pair[1],
@@ -443,7 +568,7 @@
     },{search:deps.healerSearch,policy:deps.healerPolicy,
      base:deps.baseCore,clock:deps.weekClock,skillValues:deps.skillValues,
      diversity:deps.diversity,m1Lite:deps.m1Lite,
-     cookingSkills:deps.cookingSkills});
+     cookingSkills:deps.cookingSkills,bindReplay:fn=>{replayWeek??=fn;}});
     if(result?.status!=='PROVISIONAL'||result.slots?.length!==29||
      result.weeklyEnergyCertified!==false){errors.push(result?.reason||'BAD_RESULT');return null;}
     if(solo){
@@ -489,7 +614,7 @@
    }
    const pairGroup=found.shortlist.map(pair=>evaluate(pair,input.nightTeams)).filter(Boolean);
    const soloGroup=found.solo.map(option=>evaluate(option.ids,input.nightTeams,false,option)).filter(Boolean);
-   const one=choose(soloGroup,compareEnergy);
+   let one=choose(soloGroup,compareEnergy);
    let two=choose(pairGroup,comparePair);
    // Preserve the v177 recovery-led result, and give the best production-led
    // pair the same refinement in events where a solo alternative is feasible.
@@ -501,7 +626,24 @@
     }
    }
    if(!two&&!one)return fail(errors[0]||(found.shortlist.length?'NO_FEASIBLE_HEALER_PAIR':found.fallbackReason));
-   const win=two&&one?(compareEnergy(one,two)<0&&one.score>=two.score?one:two):one||two;
+   let win=two&&one?(compareEnergy(one,two)<0&&one.score>=two.score?one:two):one||two;
+   if(replayWeek&&win.strategyComparison){
+    const change=improve({path:win.result,pair:win.pair,pairs:pairGroup.map(x=>x.pair),
+     solo:win.solo,profiles:profileMap,automatic:input.automaticProfiles??input.profiles,
+     windows:ctx.clock.windows,hoursFor:windowHours,fieldBonus:input.fieldBonus,
+     policy:deps.healerPolicy,skillValues:deps.skillValues,m1Lite:deps.m1Lite,cookingSkills:deps.cookingSkills,
+     step:globalThis.PokeCollection.engine(profileMap,deps.skillValues,deps.m1Lite,deps.cookingSkills,
+      input.bagCapacity,input.extraFoodStrength,input.fieldBonus,input.magnetMean),
+     replay:replayWeek,recipeKey:'cookedRecipeId'});
+    if(change){
+     const {path:result,pair}=change;
+     globalThis.PokeCollection.seal(result.slots);
+     const ranked=win.solo?{score:comparisonEnergy(result),recoveryProxyPoints:change.recovery}:
+      rankingScore(result,pair,profileMap,deps.skillValues);
+     win={...win,pair,result,...ranked};
+     if(win.solo)one=win;else two=win;
+    }
+   }
    const {strategyComparison}=win;
    nights=win.selectedNights;
    const healerComparison=found.solo.length?{
@@ -532,7 +674,7 @@
      night.team.join('|')!==nights[day].map(i=>'p'+i).join('|'))
      return fail('DAYTIME_HEALER_OR_SLEEP_POLICY');
    }
-   return Object.freeze({status:'PROVISIONAL',generation:'v206/2',
+   return Object.freeze({status:'PROVISIONAL',generation:'v207/2',
     stage:'F4_C_INTEGRATED_V112',eventId:ctx.eventId,weekStart:ctx.weekStart,
     sourceCommit:prepared.sourceCommit,
     conditionRevision:ctx.conditionRevision,inventoryRevision:ctx.inventoryRevision,
@@ -570,6 +712,6 @@
      '20食材/81料理の限定探索。主副ヒーラーのきのみと回復を含む参考シナリオ'});
   }catch(_){return fail('INVALID_INTEGRATED_PROPOSAL_INPUT');}
  }
- return Object.freeze({generation:'v206/2',favorites,propose,rankingScore,selectNight,
-  assessHealer,healerPairQuality,collectPair,shortlistHealerPairs,soloHealerCandidates,plannedDaytimeRecovery});
+ return Object.freeze({generation:'v207/2',favorites,propose,rankingScore,selectNight,
+  assessHealer,healerPairQuality,collectPair,shortlistHealerPairs,soloHealerCandidates,plannedDaytimeRecovery,improve});
 });

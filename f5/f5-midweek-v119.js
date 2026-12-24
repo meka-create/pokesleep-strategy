@@ -598,46 +598,9 @@
    const futureCredit=independent?deps.m1Lite.strategyMealCredit(
     recipes,effectivePot,ctx.fields.camp,clock.windows,{}):null;
    const newlyPlannedHours=w=>initial||w.windowPhase==='FUTURE_FORECAST'?w.remainingHours:0;
-   function searchPair(ids,enhanced=false,soloOption=null){
-    const [primary,secondary]=ids;
-    const policy=deps.policy.validate({profiles:automatic,
-     primaryHealerId:primary,secondaryHealerId:secondary,
-     soloBonusCounts:soloOption?.eligibleBonusCounts,
-     legalSpecialTeam:deps.skillValues.legalSpecialTeam,sleepScore:100});
-    if(policy.status!=='POLICY_READY')return null;
-    const choices={};
-    let bad=false;
-    for(const key of ['morning','noon','evening']){
-     const slot=key;
-     if(typeof deps.diversity?.selectTeams==='function'){
-      const chosen=deps.diversity.selectTeams({policy,slot,profiles,
-       rawProfiles:liveProfiles,recipes,foods,inventory,
-       count:8,potCapacity:effectivePot,camp:ctx.fields.camp,expandedPot:optimize,
-       skillValues:deps.skillValues,fieldBonus,
-       drawModel:optimize?deps.m1Lite:null,bagCapacity:player.bag,
-       collectible:true,magnetMean:magnetMean,independent:enhanced,openingTasty:opening?.expectedTasty??0,openingPot:opening?.expectedPot??0});
-      if(chosen.status!=='CANDIDATES_READY'||!(enhanced?chosen.strategies:chosen.teams?.length))return null;
-      choices[key]=enhanced?chosen.strategies:chosen.teams;
-      continue;
-     }
-     const candidates=new Map();
-     for(const weight of [0,300,1500,5000]){
-      const sorted=[...policy.fillerIds].sort((a,b)=>
-       teamValue([b],weight,slot)-teamValue([a],weight,slot)||a.localeCompare(b));
-      const teams=deps.policy.candidateTeams(policy,slot,sorted,24);
-      if(teams.status!=='CANDIDATES_READY'){
-       if(soloOption)continue;
-       bad=true;break;
-      }
-      for(const t of teams.teams)candidates.set(t.join('|'),t);
-     }
-     if(bad)break;
-     choices[key]=[...candidates.values()].sort((a,b)=>
-      teamValue(b,600,slot)-teamValue(a,600,slot)||a.join().localeCompare(b.join())).slice(0,6);
-     if(!choices[key].length){bad=true;break;}
-    }
-    if(bad)return null;
-    function search(strategy,path=null,without=false){
+   // Fixed paths bypass candidate selection and reuse the exact same anchor,
+   // pending skills and ledger as the original finalists.
+   function search(strategy,path=null,without=false,choices=null){
     const ledger=path?collection.ledger():null;
     const reserves=path?collection.reserves(foods,path.slots,dishes):null;
     const dayTeams=slot=>strategy?choices[slot][strategy]:choices[slot];
@@ -775,9 +738,48 @@
     }
     if(ledger&&beam.length)collection.balance(ledger,inventory,beam[0].stock,beam[0].held)
     return beam;
+   }
+   function searchPair(ids,enhanced=false,soloOption=null){
+    const [primary,secondary]=ids;
+    const policy=deps.policy.validate({profiles:automatic,
+     primaryHealerId:primary,secondaryHealerId:secondary,
+     soloBonusCounts:soloOption?.eligibleBonusCounts,
+     legalSpecialTeam:deps.skillValues.legalSpecialTeam,sleepScore:100});
+    if(policy.status!=='POLICY_READY')return null;
+    const choices={};
+    let bad=false;
+    for(const key of ['morning','noon','evening']){
+     const slot=key;
+     if(typeof deps.diversity?.selectTeams==='function'){
+      const chosen=deps.diversity.selectTeams({policy,slot,profiles,
+       rawProfiles:liveProfiles,recipes,foods,inventory,
+       count:8,potCapacity:effectivePot,camp:ctx.fields.camp,expandedPot:optimize,
+       skillValues:deps.skillValues,fieldBonus,
+       drawModel:optimize?deps.m1Lite:null,bagCapacity:player.bag,
+       collectible:true,magnetMean:magnetMean,independent:enhanced,openingTasty:opening?.expectedTasty??0,openingPot:opening?.expectedPot??0});
+      if(chosen.status!=='CANDIDATES_READY'||!(enhanced?chosen.strategies:chosen.teams?.length))return null;
+      choices[key]=enhanced?chosen.strategies:chosen.teams;
+      continue;
+     }
+     const candidates=new Map();
+     for(const weight of [0,300,1500,5000]){
+      const sorted=[...policy.fillerIds].sort((a,b)=>
+       teamValue([b],weight,slot)-teamValue([a],weight,slot)||a.localeCompare(b));
+      const teams=deps.policy.candidateTeams(policy,slot,sorted,24);
+      if(teams.status!=='CANDIDATES_READY'){
+       if(soloOption)continue;
+       bad=true;break;
+      }
+      for(const t of teams.teams)candidates.set(t.join('|'),t);
+     }
+     if(bad)break;
+     choices[key]=[...candidates.values()].sort((a,b)=>
+      teamValue(b,600,slot)-teamValue(a,600,slot)||a.join().localeCompare(b.join())).slice(0,6);
+     if(!choices[key].length){bad=true;break;}
     }
-    const paths=enhanced?deps.diversity.strategies.map(name=>search(name)
-     .map(path=>({...path,strategy:name}))):[search(null)];
+    if(bad)return null;
+    const paths=enhanced?deps.diversity.strategies.map(name=>search(name,null,false,choices)
+     .map(path=>({...path,strategy:name}))):[search(null,null,false,choices)];
     const finalists=[...new Map(paths.flat().map(path=>[path.signature,path])).values()];
     if(!finalists.length)return null;
     const comparePath=(a,b)=>comparison(b)-comparison(a)||
@@ -844,7 +846,7 @@
     }
     return {...winner,strategyComparison};
    }
-   const one=choose(soloPossibilities,compareEnergy);
+   let one=choose(soloPossibilities,compareEnergy);
    let two=choose(possibilities,(a,b)=>b.recoveryPriority-a.recoveryPriority||compareEnergy(a,b));
    if(one&&two&&possibilities.length>1){
     const leader=[...possibilities].sort((a,b)=>compareEnergy(original(a),original(b)))[0];
@@ -856,7 +858,23 @@
    }
    if(!two&&!one)return fail(healerIds.length<2?'F5_TWO_QUALIFIED_HEALERS_REQUIRED':
     pairs.length?'F5_NO_FEASIBLE_REMAINING_PLAN':'F5_HEALER_PAIR_RECOVERY_INSUFFICIENT');
-   const best=two&&one?(compareEnergy(one,two)<0&&one.score>=two.score?one:two):one||two;
+   let best=two&&one?(compareEnergy(one,two)<0&&one.score>=two.score?one:two):one||two;
+   if(independent&&fillers){
+    const change=deps.auto.improve({path:best.winner,pair:[best.primary,best.secondary],
+     pairs:possibilities.map(x=>[x.primary,x.secondary]),solo:best.soloOption,
+     profiles:profileMap,automatic,windows:clock.windows.slice(anchorIndex),initial,
+     hoursFor:newlyPlannedHours,fieldBonus,policy:deps.policy,skillValues:deps.skillValues,
+     m1Lite:deps.m1Lite,cookingSkills:deps.cookingSkills,step,
+     replay:slots=>search(null,{slots})[0],recipeKey:'recipeId'});
+    if(change){
+     const {path:winner,pair:[primary,secondary]}=change;
+     const ranked=best.soloOption?{score:comparison(winner),recoveryProxyPoints:change.recovery}:
+      deps.auto.rankingScore({energyExpected:winner.energy,ingredientMagnetReferenceExpected:winner.magnetReference},
+       change.pair,profileMap,deps.skillValues);
+     best={...best,primary,secondary,winner,...ranked};
+     if(best.soloOption)one=best;else two=best;
+    }
+   }
    const {strategyComparison}=best;
    const modeSummary=x=>x?{energy:Math.round(x.winner.energy*1000)/1000,
     recovery:deps.auto.plannedDaytimeRecovery(x.winner.slots,profileMap,newlyPlannedHours,
@@ -884,7 +902,7 @@
    const priorEventOmissions=[...new Set([
     ...(previous?.plan?.priorEventOmissions??[]),...(previous?.plan?.eventOmissions??[])])];
    return Object.freeze({
-    status:'PROVISIONAL',generation:'v206/2',stage:'F5_REMAINING_V119',weekStart:ctx.weekStart,
+    status:'PROVISIONAL',generation:'v207/2',stage:'F5_REMAINING_V119',weekStart:ctx.weekStart,
     eventId:ctx.eventId,sourceCommit:roster.sourceCommit,
     conditionRevision:ctx.conditionRevision,inventoryRevision:ctx.inventoryRevision,
     inventorySavedAt:ctx.inventorySavedAt,planningBasis:basis(ctx),
@@ -1034,7 +1052,7 @@
     return fail('F5_PROPOSAL_CONTEXT_CHANGED');
    const freshness=anchorIssue(clock,Date.parse(proposal.inventorySavedAt));
    if(freshness)return fail(freshness.reason,freshness.inventoryIssue);
-   if(proposal.generation!=='v206/2'||store.generation!==proposal.generation)return fail('RELEASE_MISMATCH');
+   if(proposal.generation!=='v207/2'||store.generation!==proposal.generation)return fail('RELEASE_MISMATCH');
    if(proposal.initial===true&&breakfastStatus(ctx)!==proposal.breakfastStatus)
     return fail('F5_PROPOSAL_CONTEXT_CHANGED');
    const currentRoot=storage.getItem(oldKey(store,ctx));
@@ -1179,5 +1197,5 @@
    return checked;
   }catch(_){return fail('F5_ADOPTION_FAILED_WITHOUT_CONFIRMED_SAVE');}
  }
- return Object.freeze({generation:'v206/2',key,reference,read,adopt,shape,energySummary,elapsedForecast,canConfirmBreakfast,anchorIssue,breakfastProof,matchesBreakfast});
+ return Object.freeze({generation:'v207/2',key,reference,read,adopt,shape,energySummary,elapsedForecast,canConfirmBreakfast,anchorIssue,breakfastProof,matchesBreakfast});
 });

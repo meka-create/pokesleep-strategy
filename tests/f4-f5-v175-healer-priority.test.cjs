@@ -415,6 +415,31 @@ const cookingBox=[...soloHealers,...v177Tasty,...v177Ingredients,v177Skills[0]];
 const cookingBoost=v177Event({skillTrigger:1.8,dish:4});
 const assertProposal=r=>assert.equal(r.status,'PROVISIONAL',r.reason);
 
+test('M32 F4 and initial F5 improve an anonymous mixed roster with the same meals and nights',()=>{
+ const items=v177Box.filter(p=>!['メガニウム','キテルグマ'].includes(p.pokemon));
+ const enabled={extraFoodRerank:true};
+ const c=v177Context(items,PRE);
+ const weekly=full(c,true,enabled).result;
+ const mid={...v177Context(items,MID),autoSleep:true};
+ const partial=remaining(mid,null,undefined,true,enabled);
+ for(const r of [weekly,partial]){
+  assertProposal(r);
+  const total=r.slots.reduce((sum,w)=>{
+   if(!w.energyForecast)return sum;
+   const {instant,spread}=w.energyForecast;
+   assert.equal(new Set(w.team).size,w.team.length);
+   return sum+instant.meal+spread.berry+spread.skill;
+  },0);
+  assert.equal(Math.round(total*1000)/1000,r.expectedEnergy??r.expectedRemainingEnergy);
+  assert.equal(r.slots.length,29);
+ }
+ // Pre-improvement v206 energies from the same two contexts.
+ assert(weekly.expectedEnergy>4070863.135);
+ assert(partial.expectedRemainingEnergy>3030211.441);
+ assert.deepEqual([...weekly.slots[28].team],['p5','p6','p4','p7','p3']);
+ assert.deepEqual([...partial.slots[28].team],['p5','p6','p4','p2','p3']);
+});
+
 test('v178 independent solo recovery oracle requires applied trigger, actual level and Helping Bonus',()=>{
  const holder=row('キテルグマ',50,3,'Hardy',
   ['Helping Bonus','Inventory Up M','Inventory Up L','Sleep EXP Bonus','Research EXP Bonus']);
