@@ -1,10 +1,10 @@
-# ポケスリ作戦室・正式ロードマップ（2026-12-24 JST）
+# ポケスリ作戦室・正式ロードマップ（2026-12-25 JST）
 
-**現行運用版・正式安定版はv207。直前の正式安定版はv206。** 6大工程はv200で6/6正式完了。保守22～31は正式完了。保守32の開発・検証・正式公開を完了し、Android実機受入3/3 PASSとユーザーの明示承認により、2026-12-24 JSTにv207を正式安定版に確定した。
+**現行運用版・正式安定版はv208。直前の正式安定版はv207。** 6大工程はv200で6/6正式完了。保守22～32は正式完了。保守33の開発・検証・正式公開を完了し、Android実機受入3/3 PASSとユーザーの明示承認により、管理Workが2026年12月25日 JSTにv208を正式安定版に確定した。
 
-[正式公開先](https://meka-create.github.io/pokesleep-strategy/) ／ [製品PR #407](https://github.com/meka-create/pokesleep-strategy/pull/407) ／ [正式製品commit 08d57f7f6996d37291c74acb266f6b385ca07a9e](https://github.com/meka-create/pokesleep-strategy/commit/08d57f7f6996d37291c74acb266f6b385ca07a9e)。独立検証済み固定候補 `7fdcfd7b765b81737d6d0529178f85c0a061ad2b` と正式製品のtreeはともに `e0ad1130dd7b29dbadf243bcd59411c2f90200d9`。管理資料の統合後もこの正式製品基準を維持する。
+[正式公開先](https://meka-create.github.io/pokesleep-strategy/) ／ [製品PR #409](https://github.com/meka-create/pokesleep-strategy/pull/409) ／ [正式製品commit 4eda738de761aa54a50650cd43477cf60b8a0da3](https://github.com/meka-create/pokesleep-strategy/commit/4eda738de761aa54a50650cd43477cf60b8a0da3)。独立再検証済みの正式採用固定候補 `35437e2a2d8f3140be8f7fbd9aaba8802911da92` と正式製品のtreeはともに `5e6970a2955f4f08be98b0e1474d3cf6fb264e6f`。管理資料の統合後もこの正式製品基準を維持する。
 
-application-version v207、実行世代 v207/2、collectionVersion 2。保存互換性の固定sourceCommit は `663bf018f69633d2d7d108b5f833d97874b74c41` を維持。Service Workerは `pokesleep-strategy-root-v207`。必須公開資産90件、2,123,548 bytes、SW本体6,895 bytes。正式full回帰基準は892件。
+application-version v208、実行世代 v208/2、collectionVersion 2。保存互換性の固定sourceCommit は `663bf018f69633d2d7d108b5f833d97874b74c41` を維持。Service Workerは `pokesleep-strategy-root-v208`。必須公開資産90件、2,127,334 bytes、SW本体6,895 bytes、計91件、2,134,229 bytes。正式full回帰基準は905件。
 
 生成AIで開発・保守を始める際は、必要に応じて[機能別の実装・試験索引](CODE_MAP.md)から、対象機能の正式仕様・実装入口と関連試験を選び、変更の影響に応じて調査・検証範囲を広げる。
 
@@ -19,11 +19,12 @@ application-version v207、実行世代 v207/2、collectionVersion 2。保存互
 - [保守29　実績入力済みイベントの削除不具合修正](MAINTENANCE_29_COMPLETION_20261221.md) はv206で正式完了。保守28-Eで発見したM28-E-I01を正式解消した。実績（actual-skills）専用の削除前検査で過去分を含む正規version 1・2・3に対応。不正な実績は専用メッセージで削除を中止し、他イベント・BOX・個体台帳を保護する。保存から削除までの正式回帰試験を追加し、保存形式・計算処理・既存UIを維持した。追加必須修正・追加必須検証は各0件。 2026-12-21 JSTにAndroid実機受入3/3 PASSとユーザー承認でv205からv206へ移行。[製品PR #403](https://github.com/meka-create/pokesleep-strategy/pull/403) ／ [正式製品commit 9ffb84d7e1a8d180eb10b206dcef6bdb474a2bfa](https://github.com/meka-create/pokesleep-strategy/commit/9ffb84d7e1a8d180eb10b206dcef6bdb474a2bfa)。独立検証済み固定候補 `b12e3da2e1d1fc6f3b7a259d83986d60c5848123` と正式製品のtreeはともに `54f291676ce480af1bc30e871d492daf88ccf499`。
 - [保守30　生成AIによる保守性向上](MAINTENANCE_30_COMPLETION_20261222.md) は機能・試験索引、保存契約試験、公開世代検査の実装・独立検証・[正式統合（PR #405）](https://github.com/meka-create/pokesleep-strategy/pull/405) を完了。製品変更なし。当時は正式安定版v206、正式回帰基準886件。[管理PR #406](https://github.com/meka-create/pokesleep-strategy/pull/406) で正式完了。
 - 保守31　ローカル開発環境整理・不要ファイル削除は2026-12-22 JSTに正式完了。既存の固有変更・保護原本を維持し、開発環境の健全性を確認した。製品・GitHub上の変更なし。v206を維持し、追加必須対応なし。
-- [保守32　週間・週途中作戦の候補再評価と最終料理後の編成改善](MAINTENANCE_32_COMPLETION_20261224.md) では方式Fを正式採用。従来提案（S0）を保持し、主副ヒーラー再比較（G）、一般枠限定交換（C）、最終料理後の再最適化（T）を順に行う。料理成立性、回復適格性、本人性、睡眠、過去・ACTIVE、保存保証を守り、期待エナジー改善時のみ採用。別BOX汎用性検証と独立検証に合格し、製品PR #407・mainの正式fullは各892/892成功。公開・Android受入・v207正式安定版確定を完了した。既知制約は完了資料に記録し、必須改修には登録しない。
+- [保守32　週間・週途中作戦の候補再評価と最終料理後の編成改善](MAINTENANCE_32_COMPLETION_20261224.md) では方式Fを正式採用。従来提案（S0）を保持し、主副ヒーラー再比較（G）、一般枠限定交換（C）、最終料理後の再最適化（T）を順に行う。料理成立性、回復適格性、本人性、睡眠、過去・ACTIVE、保存保証を守り、期待エナジー改善時のみ採用。別BOX汎用性検証と独立検証に合格し、製品PR #407・mainの正式fullは各892/892成功。公開・Android受入・v207正式安定版確定を完了した。既知制約は完了資料に記録し、必須改修には登録しない。 [製品PR #407](https://github.com/meka-create/pokesleep-strategy/pull/407) ／ [管理PR #408](https://github.com/meka-create/pokesleep-strategy/pull/408)。
+- [保守33　食材スクリーンショット一括入力の認識精度・取込成功率改善](MAINTENANCE_33_COMPLETION_20261225.md) では合計・容量の全桁を濃度補正前後で照合し、結合数字を正規化前に拒否する。画面下端の見切れは別画像の同一食材・同一個数の完全表示で確認し、失敗理由に応じて復旧方法を案内する。初回独立検証のM33-E-I01・I02は限定修正と独立再検証で正式解消。製品PR #409・mainの正式fullは各905/905 PASS。実配信は通常・キャッシュ回避182/182、別名8/8の計190/190一致。未解決の必須修正0件、今回の追加必須開発0件。
 
-### 保守32開発完了後の通常保守運用
+### 保守33開発完了後の通常保守運用
 
-現在、着手必須の新規開発案件はない。次回保守番号候補は保守33、次期製品バージョン候補はv208。案件は未登録で、ユーザーから改修要望、不具合報告、ポケモン追加・既存性能変更依頼等を受けた際に管理Workが調査・審議して決定する。
+現在、着手必須の新規開発案件はない。次回保守番号候補は保守34、次期製品バージョン候補はv209。案件は未登録で、ユーザーから改修要望、不具合報告、ポケモン追加・既存性能変更依頼等を受けた際に管理Workが調査・審議して決定する。
 
 **正式統合・公開の承認手順（2026-12-24 JST ユーザー承認）**　①実装方針がユーザー承認済み、②承認範囲からの逸脱なし、③管理精査と必要な独立検証に正式合格、④未解決の必須修正なし、⑤新たなユーザー判断事項なし。この全条件を満たす場合、管理Workの正式合格判定で正式統合・公開へ移行し、同じ内容で追加のユーザー承認を待たない。正式安定版の確定には引き続き必要なAndroid実機受入とユーザーの正式承認を要する。以下の過去工程の承認手順は当時の記録として扱う。
 
