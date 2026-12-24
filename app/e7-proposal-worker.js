@@ -13,7 +13,7 @@ importScripts(
 self.onmessageerror=()=>{throw Error('Unreadable proposal input');};
 self.onmessage=({data})=>{
  const {id,context,options,models,previous,identity,plans}=data;
- const generation='v207/2';
+ const generation='v208/2';
  const reject=()=>self.postMessage({id,generation,result:{status:'BLOCKED',reason:'RELEASE_MISMATCH'}});
  if(data.generation!==generation||![self.PokeCollection,self.PokeF4CRealStoreV112,
   self.PokeF4CAutoV112,self.PokeF5MidweekV119,self.PokeM1LiteEnergyV128]

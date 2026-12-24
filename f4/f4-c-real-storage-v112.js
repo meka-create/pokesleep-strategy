@@ -878,7 +878,7 @@
   return null;
  }
  function createRecord(ctx,proposal,identity){
-  if(!ownerOK(ctx)||proposal?.status!=='PROVISIONAL'||proposal.generation!=='v207/2'||
+  if(!ownerOK(ctx)||proposal?.status!=='PROVISIONAL'||proposal.generation!=='v208/2'||
    proposal.eventId!==ctx.eventId||proposal.weekStart!==ctx.weekStart||
    proposal.conditionRevision!==ctx.conditionRevision||
    proposal.inventoryRevision!==ctx.inventoryRevision||
@@ -1210,7 +1210,7 @@
     fail('PREVIOUS_SUNDAY_WRITE_FAILED');
   }catch(_){return fail('PREVIOUS_SUNDAY_SAVE_FAILED');}
  }
- return Object.freeze({generation:'v207/2',samePlanningBasis,checkedPlans,resetOldPlans,identityPlans,sameLedger,PREFIX,LEDGER,SLEEP_GLOBAL,PREPARATION_SKILLS,readSkills,readSkillOrigins,saveSkills,skillMealPeriod,preparationSkillBasis,key,identities,verifyExistingIdentities,createRecord,
+ return Object.freeze({generation:'v208/2',samePlanningBasis,checkedPlans,resetOldPlans,identityPlans,sameLedger,PREFIX,LEDGER,SLEEP_GLOBAL,PREPARATION_SKILLS,readSkills,readSkillOrigins,saveSkills,skillMealPeriod,preparationSkillBasis,key,identities,verifyExistingIdentities,createRecord,
   readPlan,adopt,adoptionUndo,adoptionTeamIssue,readPot,savePot,readSleep,saveSleep,migrateSleep,readCarry,saveCarry,planShape,
   planSourcesReason,displaySnapshot,displayAt,historicalIdentity,replaceBox,setExcluded,hasExclusions,commitLocal,boxLock,
   SHARED_UNDO,boxBasis,ability,sharedUndoGuard,recoverBox,BOX_PENDING,

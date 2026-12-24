@@ -111,8 +111,8 @@ try:
             postMessage(){jobs.push(this)}
             terminate(){this.stopped=true}
           };
-          window.reply=i=>jobs[i].onmessage({data:{frames:[
-            {cards:[{id:'leek',count:9}],bag:{total:9,capacity:50}}
+          window.reply=i=>jobs[i].onmessage({data:{protocol:2,results:[
+            {cards:[{id:'leek',state:'normal',count:9}],bag:{total:9,capacity:50}}
           ]}});
         }""")
         def start():

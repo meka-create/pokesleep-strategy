@@ -251,7 +251,7 @@ with sync_playwright() as pw:
  with p.expect_worker() as started:
   p.locator('#alt-files').set_input_files(dict(name='invalid.png',mimeType='image/png',buffer=b'invalid'))
  assert started.value.url.endswith('/e7-stock-worker.js')
- p.wait_for_function("document.querySelector('#alt-status').textContent.includes('撮り直す')")
+ p.wait_for_function("document.querySelector('#alt-status').textContent.includes('選び直すか手入力')")
  assert apple.input_value()=='7' and '読み取れません' in name.inner_text()
  # Controlled responses exercise browser binding and late messages.
  p.evaluate('''()=>{window.Worker=class{postMessage(){window.job=this} terminate(){}};
@@ -260,7 +260,7 @@ with sync_playwright() as pw:
   p.locator('#alt-files').set_input_files(dict(name='a.png',mimeType='image/png',buffer=b'x'))
   assert '読み取り中' in name.inner_text()
  def finish(total,count=9):
-  p.evaluate("([total,count])=>job.onmessage({data:{frames:[{cards:[{id:'apple',count}],bag:{total,capacity:600}}]}})",[total,count])
+  p.evaluate("([total,count])=>job.onmessage({data:{protocol:2,results:[{cards:[{id:'apple',state:'normal',count}],bag:{total,capacity:600}}]}})",[total,count])
  # A failed scan preserves the entries and hides any previous result.
  def failed_scan():
   assert '読み取れません' in name.inner_text() and not p.locator('#alt-required').inner_text()
@@ -306,13 +306,14 @@ with sync_playwright() as pw:
  p.evaluate("fireDeadline()")
  failed_scan()
  scan()
- p.evaluate("job.onmessage({data:{frames:[{bag:null,cards:[{id:'apple',count:7}]}]}})")
+ p.evaluate("job.onmessage({data:{protocol:2,results:[{bag:null,cards:[{id:'apple',state:'normal',count:7}]}]}})")
  failed_scan()
  scan()
  p.evaluate("window.oldJob=job")
  scan()
  p.evaluate("oldJob.onmessage({data:{error:true}})")
  finish(7,7)
+ assert not p.locator('#alt-status').text_content()
  assert 'リンゴ' in name.inner_text()
  p.locator('#alt-images').evaluate('e=>e.open=true')
  scan()
@@ -320,7 +321,11 @@ with sync_playwright() as pw:
  assert 'リンゴ' in name.inner_text()
  scan()
  finish(8)
- assert apple.input_value()=='7' and p.locator('#alt-status').inner_text()
+ assert apple.input_value()=='7' and '合計が一致しません' in p.locator('#alt-status').inner_text()
+ scan()
+ p.evaluate("job.onmessage({data:{protocol:2,results:[{cards:[{id:'apple',state:'full',count:7}],bag:{total:7,capacity:800}}]}})")
+ assert '容量と設定' in p.locator('#alt-status').inner_text()
+ failed_scan()
  scan()
  apple.fill('8')
  finish(9)
@@ -338,9 +343,9 @@ with sync_playwright() as pw:
  p.locator('#alt-images').evaluate('e=>e.open=true')
  files=[dict(name=n+'.png',mimeType='image/png',buffer=b'x') for n in ['a','b']]
  p.locator('#alt-files').set_input_files(files)
- p.evaluate('''job.onmessage({data:{frames:[
-  {cards:[{id:'apple',count:8}],bag:{total:11,capacity:600}},
-  {cards:[{id:'milk',count:3}],bag:null}]}})''')
+ p.evaluate('''job.onmessage({data:{protocol:2,results:[
+  {cards:[{id:'apple',state:'normal',count:8}],bag:{total:11,capacity:600}},
+  {cards:[{id:'milk',state:'normal',count:3}],bag:null}]}})''')
  assert apple.input_value()=='8' and milk.input_value()=='3' and total.inner_text()=='11個'
  assert 'リンゴ' in name.inner_text()
  p.locator('#alt-images').evaluate('e=>e.open=true')

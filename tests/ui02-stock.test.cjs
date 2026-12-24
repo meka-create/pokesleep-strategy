@@ -8,7 +8,7 @@ vm.runInNewContext(read('app/e7-stock-import.js'),ctx);
 const keys=['milk','egg','oil'];
 const combine=(...frames)=>Array.from(ctx.PokeStockImport.combine(frames,keys,frames.length));
 const frame=(counts,total,capacity=90)=>({
- cards:Object.entries(counts).map(([id,count])=>({id,count})),
+ cards:Object.entries(counts).map(([id,count])=>({id,state:'normal',count})),
  bag:total===undefined?null:{total,capacity}
 });
 
