@@ -136,3 +136,71 @@ test('Protocol: actual v207 and current bind/worker cannot accept mixed generati
   assert.deepEqual(b.applied,[]);
  }
 });
+
+// Fixed blue-channel samples from synthetic bold numerals on orange.
+// No font or screenshot needed at test time. The connected pair has no blank column.
+const joined29=[24,'NIW91+Dh3c6LKR8fHx9KoNPg4dvAdh8freHh4eHh4eHgvT4fH2XN4eHh4eHh3ZkfreHh4eHh4eHh35kfSsfh4eHh4eHh4duAreDGcylcwuHh4cU8j9/h4c1qPq/g4eG7qqEpHx8faNXh4cxRtOHh3Y0fH0rJ4eHTHx8fHx8fUczh4cxRweHh24EfHx+04eHbHx8fHx8faNXh4chHweHh3YkfHx+t4eHbHx8fHx8fn+Dh4acfq+Hh4c1vH0e54eHhHx8fHx9u1OHh128fetvh4eHh4eHh4eHdHx8fH1bL4eHgph8fKa3g4eHh4eHh4eHbHx8fPr3h4eG9Ph8fHymU0eDg1JzB4eHWHx8+veDh4cFQHx8fHx8fHx8fH2PU4eHIH0q+4eHhwVAfHx8fHx8fHx8fKa3g4eGnVsTh4eC3Ph8fHx8fH6uyUClnuuDh4dNixuHh4eHh4eHh4eHBH63h4eHh4eHh3ZUfzOHh4eHh4eHh4eHBH63h4eHh4eHajR8fzOHh4eHh4eHh4eHBH6ba4eHdz59QHx8f'],seven=[11,'2+Hh4eHh4eHh4eHb4eHh4eHh4eHh4dvh4eHh4eHh4eHhHx8fHx8fbNTh4dofHx8fHx+n4eHhux8fHx8fY9Th4duBHx8fHx+m4OHhwzwfHx8fYtPh4dyKHx8fHx+f4OHhyUofHx8fVs/h4d+SHx8fHx+d4OHhz1YfHx8fUczh4eCdHx8fHx+S3+Hh02IfHx8fSsnh4eGnHx8fHx+S3+Hh1GwfHx8fSsfh4eGyHx8fHx+K3OHh2HMfHx8fHw=='],eight=[13,'Hx9KoNLe4eDVs1UfHx9u0+Hh4eHh4eHagh9RyuHh4eHh4eHh4dNigdvh4c9vH33V4eHdiZXh4eGtHx8freHh349/2+HhzWofH7Th4dRjSsfh4eHewZnV4d6ZHx951OHh4eHh4dR6Hx8fH4bb4eHh4eHhzmkfKavg4dW01eHh4eHPXI/e4d+SHzSP1eHh4J264eHbgR8fH4nd4eG+weHh3YkfHx+B2+Hhwa3h4eHRfSljwuHh4aV62uHh4eHh4eHh4dRpH5nd4eHh4eHh4daAHx8fZbTV4OHg06tVHx8='],faint7=[8,'vLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8ICAgIFGuvLwgICAgh7u8tyAgIFGuvLyeICAgjLu8t2kgIFaxvLyeKCAgjLu8t2kgIFaxvLyeKCAgk7y8t2kgIF2yvLyeKCAgk7y8t2kgICC0vLyeKCAgIA=='];
+function strip(...parts){
+ const p=pixels(''),background=p.at;
+ let x=339;
+ const ink=new Map();
+ for(const part of parts){
+  if(part==='/'){
+   for(let j=0;j<14;j++)for(let i=0;i<9;i++)
+    if(Math.abs(i-(7-j*.5))<=.8)ink.set((73+j)*691+x+i,255);
+   x+=10;
+  }else{
+   const [w,data]=part;
+   Buffer.from(data,'base64').forEach((v,i)=>ink.set((70+Math.floor(i/w))*691+x+i%w,v));
+   x+=w+1;
+  }
+ }
+ p.at=(i,j,c=1)=>c===2?(ink.get(j*691+i)??background(i,j,c)):background(i,j,c);
+ return p;
+}
+const numbers=refs.filter(([id])=>id!=='x');
+function samples(p){
+ return Array.from(worker.glyphs(p,337,69,108,23,true),q=>({
+  width:q[2],v:worker.vec(p,q,10,14,'white')
+ }));
+}
+test('Header: allow single glyphs through both shape limits, reject beyond either',()=>{
+ for(const w of [17,18])assert.doesNotThrow(()=>worker.checkTotalShape(w,18));
+ assert.throws(()=>worker.checkTotalShape(19,18),/total/);
+ for(const w of [11,12])assert.doesNotThrow(()=>worker.checkTotalShape(w,10));
+ assert.throws(()=>worker.checkTotalShape(13,10),/total/);
+ const bag=worker.header(strip(seven,eight,'/',eight,eight));
+ assert.equal(bag.total,78);
+ assert.equal(bag.capacity,88);
+});
+for(const side of ['total','capacity'])test('Header: connected digits with rescued seven on '+side,()=>{
+ const pair=[joined29,seven];
+ const p=side==='total'?strip(...pair,'/',eight,eight):strip(seven,'/',...pair);
+ const a=samples(p),i=side==='total'?0:2;
+ assert.equal(a.length,side==='total'?5:4);
+ assert.equal(a[i].width,24);
+ // After normalization alone this region passes both reads as 3.
+ assert.equal(worker.totalDigit(a[i].v,numbers),'3');
+ const v=a[i+1].v;
+ assert(worker.rank(v,numbers).gap<5);
+ assert.equal(worker.totalDigit(v,numbers),'7');
+ assert.throws(()=>worker.header(p),/total/);
+});
+test('J: reject a raw 2 conflicting with corrected 7 even when visible count is 2',async()=>{
+ const p=strip(faint7,'/',eight),[{v}]=samples(p);
+ const raw=worker.rank(v,numbers);
+ assert(raw.id==='2'&&raw.d<=88&&raw.gap>=5);
+ assert.equal(worker.rank(v.map(x=>Math.round(Math.max(0,x-32)*.9)),numbers).id,'7');
+ const visible=frame('full',2);
+ assert.deepEqual(combine({...visible,bag:{total:Number(raw.id),capacity:8}}),[2,0]);
+ assert.throws(()=>worker.header(p),/total/);
+ // Isolate file decoding and card extraction. Keep real header, protocol and bind.
+ const b=binding(),job=b.start();
+ const w={self:{postMessage:data=>job.onmessage({data})},createImageBitmap:()=>({width:691,height:120,close(){}})};
+ vm.runInNewContext(script,w);
+ w.references=()=>p.refs;
+ w.scan=()=>({...visible,bag:w.header(p)});
+ await w.self.onmessage({data:job.data});
+ assert(job.done);
+ assert.deepEqual(b.applied,[]);
+});

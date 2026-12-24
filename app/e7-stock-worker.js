@@ -103,6 +103,10 @@ function totalDigit(v,refs){
  if((raw.d>88||raw.gap<5)&&(n.d>45||n.gap<15||rank(corrected,refs,true).id!==n.id))throw Error('total')
  return n.id
 }
+// At 691px screen width, reject joined columns before resampling erases their span.
+function checkTotalShape(w,h){
+ if(w>18||w>1.2*h)throw Error('total')
+}
 // The tab underline gives the scroll origin. Both sides of a visible total are mandatory.
 function header(p){
  let line,bar=[]
@@ -125,6 +129,7 @@ function header(p){
  let raw=boxes.map(q=>{
   let [l,t,w,h]=q
   if(w<10&&h>=13&&p.at(l+1,t+2,2)<130&&p.at(l+w-2,t+h-3,2)<130&&p.at(l+1,t+h-2,2)>135&&p.at(l+w-2,t+2,2)>135)return 'x'
+  checkTotalShape(w,h)
   return totalDigit(digit(p,q,true),refs)
  }).join('')
  if(!/^[1-9]\d*x[1-9]\d*$/.test(raw))throw Error('total')
