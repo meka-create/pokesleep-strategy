@@ -94,8 +94,11 @@ test('night team prices the four allies, including saturation and stacked holder
 test('v153 added families: complete evolution path, all Alolan food choices and real roster rates',()=>{
  const legal=deps.legal,seen=new Set(snapshot.targets.map(t=>t.name));
  for(const family of legal.ADDITIONAL_FAMILIES){
-  assert(family.some(t=>t.evolutionCount===0));
-  assert(family.some(t=>t.evolutionLeft===0));
+  if(family[0].pokedexId===381)assert.deepEqual(Array.from(family,t=>t.evolutionCount),[-1]);
+  else assert(family.some(t=>t.evolutionCount===0));
+  const stages=family.some(t=>t.pokedexId===158)?
+   [...family,...deps.traits.traits.filter(t=>t.upstreamName==='Feraligatr')]:family;
+  assert(stages.some(t=>t.evolutionLeft===0));
   for(const t of family){assert(!seen.has(t.name));seen.add(t.name);assert.equal(legal.additionalForm(t.name),t);}
  }
  const family=legal.ADDITIONAL_FAMILIES[0];

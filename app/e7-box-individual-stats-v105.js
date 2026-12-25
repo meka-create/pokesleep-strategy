@@ -29,7 +29,7 @@ async function calculate(item){
   const {snapshot,traits}=await sources();
   const name=root.PokeF1LegalBuild.norm(item?.pokemon);
   const target=snapshot.targets.find(t=>t.name===name)||root.PokeF1LegalBuild.additionalForm(name);
-  if(!target)return {helpTime:'F1対象外',carry:'F1対象外',state:'OUT_OF_SCOPE'};
+  if(!target)return {helpTime:'計算未対応',carry:'計算未対応',state:'OUT_OF_SCOPE'};
   const result=root.PokeF1BaseRates.evaluate(item,snapshot,traits,{
    individualDetail:true
   });

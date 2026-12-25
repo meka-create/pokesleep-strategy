@@ -19,7 +19,7 @@ try:
         page=context.new_page()
         page.on('dialog',lambda dialog: dialog.accept())
         problems=[]
-        page.on('pageerror',lambda error: problems.append(str(error)))
+        page.on('pageerror',lambda error: problems.append(error.stack))
         page.goto(URL+'?previewNow=2026-11-08T16:00&tab=plan',wait_until='domcontentloaded')
         def select(frame,id,value):
             frame.locator('#'+id).evaluate("""(el,value)=>{
@@ -32,9 +32,24 @@ try:
                     && document.getElementById('status').hidden;
             }""",timeout=20000)
             return page.frame_locator('#view-plan')
-        def save(week,field,food):
+        def recalled(week,field,food):
+            # A saved week replaces U3. The previous document can still be complete.
+            page.wait_for_function("""([week,field,food])=>{
+                const w=document.getElementById('view-plan').contentWindow;
+                const owner=JSON.parse(localStorage.getItem('pokesleep-strategy-u3-e3-v1:selected'));
+                const params=new URL(w.location.href).searchParams;
+                return owner?.weekStart===week && owner.id==='manual:'+week
+                    && params.get('eventStart')===week && params.get('eventId')===owner.id
+                    && !w.__pokesleepE7ResetRevoked && w.__e7BridgeReady
+                    && w.document.readyState==='complete' && !w.document.documentElement.inert
+                    && ['start','field','food'].every((key,i)=>
+                        w.document.getElementById('event-'+key)?.value===[week,field,food][i]);
+            }""",arg=[week,field,food],timeout=20000)
+        def save(week,field,food,previous=None):
             frame=ready()
             select(frame,'event-start',week)
+            if previous:
+                recalled(week,previous['field'],previous['food'])
             select(frame,'event-field',field)
             select(frame,'event-food',food)
             frame.locator('#event-save').click()
@@ -47,11 +62,12 @@ try:
         assert a['eventInfo']['field']=='シアンの砂浜'
         b=save('2026-11-16','トープ洞窟','salad')
         assert b['eventInfo']['field']=='トープ洞窟'
-        c=save('2026-11-09','ラピスラズリ湖畔','dessert')
+        c=save('2026-11-09','ラピスラズリ湖畔','dessert',a['eventInfo'])
         assert c['eventInfo']['field']=='ラピスラズリ湖畔',('old field silently restored',c['eventInfo'])
         assert c['eventInfo']['food']=='dessert',('old food silently restored',c['eventInfo'])
         page.reload(wait_until='domcontentloaded')
         ready()
+        recalled('2026-11-09','ラピスラズリ湖畔','dessert')
         stored=page.evaluate('(k)=>JSON.parse(localStorage.getItem(k)||"null")',
             'pokesleep-strategy-u3-e3-v1:2026-11-09:manual%3A2026-11-09:plan')
         assert stored['eventInfo']['field']=='ラピスラズリ湖畔'
@@ -84,6 +100,7 @@ try:
         assert page.evaluate('(k)=>localStorage.getItem(k)',akey) is None,'old event resurrected from prep reset'
         preserved=page.evaluate('(k)=>JSON.parse(localStorage.getItem(k)||"null")',bkey)
         assert preserved and preserved['eventInfo']['field']=='トープ洞窟','unrelated event was erased'
+        assert preserved['eventInfo']['food']=='salad'
         assert not problems,problems
         browser.close()
 finally:

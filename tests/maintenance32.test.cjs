@@ -79,3 +79,15 @@ test('M32 no future daylight and no valid replacement keep the original plan',()
  assert.equal(auto.improve({...x,windows:x.windows.slice(3),path:{energy:100,slots:x.windows.slice(3)}}),null);
  assert.equal(auto.improve({...x,automatic:x.automatic.slice(0,7),pairs:[]}),null);
 });
+test('M36-C extra night needs an actual gain without a dropped meal',()=>{
+ const x=scenario(),linkedNights=new Map([[1,['p10','p9','p5','p6','p0']]]);
+ const slots=x.path.slots.map((s,i)=>({...s,day:i===4?1:0}));
+ for(const [gain,drop] of [[0,false],[-1,false],[5,true],[5,false]]){
+  const change=auto.improve({...x,path:{...x.path,slots},linkedNights,replay:rows=>{
+   if(!has(rows,4,'p10'))return null;
+   return {energy:100+gain,slots:drop?rows.map((w,i)=>i===3?{...w,recipeId:null}:w):rows};
+  }});
+  if(gain>0&&!drop)assert.deepEqual([...change.path.slots[4].team],linkedNights.get(1));
+  else assert.equal(change,null);
+ }
+});

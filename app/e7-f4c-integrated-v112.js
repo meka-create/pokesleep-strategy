@@ -6,7 +6,8 @@
 if(root.__e7ScreenPending&&!root.__e7PlanMounted)return;
 const doc=root.document,q=id=>doc.getElementById(id);
 const store=root.PokeF4CRealStoreV112,mid=root.PokeF5MidweekV119;
-const generation='v208/2',reloadMessage='更新を確認できません。すべての作戦室を閉じてから開き直してください。';
+const specialTeamHint='特別なポケモンは原則1匹までです。ラティアスとラティオスは各1匹ずつ同時に編成できます。';
+const generation='v209/2',reloadMessage='更新を確認できません。すべての作戦室を閉じてから開き直してください。';
 if(![store,mid,root.PokeCollection,root.PokeF4CAutoV112,root.PokeM1LiteEnergyV128]
  .every(api=>api?.generation===generation)||
  root.frameElement?.id==='view-plan'&&root.parent.strategyGeneration!==generation){
@@ -275,7 +276,7 @@ function refusalMessage(result,action){
  };
  if(result.inventoryIssue&&Object.hasOwn(inventory,result.inventoryIssue))return inventory[result.inventoryIssue];
  const reasons={
-  ADOPTION_SPECIAL_TEAM_LIMIT:'新しい編成に特別なポケモンが複数います。編成を確認して再提案してください。',
+  ADOPTION_SPECIAL_TEAM_LIMIT:specialTeamHint,
   ADOPTION_TEAM_UNVERIFIED:'採用する編成を現在のボックスと照合できません。再提案してください。',
   FRESH_MIDWEEK_INVENTORY_REQUIRED:'現在庫の保存時刻・対象週を確認できません。'+recovery,
   F5_INVENTORY_WINDOW_CHANGED:inventory.WINDOW_CHANGED,
@@ -284,7 +285,7 @@ function refusalMessage(result,action){
   F5_BREAKFAST_STOCK_RECONFIRM_REQUIRED:'採用済みの食事分を在庫から差し引けません。'+recovery,
   F5_STOCK_INVALID:'食材在庫の内容を確認できません。'+recovery,
   F5_STOCK_OVER_CAPACITY:'食材在庫がバッグ容量を超えています。在庫とプレイヤー設定を確認してください。',
-  F5_SPECIAL_TEAM_LIMIT:'睡眠編成の特別なポケモンを1匹までにしてください。',
+  F5_SPECIAL_TEAM_LIMIT:specialTeamHint,
   SLEEP_PARTIES_NOT_CONFIGURED:'睡眠編成の自動をONにするか、睡眠編成を設定してください。',
   F5_TWO_QUALIFIED_HEALERS_REQUIRED:'回復性能を満たす主・副ヒーラーが不足しています。スキルLvと発動期待値を確認してください。',
   F5_HEALER_PAIR_RECOVERY_INSUFFICIENT:'回復性能を満たす主・副ヒーラーが不足しています。スキルLvと発動期待値を確認してください。',
@@ -1051,8 +1052,7 @@ async function models(){
 let resetReady;
 async function synchronize(force=false){
  if(!storageReady())return;
- const id=++readToken,sel=selected();
- if(!sel||sel.id!==data?.eventId||sel.weekStart!==data?.weekStart)observedPlan=null;
+ const id=++readToken;
  if(!resetReady){
   resetReady=Promise.resolve().then(()=>store.boxLock(()=>store.resetOldPlans(localStorage)));
  }
@@ -1062,6 +1062,9 @@ async function synchronize(force=false){
   return;
  }
  if(id!==readToken)return;
+ // Selection may change while initialization is waiting for the Box lock.
+ const sel=selected();
+ if(!sel||sel.id!==data?.eventId||sel.weekStart!==data?.weekStart)observedPlan=null;
  const clock=sel&&deps.weekClock.build(sel.weekStart,instant());
  if(clock?.phase==='ENDED'){
   const history=await frozenPlan(sel,clock,true);
@@ -1384,7 +1387,7 @@ async function propose(){
     const reason={
      EX_EVENT_CONDITIONS_UNVERIFIED:'EXの好物きのみ3種と週替わり効果を確認してください。',
      EVENT_FAVORITE_BERRIES_UNKNOWN:'好みのきのみが未確定です。イベント条件を確認してください。',
-     SPECIAL_TEAM_LIMIT:'睡眠編成の特別なポケモンを1匹までにしてください。',
+     SPECIAL_TEAM_LIMIT:specialTeamHint,
      SLEEP_PARTIES_NOT_CONFIGURED:'睡眠編成の自動をONにするか、既存の睡眠編成で7晩を設定してください。',
      TWO_VERIFIED_HEALERS_MISSING:'ボックスに対象の全体回復ヒーラーが2匹必要です。',
      TWO_QUALIFIED_HEALERS_REQUIRED:'スキルLvや回復期待値が足りる全体回復ヒーラーを2匹以上用意してください。弱い個体は自動採用しません。',
@@ -1517,7 +1520,7 @@ function drawSleep(){
  if(chosen&&days.includes(sleepDay)&&s.eligible&&
   (ineligible||!deps.skillValues.legalSpecialTeam(chosen.map(i=>s.eligible.get(i))))){
   const notice=textNode('p',ineligible?'計算対象外の個体を外してください。':
-   '特別なポケモンが複数います。1匹までに変更してください。','hint');
+   specialTeamHint,'hint');
   notice.style.gridColumn='1 / -1';
   target.append(notice);
  }
@@ -1638,7 +1641,7 @@ function saveNight(teams,fingerprint,changedDays,fullReplacement=false){
   sleepNotice('計算できる個体を確認してから保存してください。');return false;
  }
  if(changedDays.some(d=>!deps.skillValues.legalSpecialTeam(teams[d].map(i=>s.eligible.get(i))))){
-  sleepNotice('特別なポケモンは1匹までにしてください。');return false;
+  sleepNotice(specialTeamHint);return false;
  }
  // A deliberate full replacement may repair an ambiguous legacy template.
  // Partial edits must preserve all untouched opaque stable IDs.

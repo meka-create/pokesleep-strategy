@@ -155,7 +155,7 @@
   }
   for(const id of ids){
    const p=profiles.get(id),r=p.ratesByTeammateBonus[0];
-   const direct=p.skillCode==='Berry Burst'?skillValues.berryBurstEnergy(p,0):chargeValue(p,skillValues,fieldBonus);
+   const direct=skillValues.isBurst?.(p)?skillValues.berryBurstEnergy(p,0):chargeValue(p,skillValues,fieldBonus);
    const casts=r.skillProbabilityPerEligibleHelp/r.helpSeconds;
    const energy=r.berryEnergyPerHelp/r.helpSeconds+casts*direct;
    add(power,id,energy,4);
@@ -168,7 +168,7 @@
  // S0 is immutable. Each round compares siblings against one source and carries
  // forward only a strict gain in replayed energy, never the search proxy.
  function improve({path,pair,pairs,solo,profiles,automatic,windows,initial=false,
-  hoursFor,fieldBonus,policy,skillValues,m1Lite,cookingSkills,step,replay,recipeKey}){
+  hoursFor,fieldBonus,policy,skillValues,m1Lite,cookingSkills,step,replay,recipeKey,linkedNights}){
   const energy=x=>x.energyExpected??x.energy;
   const validate=ids=>policy.validate({profiles:automatic,primaryHealerId:ids[0],
    secondaryHealerId:ids[1],soloBonusCounts:solo?.eligibleBonusCounts,
@@ -241,8 +241,15 @@
     if(made.status==='TEAM_READY')consider(source,replace(source,i,made.team));
    }
   }
+  // A better overnight screen can still cost a meal. Replay a single
+  // conditional alternative, preserving the original path on loss or tie.
+  if(linkedNights?.size){
+   const slots=best.path.slots.map((s,i)=>i>0&&s.slot==='sleep'&&linkedNights.has(s.day)?
+    {...s,team:linkedNights.get(s.day)}:s);
+   consider(best,slots);
+  }
   // T. At most C(11,4) short collection runs with empty hands. Only the
-  // two leaders get a real replay from the original inventory and stocks.
+  // two ordinary leaders plus at most two new links get a real replay from the original inventory and stocks.
   const source=best,last=source.path.slots[terminal],n=count(last);
   const members=[...new Set([...last.team.slice(0,n),...pool.terminal])],leaders=[];
   function visit(start,fill){
@@ -263,6 +270,19 @@
    if(team.every((id,j)=>last.team[j]===id))continue;
    consider(source,replace(source,terminal,team),source.pair,source.rule,true);
   }
+  const links=skillValues.linkPairs?.(automatic)||[];
+  if(links.length&&!last.team.slice(n).some(id=>profiles.get(id).specialTeamMember)){
+   const key=team=>team.slice(0,n).sort().join('|');
+   const tried=new Set([key(last.team),...leaders.map(x=>key(x.team))]);
+   const extra=skillValues.linkTeams(last.team,n,links,
+    ids=>policy.makeTeam(source.rule,last.slot,ids.slice(0,n)).status==='TEAM_READY',ids=>{
+     const z=step(ids,windows[terminal],0,{},{},cookingSkills.initial({tastyExtra:0,potExtra:0}),
+      new Map([[0,1]]),[],{},null);
+     return z.berry+z.skillEnergy;
+    });
+   for(const team of extra)if(!tried.has(key(team)))
+    consider(source,replace(source,terminal,team),source.pair,source.rule,true);
+  }
   return best===original?null:best;
  }
  function quickScore(p,primary,allyGain){
@@ -273,7 +293,7 @@
    3600/Math.max(rate.helpSeconds,1)*hours+
    (p.helpingBonus?allyGain*hours:0);
  }
- function nightScores(profiles,skillValues,hours,fieldBonus,magnetMean=null,end=hours){
+ function nightScores(profiles,skillValues,hours,fieldBonus,magnetMean=null,end=hours,reserve=null){
   // Quick overnight screen still uses ingredient potential, but all known
   // direct-energy skill gains are priced at the *actual* main-skill level.
   const compare=(a,b)=>b.score-a.score||a.id.localeCompare(b.id);
@@ -288,7 +308,7 @@
    const berries=helps*(accepted*rate.berryEnergyPerHelp+
     (accepted<1?(1-accepted)*(rate.baseYield??rate).berryCountPerBerryHelp*berryUnit:0));
    const direct=casts!=null?chargeValue(p,skillValues,fieldBonus)*casts:0;
-   const burstCasts=p.skillCode==='Berry Burst'?(casts??0):0;
+   const burstCasts=skillValues?.isBurst?.(p)?(casts??0):0;
    const teamCasts=skillValues?.usesTeamHelps?.(p)?casts:0;
    const magnet=skillValues?.ingredientMagnetReference?.(p,casts,magnetMean)??0;
    return {id:p.id,direct,magnet,burstCasts,teamCasts,score:(berries+food*helps*accepted*100+direct+magnet)/hours};
@@ -298,25 +318,47 @@
   const byId=new Map(profiles.map(p=>[p.id,p]));
   const legal=team=>skillValues?.legalSpecialTeam?.(team.map(row=>byId.get(row.id)))!==false;
   const hasSpecial=profiles.some(p=>p.specialTeamMember);
+  const pairs=skillValues?.linkPairs?.(profiles)||[];
   function scoreTeam(team){
    const allyUnits=sum(team,row=>byId.get(row.id).berryEnergyPerItem||0);
    const base=sum(team,row=>{
     const profile=byId.get(row.id);
     const burst=row.burstCasts*(skillValues?.berryBurstEnergy?.(profile,
-     allyUnits-(profile.berryEnergyPerItem||0))||0);
+     allyUnits-(profile.berryEnergyPerItem||0),row.burstCasts?team.map(x=>byId.get(x.id)):null)||0);
     return row.score+burst/hours;
    });
    const stocks=team.filter(row=>row.teamCasts>0).map(row=>({actor:byId.get(row.id),count:row.teamCasts}));
    const extra=stocks.length?skillValues.teamHelpYield(team.map(row=>byId.get(row.id)),stocks):null;
    return base+(extra?(extra.berry+sum(Object.values(extra.food),n=>n)*100)/hours:0);
   }
-  let best=null,bestScore=-Infinity;
+  let best=null,bestScore=-Infinity,link=null,linkScore=-Infinity;
   // At fixed holder count each member's speed is independent of the other identities.
   for(let n=Math.max(0,size-others.length);n<=Math.min(size,holders.length);n++){
    const withBonus=holders.map(p=>value(p,Math.max(0,n-1))).sort(compare);
    const without=others.map(p=>value(p,Math.min(4,n))).sort(compare);
    const all=[...withBonus,...without];
    let initial=[...withBonus.slice(0,n),...without.slice(0,size-n)];
+   const linked=[];
+   if(pairs.length){
+    const rows=new Map(all.map(x=>[x.id,x]));
+    const a=withBonus.filter(x=>!byId.get(x.id).specialTeamMember);
+    const b=without.filter(x=>!byId.get(x.id).specialTeamMember);
+    for(const pair of pairs){
+     const k=pair.filter(id=>byId.get(id).helpingBonus).length;
+     const x=n-k,y=size-n-(2-k);
+     if(x<0||y<0||x>a.length||y>b.length)continue;
+     const candidate=[...a.slice(0,x),...b.slice(0,y),...pair.map(id=>rows.get(id))];
+     if(legal(candidate))linked.push(candidate);
+    }
+   }
+   for(const candidate of linked){
+    const score=scoreTeam(candidate);
+    if(score>linkScore){
+     linkScore=score;
+     const ids=new Set(candidate.map(x=>x.id));
+     link=candidate.sort(compare).concat(all.filter(x=>!ids.has(x.id)));
+    }
+   }
    if(hasSpecial&&!legal(initial)){
     const plain=rows=>rows.filter(row=>!byId.get(row.id).specialTeamMember);
     const a=plain(withBonus),b=plain(without);
@@ -349,10 +391,14 @@
     best=team.sort(compare).concat([...withBonus,...without].filter(row=>!chosen.has(row.id)));
    }
   }
+  if(linkScore>bestScore){
+   if(!best||!reserve)return link;
+   reserve.push(...link.slice(0,5).map(p=>p.id));
+  }
   return best??[];
  }
- function selectNight(profiles,skillValues,hours=7.5,fieldBonus=0,magnetMean=null,end=hours){
-  return nightScores(profiles,skillValues,hours,fieldBonus,magnetMean,end).slice(0,5).map(p=>Number(p.id.slice(1)));
+ function selectNight(profiles,skillValues,hours=7.5,fieldBonus=0,magnetMean=null,end=hours,reserve=null){
+  return nightScores(profiles,skillValues,hours,fieldBonus,magnetMean,end,reserve).slice(0,5).map(p=>Number(p.id.slice(1)));
  }
  // This compares energy earned IN THE FULL DAYTIME ROSTER (berry/food/meal/
  // skill) with expected availability of sustained high-energy helping.
@@ -474,6 +520,7 @@
    const basicByIndex=new Map(basic.profiles.map(p=>[Number(p.id.slice(1)),p]));
    const legalSpecialTeam=indices=>deps.skillValues.legalSpecialTeam?.(
     indices.map(i=>basicByIndex.get(i)))!==false;
+   const linkedNights=new Map();
    let nights=options.manualNights,alternative=null;
    if(ctx.autoSleep===true){
     const roster=m1?deps.m1Lite.withEvent(basic.profiles,event,deps.skillValues):basic;
@@ -485,9 +532,14 @@
      const w=ctx.clock.windows.find(w=>w.slot==='sleep'&&w.day===day);
      const hours=day===6?7.5:w?.hours??7.5;
      // Use ordinary overnight potential for display even on the unevaluated last night.
-     if(!byHours.has(hours))byHours.set(hours,nightScores(pool,deps.skillValues,hours,
-      player.bonuses[ctx.fields.field],magnetMean));
-     return byHours.get(hours);
+     if(!byHours.has(hours)){
+      const reserve=[];
+      const rows=nightScores(pool,deps.skillValues,hours,player.bonuses[ctx.fields.field],magnetMean,hours,reserve);
+      byHours.set(hours,{rows,reserve});
+     }
+     const {rows,reserve}=byHours.get(hours);
+     if(reserve.length)linkedNights.set(day,reserve);
+     return rows;
     });
     nights=order.map(rows=>rows.slice(0,5).map(p=>Number(p.id.slice(1))));
     // Compare one skill-focused substitution. Preserve the rest of the night team.
@@ -634,13 +686,17 @@
      policy:deps.healerPolicy,skillValues:deps.skillValues,m1Lite:deps.m1Lite,cookingSkills:deps.cookingSkills,
      step:globalThis.PokeCollection.engine(profileMap,deps.skillValues,deps.m1Lite,deps.cookingSkills,
       input.bagCapacity,input.extraFoodStrength,input.fieldBonus,input.magnetMean),
-     replay:replayWeek,recipeKey:'cookedRecipeId'});
+     replay:replayWeek,linkedNights,recipeKey:'cookedRecipeId'});
     if(change){
      const {path:result,pair}=change;
      globalThis.PokeCollection.seal(result.slots);
      const ranked=win.solo?{score:comparisonEnergy(result),recoveryProxyPoints:change.recovery}:
       rankingScore(result,pair,profileMap,deps.skillValues);
-     win={...win,pair,result,...ranked};
+     const selectedNights=win.selectedNights.map((team,day)=>{
+      const ids=result.slots[4+day*4].team;
+      return linkedNights.get(day)?.every((id,i)=>id===ids[i])?ids.map(id=>Number(id.slice(1))):team;
+     });
+     win={...win,pair,result,...ranked,selectedNights};
      if(win.solo)one=win;else two=win;
     }
    }
@@ -674,7 +730,7 @@
      night.team.join('|')!==nights[day].map(i=>'p'+i).join('|'))
      return fail('DAYTIME_HEALER_OR_SLEEP_POLICY');
    }
-   return Object.freeze({status:'PROVISIONAL',generation:'v208/2',
+   return Object.freeze({status:'PROVISIONAL',generation:'v209/2',
     stage:'F4_C_INTEGRATED_V112',eventId:ctx.eventId,weekStart:ctx.weekStart,
     sourceCommit:prepared.sourceCommit,
     conditionRevision:ctx.conditionRevision,inventoryRevision:ctx.inventoryRevision,
@@ -712,6 +768,6 @@
      '20食材/81料理の限定探索。主副ヒーラーのきのみと回復を含む参考シナリオ'});
   }catch(_){return fail('INVALID_INTEGRATED_PROPOSAL_INPUT');}
  }
- return Object.freeze({generation:'v208/2',favorites,propose,rankingScore,selectNight,
+ return Object.freeze({generation:'v209/2',favorites,propose,rankingScore,selectNight,
   assessHealer,healerPairQuality,collectPair,shortlistHealerPairs,soloHealerCandidates,plannedDaytimeRecovery,improve});
 });

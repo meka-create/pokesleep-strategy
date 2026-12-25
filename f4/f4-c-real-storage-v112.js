@@ -878,7 +878,7 @@
   return null;
  }
  function createRecord(ctx,proposal,identity){
-  if(!ownerOK(ctx)||proposal?.status!=='PROVISIONAL'||proposal.generation!=='v208/2'||
+  if(!ownerOK(ctx)||proposal?.status!=='PROVISIONAL'||proposal.generation!=='v209/2'||
    proposal.eventId!==ctx.eventId||proposal.weekStart!==ctx.weekStart||
    proposal.conditionRevision!==ctx.conditionRevision||
    proposal.inventoryRevision!==ctx.inventoryRevision||
@@ -956,9 +956,9 @@
  }
  // Called only on writes, after the Box and ledger revisions were checked.
  // Rebuild from the bound Box, never from proposal/display attributes.
- function adoptionTeamIssue(ctx,identity,slots,first,storage){
+ function adoptionTeamIssue(ctx,identity,slots,first,storage,inherited=false){
   const invalid='ADOPTION_TEAM_UNVERIFIED',model=ctx.teamModel;
-  const fresh=slots.slice(first);
+  const fresh=slots.slice(first-Number(inherited));
   if(!fresh.length)return null;
   if(!model?.roster?.adapt||!model.skillValues?.legalSpecialTeam)return invalid;
   const box=identity.rows?JSON.parse(identity.boxRaw):null;
@@ -970,7 +970,8 @@
   const excluded=box?exclusions(box,identity.ids).excludedIndices:new Set();
   const manual=excluded.size&&ctx.autoSleep===false?readSleep(storage,ctx,identity):null;
   for(const slot of fresh){
-   if(slot.teamIds.some(id=>excluded.has(identity.byId.get(id)))){
+   if(slot.teamIds.length!==5||new Set(slot.teamIds).size!==5)return invalid;
+   if(!(inherited&&slot===fresh[0])&&slot.teamIds.some(id=>excluded.has(identity.byId.get(id)))){
     const picks=manual?.teams?.[slot.day];
     if(slot.slot!=='sleep'||manual?.status!=='SLEEP_READY'||!picks||
      !slot.teamIds.every((id,i)=>identity.ids[picks[i]]===id))return 'ADOPTION_EXCLUDED_INDIVIDUAL';
@@ -1210,7 +1211,7 @@
     fail('PREVIOUS_SUNDAY_WRITE_FAILED');
   }catch(_){return fail('PREVIOUS_SUNDAY_SAVE_FAILED');}
  }
- return Object.freeze({generation:'v208/2',samePlanningBasis,checkedPlans,resetOldPlans,identityPlans,sameLedger,PREFIX,LEDGER,SLEEP_GLOBAL,PREPARATION_SKILLS,readSkills,readSkillOrigins,saveSkills,skillMealPeriod,preparationSkillBasis,key,identities,verifyExistingIdentities,createRecord,
+ return Object.freeze({generation:'v209/2',samePlanningBasis,checkedPlans,resetOldPlans,identityPlans,sameLedger,PREFIX,LEDGER,SLEEP_GLOBAL,PREPARATION_SKILLS,readSkills,readSkillOrigins,saveSkills,skillMealPeriod,preparationSkillBasis,key,identities,verifyExistingIdentities,createRecord,
   readPlan,adopt,adoptionUndo,adoptionTeamIssue,readPot,savePot,readSleep,saveSleep,migrateSleep,readCarry,saveCarry,planShape,
   planSourcesReason,displaySnapshot,displayAt,historicalIdentity,replaceBox,setExcluded,hasExclusions,commitLocal,boxLock,
   SHARED_UNDO,boxBasis,ability,sharedUndoGuard,recoverBox,BOX_PENDING,

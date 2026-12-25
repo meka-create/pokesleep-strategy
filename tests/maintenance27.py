@@ -27,7 +27,14 @@ DATA = {**seed,
 OLD = '#e6-footer,#player-title,#player-save,#generate,#repropose,#resume-draft,#e6-prep-save,.mock-tag,.subbrand,.ver,#ui-toast'
 TIME = 'previewNow=2026-11-16T00:10'
 
+class LocalServer(ThreadingHTTPServer):
+    request_queue_size = 128
+
 class Quiet(SimpleHTTPRequestHandler):
+    # Reuse loopback connections for the repeated asset requests.
+    protocol_version = "HTTP/1.1"
+    disable_nagle_algorithm = True
+
     def log_message(self,*args): pass
 
 def view(tab):
@@ -366,7 +373,7 @@ def settings_checks():
         k:v for k,v in before.items() if k not in KEYS}
     print('settings protection, cancellation, concurrent edit and explicit replacement PASS')
 
-with ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Quiet,directory=str(ROOT))) as server:
+with LocalServer(('127.0.0.1',0),functools.partial(Quiet,directory=str(ROOT))) as server:
     Thread(target=server.serve_forever,daemon=True).start()
     base=f'http://127.0.0.1:{server.server_port}/'
     with sync_playwright() as pw:

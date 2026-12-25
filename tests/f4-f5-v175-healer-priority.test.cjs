@@ -1450,7 +1450,7 @@ test('Stage5 X02 F4 sleep 4 and F5 future 24, initial ACTIVE, no writes',()=>{
  assert.equal(b.raw(),prior);
  assert.equal(b.save5(c,next).status,'ADOPTED');
 });
-test('Stage5 X02 carry, old past and inherited ACTIVE remain readable and adoptable',()=>{
+test('Stage5 X02 carry, past remains readable, only legal inherited ACTIVE can be reused',()=>{
  const items=x02Items(),pre=context(items),c=context(items,'2026-12-11T01:00:00+09:00');
  const b=boundBox(items),priorNight=[2,3,4,5,7];
  const weekly=full(pre,false,{},{previousWeekSleepIndices:priorNight}).result;
@@ -1460,7 +1460,17 @@ test('Stage5 X02 carry, old past and inherited ACTIVE remain readable and adopta
  const key=deps.store.key('plan',W,c.eventId),old=JSON.parse(b.storage.getItem(key));
  const ids=priorNight.map(i=>b.identity.ids[i]);
  assert.deepEqual(old.slots[0].teamIds,[]);
+ const activeIds=old.slots[16].teamIds;
  for(const i of [4,16])old.slots[i].teamIds=ids;
+ old.collectionCheck=require('./collection-host.cjs').PokeCollection.planCheck(old);
+ b.storage.setItem(key,JSON.stringify(old));
+ const corrupt=deps.store.readPlan(b.storage,c,b.identity,b.commit,deps.recipes,c.clock);
+ assert(['ADOPTED','STALE_ADOPTED'].includes(corrupt.status));
+ const unchanged=b.raw();
+ assert.equal(remaining(c,corrupt,b.storage).reason,'F5_SPECIAL_TEAM_LIMIT');
+ assert.equal(deps.store.adoptionTeamIssue(c,b.identity,old.slots,17,b.storage,true),'ADOPTION_SPECIAL_TEAM_LIMIT');
+ assert.equal(b.raw(),unchanged);
+ old.slots[16].teamIds=activeIds;
  old.collectionCheck=require('./collection-host.cjs').PokeCollection.planCheck(old);
  const raw=JSON.stringify(old);
  b.storage.setItem(key,raw);
@@ -1473,7 +1483,8 @@ test('Stage5 X02 carry, old past and inherited ACTIVE remain readable and adopta
  assert.equal(b.raw(),before);
  const saved=b.save5(c,next);
  assert.equal(saved.status,'ADOPTED',saved.reason);
- for(const i of [4,16])assert.deepEqual([...saved.slots[i].teamIds],ids);
+ assert.deepEqual([...saved.slots[4].teamIds],ids);
+ assert.deepEqual([...saved.slots[16].teamIds],activeIds);
  assert.equal(b.storage.getItem(key),raw);
 });
 const shard=()=>mewRow(5,{level:60,ing3:d.ingredients.oil,lv10:d.subskills['Berry Finding S']});
@@ -1493,7 +1504,7 @@ test('N06 six species, all 21 pairs and all Mew choices use species alone',()=>{
  for(let i=0;i<mewChoices.length;i++)assert(!legal([p.get('p'+(13+i)),p.get('p5')]));
  assert(!legal([p.get('p0'),p.get('p4'),p.get('p5')]));
  assert.equal(deps.roster.inspect([{...items[4],pokemon:'ラティオス'}],deps).size,0);
- // Policy-only fixture. The real adapter above still rejects Latios.
+ // Policy-only fixture. Changing species alone leaves Latias's incompatible skill and food.
  const latias=p.get('p4'),latios={id:'future',speciesId:381,specialTeamMember:true};
  assert(legal([latios,normal,latias]));
  assert(!legal([latias,latios,p.get('p0')]));

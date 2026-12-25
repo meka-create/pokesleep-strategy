@@ -479,7 +479,7 @@
    if(cookedEarly&&savedPlan&&!savedPlan.earlyBreakfast&&!confirmsSave(ctx,savedPlan))
     return fail('F5_BREAKFAST_SAVE_REQUIRED');
    if(cookedEarly&&!m1)return fail('F5_SKILL_HISTORY_UNVERIFIED');
-   const nightTeams=new Map();
+   const nightTeams=new Map(),linkedNights=new Map();
    const refreshNights=initial||(!ctx.autoSleep&&Array.isArray(deps.manualNights))||
     (ctx.autoSleep&&(ctx.boxUpdated||previous?.plan?.autoSleep===false));
    for(const w of clock.windows.slice(anchorIndex+Number(!initial))){
@@ -487,8 +487,10 @@
     const i=clock.windows.indexOf(w);
     if(!refreshNights&&(!ctx.autoSleep||old[i].team.every(id=>automaticIds.has(id)))&&legalSpecialTeam(old[i].team))continue;
     // The last night uses ordinary overnight potential only for display.
+    const reserve=[];
     const indices=ctx.autoSleep?deps.auto.selectNight?.(automatic,deps.skillValues,
-     w.day===6?7.5:Math.min(w.hours,(Date.parse(w.endsAt)-anchor)/HOUR),fieldBonus,magnetMean,7.5):deps.manualNights?.[w.day];
+     w.day===6?7.5:Math.min(w.hours,(Date.parse(w.endsAt)-anchor)/HOUR),fieldBonus,magnetMean,7.5,i>anchorIndex?reserve:null):deps.manualNights?.[w.day];
+    if(reserve.length)linkedNights.set(w.day,reserve);
     if(!five(indices)||indices.some(i=>!eligible.has('p'+i)))
      return fail('SLEEP_PARTIES_NOT_CONFIGURED');
     const ids=indices.map(i=>'p'+i);
@@ -533,13 +535,13 @@
    const totalDemand=Math.max(1,Object.values(demand).reduce((a,b)=>a+b,0));
    function directPerCast(id,team){
     const own=rawById.get(id);
-    const burst=m1&&own?.skillCode==='Berry Burst';
+    const burst=m1&&deps.skillValues.isBurst(own);
     if(!burst&&!['Charge Strength S','Charge Strength M',
      'Charge Strength S (Random)','Charge Strength M (Bad Dreams)'].includes(own?.skillCode))return 0;
     if(burst){
      const allies=team.reduce((total,other)=>total+(other===id?0:
       rawById.get(other)?.berryEnergyPerItem||0),0);
-     return deps.skillValues.berryBurstEnergy?.(own,allies)||0;
+     return deps.skillValues.berryBurstEnergy?.(own,allies,team.map(id=>rawById.get(id)))||0;
     }
     const effect=deps.skillValues.skillValue(own.skillCode,
      own.selectedMainSkillLevel,{fieldBonusPercent:fieldBonus});
@@ -865,7 +867,7 @@
      profiles:profileMap,automatic,windows:clock.windows.slice(anchorIndex),initial,
      hoursFor:newlyPlannedHours,fieldBonus,policy:deps.policy,skillValues:deps.skillValues,
      m1Lite:deps.m1Lite,cookingSkills:deps.cookingSkills,step,
-     replay:slots=>search(null,{slots})[0],recipeKey:'recipeId'});
+     replay:slots=>search(null,{slots})[0],linkedNights,recipeKey:'recipeId'});
     if(change){
      const {path:winner,pair:[primary,secondary]}=change;
      const ranked=best.soloOption?{score:comparison(winner),recoveryProxyPoints:change.recovery}:
@@ -892,8 +894,8 @@
    collection.seal(best.winner.slots);const slots=[...prefix,...best.winner.slots];
    if(slots.length!==29||slots.some((s,i)=>!clockFields(s,clock.windows[i])))
     return fail('F5_OUTPUT_TIMELINE_MISMATCH');
-   // Only a first proposal chooses the active team.
-   if(slots.slice(anchorIndex+Number(!initial)).some(w=>w.day>=0&&!legalSpecialTeam(w.team)))
+   // The fixed active team must still be legal. Leave past snapshots alone.
+   if(slots.slice(anchorIndex).some(w=>w.day>=0&&!legalSpecialTeam(w.team)))
     return fail('F5_SPECIAL_TEAM_LIMIT');
    const breakfastUsed=initial?slots[anchorIndex].breakfastUsed:null;
    const eventOmissions=event?.unmodeled??[];
@@ -902,7 +904,7 @@
    const priorEventOmissions=[...new Set([
     ...(previous?.plan?.priorEventOmissions??[]),...(previous?.plan?.eventOmissions??[])])];
    return Object.freeze({
-    status:'PROVISIONAL',generation:'v208/2',stage:'F5_REMAINING_V119',weekStart:ctx.weekStart,
+    status:'PROVISIONAL',generation:'v209/2',stage:'F5_REMAINING_V119',weekStart:ctx.weekStart,
     eventId:ctx.eventId,sourceCommit:roster.sourceCommit,
     conditionRevision:ctx.conditionRevision,inventoryRevision:ctx.inventoryRevision,
     inventorySavedAt:ctx.inventorySavedAt,planningBasis:basis(ctx),
@@ -1052,7 +1054,7 @@
     return fail('F5_PROPOSAL_CONTEXT_CHANGED');
    const freshness=anchorIssue(clock,Date.parse(proposal.inventorySavedAt));
    if(freshness)return fail(freshness.reason,freshness.inventoryIssue);
-   if(proposal.generation!=='v208/2'||store.generation!==proposal.generation)return fail('RELEASE_MISMATCH');
+   if(proposal.generation!=='v209/2'||store.generation!==proposal.generation)return fail('RELEASE_MISMATCH');
    if(proposal.initial===true&&breakfastStatus(ctx)!==proposal.breakfastStatus)
     return fail('F5_PROPOSAL_CONTEXT_CHANGED');
    const currentRoot=storage.getItem(oldKey(store,ctx));
@@ -1175,7 +1177,7 @@
    const activeIndex=clock.windows.findIndex(w=>Date.parse(w.endsAt)>anchor);
    if(record.anchorIndex!==activeIndex||Date.parse(record.anchorAt)!==anchor||
     (!baseline&&record.firstAnchorIndex!==activeIndex))return fail('F5_PROPOSAL_CONTEXT_CHANGED');
-   const teamIssue=store.adoptionTeamIssue(ctx,identity,slots,activeIndex+Number(!!baseline),storage);
+   const teamIssue=store.adoptionTeamIssue(ctx,identity,slots,Math.max(1,activeIndex+Number(!!baseline)),storage,!!baseline&&activeIndex>0);
    if(teamIssue)return fail(teamIssue);
    if(storage.getItem(key(ctx))!==currentPartial||
     storage.getItem(oldKey(store,ctx))!==currentRoot)
@@ -1197,5 +1199,5 @@
    return checked;
   }catch(_){return fail('F5_ADOPTION_FAILED_WITHOUT_CONFIRMED_SAVE');}
  }
- return Object.freeze({generation:'v208/2',key,reference,read,adopt,shape,energySummary,elapsedForecast,canConfirmBreakfast,anchorIssue,breakfastProof,matchesBreakfast});
+ return Object.freeze({generation:'v209/2',key,reference,read,adopt,shape,energySummary,elapsedForecast,canConfirmBreakfast,anchorIssue,breakfastProof,matchesBreakfast});
 });

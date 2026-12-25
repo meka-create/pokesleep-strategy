@@ -151,7 +151,7 @@
     const code=p.skillCode,level=p.selectedMainSkillLevel;
     const effect=values.skillValue(code,level,{fieldBonusPercent:bonus});
     const direct=directSkills.has(code)?effect?.value||0:
-     model&&code==='Berry Burst'?values.berryBurstEnergy(p,units-p.berryEnergyPerItem)||0:0;
+     model&&values.isBurst(p)?values.berryBurstEnergy(p,units-p.berryEnergyPerItem,members)||0:0;
     casts+=t.mean;
     // [eligible helps, probability, stock cap, all helps, value per cast]
     const exposure=[q,prob,t.cap,n];
@@ -429,7 +429,7 @@
   const expected=partial?p.expectedRemainingEnergy:p.expectedEnergy;
   return positive(expected)&&Math.abs(total-expected)<=.001;
  }
- const api={generation:"v208/2",pieces,sleep,duration,screen,collect,post,depart,reserves,guard,rescue,engine,
+ const api={generation:"v209/2",pieces,sleep,duration,screen,collect,post,depart,reserves,guard,rescue,engine,
   ledger,balance,clone,add,rows,visit,exposure,support,elapsed,seal,valid,validPlan,planCheck,checksum};
  root.PokeCollection=Object.freeze(api);
  if(typeof module==='object'&&module.exports)module.exports=root.PokeCollection;

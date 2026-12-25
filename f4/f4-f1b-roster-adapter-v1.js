@@ -9,9 +9,9 @@
  else if(root)root.PokeF4F1RosterAdapter=api;
 })(typeof globalThis!=='undefined'?globalThis:null,function(){
  'use strict';
- const SPECIAL_TEAM_SPECIES=new Set([151,243,244,245,380,491]);
+ const SPECIAL_TEAM_SPECIES=new Set([151,243,244,245,380,381,491]);
  const FOOD=new Set(['leek','mushroom','egg','potato','apple','herb','sausage','milk',
-  'honey','oil','ginger','tomato','cacao','tail','soy','corn','coffee','pumpkin','avocado']);
+  'honey','oil','ginger','tomato','cacao','tail','soy','corn','coffee','pumpkin','avocado','nuts']);
  const FAV=new Set(['normal','fire','water','electric','grass','ice','fighting','poison','ground',
   'flying','psychic','bug','rock','ghost','dragon','dark','steel','fairy']);
  const blocked=(reason,message)=>Object.freeze({status:'BLOCKED',reason,message,

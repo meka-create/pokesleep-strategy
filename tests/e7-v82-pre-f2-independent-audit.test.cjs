@@ -13,11 +13,14 @@ const shared=text('app/e7-pokemon-detail-shared-v81.js');
 const css=text('app/e7-pokemon-detail-shared-v81.css');
 const cssBox=text('app/e7-box-detail-v60.css');
 const normalize=v=>String(v||'').normalize('NFKC').replace(/\s*\(/g,' (').trim();
-test('pre-F2 independent audit: all 249 canonical species/forms map to supported type colors; 66 F1 targets covered',()=>{
+test('pre-F2 independent audit: all 251 canonical species/forms map to supported type colors; 66 F1 targets covered',()=>{
  const root={PokeMaster:{species:catalog}};
  vm.runInNewContext(shared,{window:root});
  const api=root.PokeE7PokemonDetail;
- assert.equal(catalog.length,249);
+ assert.equal(catalog.length,251);
+ assert.deepEqual(catalog.filter(x=>[872,873].includes(x.id)),[
+  {name:'ユキハミ',id:872,type:'ice'},{name:'モスノウ',id:873,type:'ice'}
+ ]);
  assert.equal(targets.length,66);
  const used=new Set();
  for(const row of catalog){
