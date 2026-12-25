@@ -106,10 +106,16 @@
  ],[
   ['ラティオス','Latios',381,-1,0,2800,19.8,3,19]
  ])]);
- const additionalForms=ADDITIONAL_FAMILIES.flat();
+ // Private, built once per realm. Keep validating every snapshot against it.
+ const additionalByName=new Map();
+ for(const family of ADDITIONAL_FAMILIES)for(const form of family){
+  const key=norm(form.name);
+  if(!key||additionalByName.has(key))throw error('ADDITIONAL_FORM_NAME');
+  additionalByName.set(key,form);
+ }
  function additionalForm(name){
   const key=norm(name);
-  return additionalForms.find(t=>t.name===key)||null;
+  return additionalByName.get(key)||null;
  }
  function validateSource(snapshot){
   if(snapshot?.schema!==PIN.schema||
@@ -136,7 +142,7 @@
   const byName=new Map(),bySource=new Set();
   for(const target of snapshot.targets){
    const n=norm(target?.name),p=target?.sourceProfile;
-   if(!n||byName.has(n)||additionalForms.some(t=>t.name===n)||!norm(target?.upstreamName)||
+   if(!n||byName.has(n)||additionalByName.has(n)||!norm(target?.upstreamName)||
       bySource.has(target.upstreamName)||!Number.isInteger(target?.pokedexId)||
       target.pokedexId<=0||target.status!=='SOURCE_MAPPED_CALCULATION_BLOCKED'||
       !p||!Number.isFinite(p.frequency)||p.frequency<=0||

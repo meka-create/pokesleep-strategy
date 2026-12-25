@@ -38,3 +38,37 @@ for(const [skillCode,amounts] of [['Ingredient Magnet S',[6,8,11,14,17,21,24]],
   }
  });
 }
+
+test('M37 empty or duplicate normalized additions fail before publication',()=>{
+ const source=read('f1/f1-b-legal-build-v2.js');
+ for(const bad of ['　','  ロコン （アローラ）  ']){
+  const scope={};
+  assert.throws(()=>vm.runInNewContext(source.replace("alolaFox('キュウコン (アローラ)'","alolaFox('"+bad+"'"),scope),
+   {code:'ADDITIONAL_FORM_NAME'});
+  assert.equal(scope.PokeF1LegalBuild,undefined);
+ }
+});
+test('M37 collision and provenance checks still apply after successful lookups',()=>{
+ const source=structuredClone(snapshot);
+ assert.equal(legal.validateSource(source).size,66);
+ source.targets[0].name=' ロコン （アローラ） ';
+ assert.throws(()=>legal.validateSource(source),{code:'TARGET_PROFILE'});
+ source.upstream.pokemonJson.gitBlob='0'.repeat(40);
+ assert.throws(()=>legal.validateSource(source),{code:'PROVENANCE'});
+});
+test('M37 each worker owns one private index and immutable definitions',()=>{
+ const second=boot().PokeF1LegalBuild;
+ for(const api of [legal,second]){
+  assert(!Object.values(api).some(x=>Object.prototype.toString.call(x)==='[object Map]'));
+  for(const f of api.ADDITIONAL_FAMILIES){
+   assert(Object.isFrozen(f));
+   for(const t of f){
+    assert(Object.isFrozen(t)&&Object.isFrozen(t.sourceProfile));
+    assert.equal(api.additionalForm(' '+t.name+' '),t);
+   }
+  }
+  for(const bad of [null,'','未登録','ロコン(アローラ)','ピカチュウ (ハロウィン)'])
+   assert.equal(api.additionalForm(bad),null);
+ }
+ assert.notEqual(second.additionalForm('ラティオス'),legal.additionalForm('ラティオス'));
+});
