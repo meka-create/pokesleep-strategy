@@ -16,10 +16,17 @@
 
 |変更|最初の実装と試験|追加確認の条件|
 |---|---|---|
-|新規追加|[F1合法性](../f1/f1-b-legal-build-v2.js) `ADDITIONAL_FAMILIES` → [構成試験](../tests/f1-b-legal-build-v2.test.cjs)|系統・フォーム別に画像、食材、CSV、特殊枠の不足を原典表で確認。初期固定原典を置換しない|
+|新規追加|[F1合法性](../f1/f1-b-legal-build-v2.js) `ADDITIONAL_FAMILIES` → [構成試験](../tests/f1-b-legal-build-v2.test.cjs)|U3・U4は[種族](../app/e7-species-v59.js) → [画像](../app/e7-sprites-v59.js)が `PokeMaster.species` の名前と画像IDをMapに保持 → [マスター](../app/e7-master-v122.js)がPokeMasterを置換。後段だけでは画像に反映されない。[食材数量](../app/e7-ingredient-quantities-v79.js)・CSV・特殊枠も確認。初期固定原典を置換しない|
 |既存性能|初期収録は固定値と[基礎率](../f1/f1-b-base-rates-v1.js)等の実効値を区別。追加系統は上記プロフィール。[基礎率試験](../tests/f1-b-base-rates-v1.test.cjs)|[保守26](MAINTENANCE_26_COMPLETION_20261220.md)と[個体・Worker試験](../tests/maintenance26.test.cjs)。補正が変われば旧作戦の読込みと継続F5成功を別に検証|
 |BOX登録・CSV・詳細|[CSV](../app/e7-box-csv-v50.js) `parseBox`・`syncPlan` → U4 `validBox`。[取込試験](../tests/e7-box-csv-v50.test.cjs)|[詳細](../app/e7-box-individual-stats-v105.js) `calculate` と[編成](../f4/f4-f1b-roster-adapter-v1.js) `adapt` の補正を分ける。並び・重複変更は保存 `replaceBox` と台帳・本人性も確認|
 |メインスキル|[スキル値](../f1/f1-c-skill-values-v1.js) `skillValue` → [数値試験](../tests/f1-c-skill-values-v1.test.cjs)|全所持種、上限・丸めは保守26。発動分布は[ストック試験](../tests/f13-stock.test.cjs)、回収 `project`、F5 `directPerCast`、下の週間・残期間へ|
+
+### [保守36の連携と保存](MAINTENANCE_36_COMPLETION_20261226.md)
+
+- [プロフィール変換](../f4/f4-f1b-roster-adapter-v1.js)の特別枠 → スキル値の `legalSpecialTeam`（380＋381のみ例外）。[回収](../f4/f4-collection-v197.js)で交代前の実編成を渡す。`berryBurstEnergy` → `meteorCounts` はドラゴン種族IDの異なり数と380同居時の本人加算、`teamHelpYield` → `teamHelpQuantity` は381同居時の波動回数と本人以外4匹への各1/2配分を確認。
+- `linkPairs`（各上位2体）・`linkTeams`（追加最大2組）→ [日中](../f4/f4-c-diverse-candidates-v125.js) `selectTeams` の一般枠補完とF4の自動睡眠 `nightScores`・夜間固定再生。[夜間改善保護](../tests/maintenance32.test.cjs)の「M36-C extra night needs an actual gain without a dropped meal」を併読。
+- F5の過去・ACTIVE引継ぎと未来再選出、[保存](../f4/f4-c-real-storage-v112.js) `adoptionTeamIssue` の本人性・特別枠再検査、[詳細](../app/e7-box-individual-stats-v105.js)の「計算未対応」は[保守36試験](../tests/maintenance36.test.cjs)へ。統合と提案Workerのgenerationも照合。
+- 保存済み週への切替は[復元完了待ち](../tests/preview_browser_e7_v53_audit.py)、統合 `synchronize` の初期化ロック・世代確認後の選択読取と `frozenPlan` は[初期化競合](../tests/phase5_alt.py)で確認。[更新試験](../tests/preview_browser_f6_release.py)は過去版をメモリ配信し、現行は実ファイルで確認する。
 
 ## 作戦・時計・料理
 
@@ -33,6 +40,7 @@
 |[回収・各種時計](MAINTENANCE_19_C_APPROVED_SPEC_20261215.md)|[ゲーム週](../f4/f4-b-game-week-v1.js) `build` の週境界・編成窓と `collectionOffsets` の回収時刻を分ける。回収 `pieces`・`step` → [回収試験](../tests/maintenance19.test.cjs)|食事は代替料理 `mealIndex`、[実績期限](MAINTENANCE_15E_PREP_SKILL_MEAL_BOUNDARY_20261214.md)は保存 `skillMealPeriod`。回収変更時は F4・F5、実績、`elapsed`・`validPlan` と旧保存予測も照合|
 |週途中初回・再提案・[月曜早朝](MAINTENANCE_28_COMPLETION_20261221.md)|F5 `anchorIssue`（在庫鮮度）・`canConfirmBreakfast`・`reference` の `initial` → [残期間試験](../tests/f5-midweek-v119.test.cjs)|探索は `searchPair`・`search`・`choose`、結果は `expectedRemainingEnergy`。調理済・在庫再保存、`statusFor` の過去枠と ACTIVE 編成保護、`adopt` と[Worker画面試験](../tests/e7-ui01-proposal.test.cjs)まで追う|
 |料理評価・[代替料理](M5_ALT01_APPROVED_SPEC_20261216.md)|M1 `recipeEnergy`・`strategyMealCredit` と[代替料理](../app/e7-alternative-meal.js) `best` を分ける。[代替試験](../tests/phase5-alt.test.cjs)|鍋・最低残数・追加食材に触れたら[残数試験](../tests/f4-m2-v129-future-meal-reserves.test.cjs)、週間・残期間と画面結合試験へ|
+|イベント・鍋補正|[M1](../f4/f4-m1-lite-energy-v128.js) `inspectEvent`・`event`・`withEvent`、鍋成立は `potProbability`。[F3](../f3/f3-m3-event-v131.js) `adjust` は `withEvent` を共用し、準備用は `resolveSaved`・`pendingPrepPot` → `projectPot` で実効容量を算出|[M1イベント](../tests/f4-m1-v128-lightweight-event-energy.test.cjs)・[鍋シナリオ](../tests/f4-m2-v130-pot-scenarios.test.cjs)・[F3整合](../tests/f3-m3-v131-event-alignment.test.cjs)を同時確認|
 |新食材・新料理|[マスター](../app/e7-master-v122.js)・[料理表](../app/e7-recipes-v122.js) → [追加・移行例](../tests/v122-nuts-81-recipes-migration.test.cjs)。[ロードマップ](ROADMAP_CURRENT.md)の「公開食材と料理の追加」は移行事例。新食材体系は標準手順の特殊対応を確認|食材追加は旧在庫、F3、画像・特徴、表示順、[アイコン試験](../tests/e7-v123-nut-icon-parity.test.cjs)、SWの対象も照合|
 
 ### 週間編成カード・現在時間帯の強調
@@ -46,7 +54,7 @@
 |変更・判断資料|最初の実装と試験|追加確認の条件|
 |---|---|---|
 |実在庫・備蓄|U2 → [E1](../app/e7-e1-core-v84.js) `applyInventorySave`、[所有者試験](../tests/e7-v78-inventory-ownership.test.cjs)。[F3](../f3/f3-stockpile-v120.js) `requiredOpeningStock` → [備蓄試験](../tests/f3-stockpile-v120.test.cjs)|準備設定の対書込みは[準備設定](../app/e7-prep-settings-v120.js) `writePair`。目標・実在庫・予測消費を分け、失敗時は保守27へ|
-|[食材画像の一括読取](MAINTENANCE_09_UI02_INVENTORY_SCREENSHOT_PLAN_20261213.md)|[画像Worker](../app/e7-stock-worker.js) `header / totalDigit`（全桁補正）・`footerTop / cardState`（下端仮認識）→ [取込](../app/e7-stock-import.js) `response / combine`（形式・別画像の完全表示・合計・矛盾・案内）→ [画素・応答試験](../tests/stock-recognition.test.cjs)・[読取試験](../tests/ui02-stock.test.cjs)|U2 `scanOptions` は通常在庫、U3 は代替料理側の `PokeStockImport.bind` で別入力。認識変更は[特徴](../app/e7-stock-features.json)・[画像](../app/assets/ingredients/)・両画面と代替試験を確認|
+|[食材画像の一括読取](MAINTENANCE_09_UI02_INVENTORY_SCREENSHOT_PLAN_20261213.md)|[画像Worker](../app/e7-stock-worker.js) [保守33](MAINTENANCE_33_COMPLETION_20261225.md)の `header` → `checkTotalShape`（合計・容量両側の結合数字を正規化前に拒否）→ `totalDigit`（全桁の補正前後を照合）・`footerTop / cardState`（下端仮認識）→ [取込](../app/e7-stock-import.js) `response / combine`（形式・別画像の完全表示・合計・矛盾・案内）→ [画素・応答試験](../tests/stock-recognition.test.cjs)・[読取試験](../tests/ui02-stock.test.cjs)|U2 `scanOptions` は通常在庫、U3 は代替料理側の `PokeStockImport.bind` で別入力。認識変更は[特徴](../app/e7-stock-features.json)・[画像](../app/assets/ingredients/)・両画面と代替試験を確認|
 |準備スキル・実績|統合 `commitSkills` → 保存 `saveSkills`・`readSkills` → [保存結合試験](../tests/f4-c-v112-integrated-auto-storage.test.cjs)|`storedSkillOrigins`・`readSkillOrigins` で過去の保持と現在利用を区別。空欄・v1 の 0・v2/v3 の明示0を一律扱いせず、期限・削除・復元も確認|
 |[イベント削除・M28-E-I01](MAINTENANCE_29_COMPLETION_20261221.md)|[削除](../app/e7-event-delete-v71.js) `snapshot` が対象列挙、`validActualSkills` が実績の世代別検査、`remove` が再照合・削除・巻戻し。[削除試験](../tests/e7-v71-calendar-delete.test.cjs)の `actual-skills contract` で同一原文の読取・由来保持・削除を照合し、`M29` で破損・巻戻しを確認（同ファイルから [削除画面試験](../tests/preview_browser_e7_v71.py)も起動）|現行保存出力、過去の正規実績、破損、所有者違い、確認中の変更、失敗後の原文・別イベント保護を照合。現在の鮮度条件で削除可否を決めない|
 |採用済み作戦・履歴・凍結・UNDO|保存 `readPlan`、F5 `read`、統合 `frozenPlan`・`synchronize` → 保存結合・残期間試験|書込み範囲の変更は保存 `commitLocal`・`commitUndo`・`recoverUndo`、画面結合試験の `phase5_f5_undo.py` へ|
