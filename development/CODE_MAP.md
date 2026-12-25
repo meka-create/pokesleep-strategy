@@ -21,6 +21,11 @@
 |BOX登録・CSV・詳細|[CSV](../app/e7-box-csv-v50.js) `parseBox`・`syncPlan` → U4 `validBox`。[取込試験](../tests/e7-box-csv-v50.test.cjs)|[詳細](../app/e7-box-individual-stats-v105.js) `calculate` と[編成](../f4/f4-f1b-roster-adapter-v1.js) `adapt` の補正を分ける。並び・重複変更は保存 `replaceBox` と台帳・本人性も確認|
 |メインスキル|[スキル値](../f1/f1-c-skill-values-v1.js) `skillValue` → [数値試験](../tests/f1-c-skill-values-v1.test.cjs)|全所持種、上限・丸めは保守26。発動分布は[ストック試験](../tests/f13-stock.test.cjs)、回収 `project`、F5 `directPerCast`、下の週間・残期間へ|
 
+### [保守37の追加対象と索引](MAINTENANCE_37_COMPLETION_20261226.md)
+
+- [固定原典](../f1/f1-b-target-source-v1.json)の `targets` と追加系統を区別。F1合法性の `norm` → 非公開 `additionalByName` → `additionalForm` でフォームを解決。追加内の空名・重複は構築時、固定原典との衝突は `validateSource` で拒否。`auditBuild` から進化回数・残り、食材枠、スキル上限を追う。きのみ・タイプはマスター、時間・所持は基礎率と詳細・編成の両経路を照合する。
+- 画像は `spriteUrl` と `icon`、読込失敗は `apply` の `img.onerror` と代替表示を確認。CSV同期・同種別個体は[保存](../f4/f4-c-real-storage-v112.js)の `ability`、`boxBasis`、`adoptionTeamIssue` から下の復旧・世代検査へ。[保守37試験](../tests/maintenance37.test.cjs)の `M37 collision`、`M37 all 886`、`M37 CSV`、`M37 form sprite` が入口。
+
 ### [保守36の連携と保存](MAINTENANCE_36_COMPLETION_20261226.md)
 
 - [プロフィール変換](../f4/f4-f1b-roster-adapter-v1.js)の特別枠 → スキル値の `legalSpecialTeam`（380＋381のみ例外）。[回収](../f4/f4-collection-v197.js)で交代前の実編成を渡す。`berryBurstEnergy` → `meteorCounts` はドラゴン種族IDの異なり数と380同居時の本人加算、`teamHelpYield` → `teamHelpQuantity` は381同居時の波動回数と本人以外4匹への各1/2配分を確認。
@@ -43,11 +48,21 @@
 |イベント・鍋補正|[M1](../f4/f4-m1-lite-energy-v128.js) `inspectEvent`・`event`・`withEvent`、鍋成立は `potProbability`。[F3](../f3/f3-m3-event-v131.js) `adjust` は `withEvent` を共用し、準備用は `resolveSaved`・`pendingPrepPot` → `projectPot` で実効容量を算出|[M1イベント](../tests/f4-m1-v128-lightweight-event-energy.test.cjs)・[鍋シナリオ](../tests/f4-m2-v130-pot-scenarios.test.cjs)・[F3整合](../tests/f3-m3-v131-event-alignment.test.cjs)を同時確認|
 |新食材・新料理|[マスター](../app/e7-master-v122.js)・[料理表](../app/e7-recipes-v122.js) → [追加・移行例](../tests/v122-nuts-81-recipes-migration.test.cjs)。[ロードマップ](ROADMAP_CURRENT.md)の「公開食材と料理の追加」は移行事例。新食材体系は標準手順の特殊対応を確認|食材追加は旧在庫、F3、画像・特徴、表示順、[アイコン試験](../tests/e7-v123-nut-icon-parity.test.cjs)、SWの対象も照合|
 
+### 食材ゲットSと探索時間
+
+- [スキル値](../f1/f1-c-skill-values-v1.js)の `isIngredientMagnet` が通常・Presentを識別。`averageIngredientEnergy` で基礎値平均にフィールド倍率を一度反映。[イベント](../f4/f4-m1-lite-energy-v128.js)の `withEvent` と `skillLevelBonus`、実効Lvの個数、`windowStock`・`appendStock` の回収可能な発動期待数を `ingredientMagnetReference` で結ぶ。
+- [F4](../f4/f4-c-auto-v112.js) `propose` → `magnetMean` → `nightScores`・`selectNight` と[順位](../f4/f4-c-item-aware-rank-v101.js) `rank`・`simulate`。[F5](../f5/f5-midweek-v119.js) `reference` → `magnetValues`・`teamValue`・`comparison`。[回収](../f4/f4-collection-v197.js)の `magnetReference` と `magnetUnpriced` を分け、在庫・最終予測への直接加算がないことを[F4固定再生](../tests/f4-m1-v128-integrated-rank.test.cjs)と[F5最終回収](../tests/f5-midweek-v119.test.cjs)、保守37試験の `M37 weekly` で確認。
+- 性能比較は `adapt` の有効数と種族構成を別々に固定。F4の `choose` → `evaluate` で夜編成の代替案が生じたときの `itemRank.rank` 呼出回数も比較する。
+
 ### 週間編成カード・現在時間帯の強調
 
 - [配色](MAINTENANCE_25_COMPLETION_20261218.md)は U3 の `#slots .slot.current-slot`（外枠・グラデーション）と `#slots .slot.current-slot .slot-title`（見出し色）から。配色だけなら F4・F5 の探索変更は不要。
 - [強調対象](MAINTENANCE_24_COMPLETION_20261218.md)は統合 `markCurrentSlot`。採用状態、履歴・凍結、表示日を確認。日付・枠更新は `refreshAdoptedDay`・`refreshBoundary`、描画は `drawSlots`、詳細展開は `details.meal-details`、代替操作は `addAlternative`。
 - [Node起動元](../tests/f4-c-v110-baseline-proposal.test.cjs) → [Chromium](../tests/preview_browser_f4c_v112.py) `expect_slot` が対象枠・計算済みCSSを検査。表示変更時は保守25のAndroid受入項目から視認性、曜日切替・復帰、個体・料理操作を選ぶ。
+
+### タップ時の表示
+
+[index](../index.html)・[U2](../app/U2_Prep_Local_Ingredients_20261109_v50_E7.html)・[U3](../app/U3_Strategy_UI_20261109_v50_E7.html)・[U4](../app/U4_Box_Preview_20261109_v50_E7.html)は各文書が[共通CSS](../app/e7-feedback-v66.css)の `:root` を読み込む。標準タップ色は `-webkit-tap-highlight-color`。選択中・現在枠・フォーカス・入力・文字選択・コピーは別に確認する。保守37試験の `M37 each independent screen` と[ブラウザ単体](../tests/maintenance19.py)で読込・動的要素を検査。
 
 ## 在庫・保存・復旧
 
