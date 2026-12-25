@@ -121,8 +121,8 @@ def extract(commit, destination, files):
 with ReleaseServer(('127.0.0.1', 0), Handler) as server:
     prior, bridge, accepted, accepted183, accepted184 = [{} for _ in range(5)]
     (released185, released186, released187, released188, released189, released190, released191,
-     released192, released193, released194, released195, released196, released197, released198, released199, released200, released201, released202, released203, released204, released205, released206, released207, released208) = [
-        {} for _ in range(24)]
+     released192, released193, released194, released195, released196, released197, released198, released199, released200, released201, released202, released203, released204, released205, released206, released207, released208, released209) = [
+        {} for _ in range(25)]
     extract(V172, prior, ['index.html', 'e7-preview', 'src', 'f1', 'f3', 'f4', 'f5'])
     extract(V173, bridge, ['index.html', 'e7-sw-v50.js', 'e7-manifest-v50.webmanifest',
                            'e7-preview', 'app', 'src', 'f1', 'f3', 'f4', 'f5'])
@@ -180,7 +180,9 @@ with ReleaseServer(('127.0.0.1', 0), Handler) as server:
                                'app', 'src', 'f1', 'f3', 'f4', 'f5'])
     extract('4eda738de761aa54a50650cd43477cf60b8a0da3', released208, ['index.html', 'e7-sw-v50.js', 'e7-manifest-v50.webmanifest',
                                'app', 'src', 'f1', 'f3', 'f4', 'f5'])
-    server.releases = [prior, bridge, accepted, accepted183, accepted184, released185, released186, released187, released188, released189, released190, released191, released192, released193, released194, released195, released196, released197, released198, released199, released200, released201, released202, released203, released204, released205, released206, released207, released208, ROOT]
+    extract('e91e2c10ad53efb66e31d1d5e204654f218180d2', released209, ['index.html', 'e7-sw-v50.js', 'e7-manifest-v50.webmanifest',
+                               'app', 'src', 'f1', 'f3', 'f4', 'f5'])
+    server.releases = [prior, bridge, accepted, accepted183, accepted184, released185, released186, released187, released188, released189, released190, released191, released192, released193, released194, released195, released196, released197, released198, released199, released200, released201, released202, released203, released204, released205, released206, released207, released208, released209, ROOT]
     server.stage = 0
     server.fail_asset = False
     Thread(target=server.serve_forever, daemon=True).start()
@@ -828,7 +830,7 @@ with ReleaseServer(('127.0.0.1', 0), Handler) as server:
         assert app.locator('meta[name=application-version]').get_attribute('content') == 'v208'
         assert manifest_identity(app) == (old_identity,base,base)
         assert app.evaluate('keys=>keys.map(key=>localStorage.getItem(key))', list(fixtures)) == list(fixtures.values())
-        # Direct released v208 -> candidate v209; preserve the complete prior migration chain.
+        # Direct released v208 -> released v209; preserve the complete prior migration chain.
         context.set_offline(False)
         server.stage = 29
         app.evaluate('async()=>{const reg=await navigator.serviceWorker.ready;await reg.update()}')
@@ -846,6 +848,26 @@ with ReleaseServer(('127.0.0.1', 0), Handler) as server:
         app.goto(base + '?tab=prep')
         app.locator('#view-prep').wait_for()
         assert app.locator('meta[name=application-version]').get_attribute('content') == 'v209'
+        assert manifest_identity(app) == (old_identity,base,base)
+        assert app.evaluate('keys=>keys.map(key=>localStorage.getItem(key))', list(fixtures)) == list(fixtures.values())
+        # Direct released v209 -> candidate v210; preserve the complete prior migration chain.
+        context.set_offline(False)
+        server.stage = 30
+        app.evaluate('async()=>{const reg=await navigator.serviceWorker.ready;await reg.update()}')
+        wait_for_state(app, 'async()=>!!(await navigator.serviceWorker.ready).waiting')
+        app.reload()
+        assert app.locator('meta[name=application-version]').get_attribute('content') == 'v209'
+        app.close()
+        wait_for_state(sibling, """async base=>{
+         const registration=await navigator.serviceWorker.getRegistration(base);
+         return registration?.active?.state==='activated' && !registration.waiting &&
+          await caches.has('pokesleep-strategy-root-v210') && !await caches.has('pokesleep-strategy-root-v209');
+        }""", arg=base)
+        context.set_offline(True)
+        app = context.new_page()
+        app.goto(base + '?tab=prep')
+        app.locator('#view-prep').wait_for()
+        assert app.locator('meta[name=application-version]').get_attribute('content') == 'v210'
         assert manifest_identity(app) == (old_identity,base,base)
         assert app.evaluate('keys=>keys.map(key=>localStorage.getItem(key))', list(fixtures)) == list(fixtures.values())
         # Verify the installed recognition code and all references while still offline.
