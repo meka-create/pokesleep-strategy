@@ -233,3 +233,10 @@ test('M37 CSV, incomplete details, duplicate species and F3 normal production',a
   assert.equal(JSON.stringify(x),original);
  }
 });
+
+test('M37 each independent screen loads the common tap style',()=>{
+ const docs=['index.html',...['U2_Prep_Local_Ingredients','U3_Strategy_UI','U4_Box_Preview']
+  .map(name=>'app/'+name+'_20261109_v50_E7.html')];
+ for(const doc of docs)assert.match(read(doc),/rel="stylesheet" href="(?:app\/)?e7-feedback-v66\.css"/);
+ assert.match(read('app/e7-feedback-v66.css'),/:root\s*\{\s*-webkit-tap-highlight-color: transparent;\s*\}\s*$/);
+});

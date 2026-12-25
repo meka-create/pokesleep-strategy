@@ -13,6 +13,17 @@ with sync_playwright() as pw:
     context.set_offline(True)
     page.reload()
     page.wait_for_function('window.E7Settings && window.PokeF1SkillValues && window.PokeCollection')
+    for frame_id in [None, 'view-prep', 'view-plan', 'view-box']:
+        doc = page if not frame_id else page.frame_locator('#' + frame_id)
+        doc.locator('link[href$="e7-feedback-v66.css"]').wait_for(state='attached')
+        assert doc.locator('html').evaluate("""root => {
+          const probe = root.ownerDocument.createElement('button');
+          root.ownerDocument.body.append(probe);
+          const transparent = [...root.ownerDocument.querySelectorAll('*')].every(
+            el => getComputedStyle(el).webkitTapHighlightColor === 'rgba(0, 0, 0, 0)');
+          probe.remove();
+          return transparent;
+        }""")
     for width in (320, 360, 393):
         page.set_viewport_size({'width': width, 'height': 640})
         page.evaluate("E7Settings.open('player')")
