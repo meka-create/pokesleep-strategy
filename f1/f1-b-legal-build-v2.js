@@ -59,7 +59,7 @@
  const empty=v=>v===null||v===undefined||norm(v)===''||norm(v)==='-';
  const error=(code)=>Object.assign(new Error('F1-B source snapshot validation failed: '+code),{code});
  const freezeArray=a=>Object.freeze(a.slice());
- // Keep the initial 66-form audit frozen; add complete evolution families.
+ // Keep the initial 66-form audit frozen; group additional forms by lineage.
  const alolaFoods=Object.freeze({
   ing1:Object.freeze({name:'soy',c1:1,c2:2,c3:4}),
   ing2:Object.freeze({name:'corn',c2:2,c3:3}),
@@ -105,11 +105,457 @@
   {name:'tomato',c1:1,c2:2,c3:4},{name:'egg',c2:2,c3:3},{name:'milk',c3:4}
  ],[
   ['ラティオス','Latios',381,-1,0,2800,19.8,3,19]
- ])]);
- const additionalForms=ADDITIONAL_FAMILIES.flat();
+ ]),
+ // M37: nitoyon/pokesleep-tool b5ef00fdb1a04dfc30dc9a810b9673d915e0008b (MIT)
+ // pokemon.json da9ddc011454caa960232109f841f7d38de6768c, ja/pokemons eaa451bc, ja/skills 137f826c.
+ // Group by ancestor and form. A branch may be pinned separately or outside scope.
+ // 1
+ family("grass","Ingredients","Ingredient Magnet S","食材ゲットS",[{"name":"honey","c1":2,"c2":5,"c3":7},{"name":"tomato","c2":4,"c3":7},{"name":"potato","c3":6}],[
+   ["フシギダネ","Bulbasaur",1,0,2,4400,25.7,1.9,11],
+   ["フシギソウ","Ivysaur",2,1,1,3300,25.5,1.9,14]
+ ]),
+ // 4
+ family("fire","Ingredients","Ingredient Magnet S","食材ゲットS",[{"name":"sausage","c1":2,"c2":5,"c3":7},{"name":"ginger","c2":4,"c3":7},{"name":"herb","c3":6}],[
+   ["ヒトカゲ","Charmander",4,0,2,3500,20.1,1.1,12],
+   ["リザード","Charmeleon",5,1,1,3000,22.7,1.6,15]
+ ]),
+ // 7
+ family("water","Ingredients","Ingredient Magnet S","食材ゲットS",[{"name":"milk","c1":2,"c2":5,"c3":7},{"name":"cacao","c2":3,"c3":5},{"name":"sausage","c3":7}],[
+   ["ゼニガメ","Squirtle",7,0,2,4500,27.1,2,10],
+   ["カメール","Wartortle",8,1,1,3400,27.1,2,14]
+ ]),
+ // 10
+ family("bug","Berries","Ingredient Magnet S","食材ゲットS",[{"name":"honey","c1":1,"c2":2,"c3":4},{"name":"tomato","c2":2,"c3":3},{"name":"soy","c3":4}],[
+   ["キャタピー","Caterpie",10,0,2,4400,17.9,0.8,11],
+   ["トランセル","Metapod",11,1,1,4200,20.8,1.8,13]
+ ]),
+ // 19
+ family("normal","Berries","Charge Energy S","げんきチャージS",[{"name":"apple","c1":1,"c2":2,"c3":4},{"name":"soy","c2":2,"c3":3},{"name":"sausage","c3":3}],[
+   ["コラッタ","Rattata",19,0,1,4900,23.7,3,10]
+ ]),
+ // 23
+ family("poison","Berries","Charge Energy S","げんきチャージS",[{"name":"sausage","c1":1,"c2":2,"c3":4},{"name":"egg","c2":2,"c3":3},{"name":"herb","c3":3}],[
+   ["アーボ","Ekans",23,0,1,5000,23.5,3.3,10],
+   ["アーボック","Arbok",24,1,0,3400,26.4,5.7,14]
+ ]),
+ // 172
+ family("electric","Berries","Charge Strength S","エナジーチャージS",[{"name":"apple","c1":1,"c2":2,"c3":4},{"name":"ginger","c2":2,"c3":3},{"name":"egg","c3":3}],[
+   ["ピカチュウ","Pikachu",25,1,1,2700,20.7,2.1,17],
+   ["ピチュー","Pichu",172,0,2,4300,21,2.3,10]
+ ]),
+ // 25 Captain
+ family("electric","Berries","Ingredient Magnet S","食材ゲットS",[{"name":"apple","c1":1,"c2":2,"c3":4},{"name":"ginger","c2":2,"c3":3},{"name":"egg","c3":3}],[
+   ["ピカチュウ (キャプテン)","Pikachu (Captain)",25,-1,0,2500,17.5,1.8,21]
+ ]),
+ // 27
+ family("ground","Skills","Ingredient Draw S","食材セレクトS",[{"name":"pumpkin","c1":1,"c2":2,"c3":4},{"name":"corn","c2":4,"c3":6},{"name":"potato","c3":7}],[
+   ["サンド","Sandshrew",27,0,1,5300,10.0,4.6,11]
+ ]),
+ // 174
+ family("fairy","Skills","Energy for Everyone S","げんきオールS",[{"name":"honey","c1":1,"c2":2,"c3":4},{"name":"oil","c2":2,"c3":3},{"name":"cacao","c3":2}],[
+   ["プリン","Jigglypuff",39,1,1,3900,18.2,4.3,9],
+   ["プクリン","Wigglytuff",40,2,0,2750,19.1,4,22],
+   ["ププリン","Igglybuff",174,0,2,5200,17,3.8,8]
+ ]),
+ // 50
+ family("ground","Ingredients","Charge Strength S","エナジーチャージS",[{"name":"tomato","c1":2,"c2":5,"c3":7},{"name":"leek","c2":3,"c3":4},{"name":"soy","c3":8}],[
+   ["ディグダ","Diglett",50,0,1,4300,19.2,2.1,10]
+ ]),
+ // 54
+ family("water","Skills","Charge Strength S (Random)","エナジーチャージS (ランダム)",[{"name":"cacao","c1":1,"c2":2,"c3":4},{"name":"apple","c2":4,"c3":6},{"name":"sausage","c3":5}],[
+   ["コダック","Psyduck",54,0,1,5400,13.6,12.6,8],
+   ["ゴルダック","Golduck",55,1,0,3400,16.2,12.5,14]
+ ]),
+ // 56
+ family("fighting","Berries","Charge Strength S (Random)","エナジーチャージS (ランダム)",[{"name":"sausage","c1":1,"c2":2,"c3":4},{"name":"mushroom","c2":1,"c3":2},{"name":"honey","c3":4}],[
+   ["マンキー","Mankey",56,0,1,4200,19.7,2.2,12]
+ ]),
+ // 69
+ family("grass","Ingredients","Charge Energy S","げんきチャージS",[{"name":"tomato","c1":2,"c2":5,"c3":7},{"name":"potato","c2":4,"c3":6},{"name":"leek","c3":4}],[
+   ["マダツボミ","Bellsprout",69,0,2,5200,23.3,3.9,8],
+   ["ウツドン","Weepinbell",70,1,1,3800,23.5,4,12]
+ ]),
+ // 74
+ family("rock","Ingredients","Charge Strength S (Random)","エナジーチャージS (ランダム)",[{"name":"soy","c1":2,"c2":5,"c3":7},{"name":"potato","c2":4,"c3":6},{"name":"mushroom","c3":4}],[
+   ["イシツブテ","Geodude",74,0,2,5700,28.1,5.2,9],
+   ["ゴローン","Graveler",75,1,1,4000,27.2,4.8,12]
+ ]),
+ // 79
+ family("water","Skills","Energizing Cheer S","げんきエールS",[{"name":"cacao","c1":1,"c2":2,"c3":4},{"name":"tail","c2":1,"c3":2},{"name":"tomato","c3":5}],[
+   ["ヤドン","Slowpoke",79,0,1,5700,15.1,7.8,9],
+   ["ヤドラン","Slowbro",80,1,0,3800,19.7,8,16],
+   ["ヤドキング","Slowking",199,1,0,3400,16.6,8.7,17]
+ ]),
+ // 81
+ family("steel","Skills","Cooking Power-Up S","料理パワーアップS",[{"name":"oil","c1":1,"c2":2,"c3":4},{"name":"herb","c2":2,"c3":3}],[
+   ["コイル","Magnemite",81,0,2,5800,18.2,6.4,8],
+   ["レアコイル","Magneton",82,1,1,4000,18.2,6.3,11]
+ ]),
+ // 83
+ family("flying","Ingredients","Charge Strength S","エナジーチャージS",[{"name":"leek","c1":2,"c2":5,"c3":7},{"name":"sausage","c2":8,"c3":13},{"name":"ginger","c3":12}],[
+   ["カモネギ","Farfetch'd",83,-1,0,3000,16,4.3,18]
+ ]),
+ // 84
+ family("flying","Berries","Charge Energy S","げんきチャージS",[{"name":"soy","c1":1,"c2":2,"c3":4},{"name":"cacao","c2":1,"c3":2},{"name":"sausage","c3":3}],[
+   ["ドードー","Doduo",84,0,1,3800,18.4,2,13],
+   ["ドードリオ","Dodrio",85,1,0,2300,18.4,2,21]
+ ]),
+ // 92
+ family("ghost","Ingredients","Charge Strength S (Random)","エナジーチャージS (ランダム)",[{"name":"herb","c1":2,"c2":5,"c3":7},{"name":"mushroom","c2":4,"c3":6},{"name":"oil","c3":8}],[
+   ["ゴース","Gastly",92,0,2,3800,14.4,1.5,10],
+   ["ゴースト","Haunter",93,1,1,3000,15.7,2.2,14]
+ ]),
+ // 95
+ Object.freeze([
+  ...family("rock","Berries","Ingredient Magnet S","食材ゲットS",[{"name":"tomato","c1":1,"c2":2,"c3":4},{"name":"sausage","c2":2,"c3":4},{"name":"potato","c3":3}],[
+   ["イワーク","Onix",95,0,1,3100,13.2,2.3,22]
+ ]),
+  ...family("steel","Berries","Ingredient Magnet S","食材ゲットS",[{"name":"tomato","c1":1,"c2":2,"c3":4},{"name":"sausage","c2":2,"c3":4},{"name":"potato","c3":3}],[
+   ["ハガネール","Steelix",208,1,0,3000,15.4,3.2,25]
+ ])
+ ]),
+ // 104
+ family("ground","Berries","Charge Energy S","げんきチャージS",[{"name":"ginger","c1":1,"c2":2,"c3":4},{"name":"cacao","c2":2,"c3":3}],[
+   ["カラカラ","Cubone",104,0,1,4800,22.3,4.4,10],
+   ["ガラガラ","Marowak",105,1,0,3300,22.5,4.5,15]
+ ]),
+ // 440
+ family("normal","Ingredients","Energy for Everyone S","げんきオールS",[{"name":"egg","c1":2,"c2":5,"c3":7},{"name":"potato","c2":4,"c3":7},{"name":"honey","c3":8}],[
+   ["ラッキー","Chansey",113,1,1,3300,23.6,2.3,15],
+   ["ハピナス","Blissey",242,2,0,3100,23.8,2.3,21],
+   ["ピンプク","Happiny",440,0,2,5400,21,1.3,7]
+ ]),
+ // 127
+ family("bug","Ingredients","Charge Strength M","エナジーチャージM",[{"name":"honey","c1":2,"c2":5,"c3":7},{"name":"apple","c2":5,"c3":8},{"name":"sausage","c3":7}],[
+   ["カイロス","Pinsir",127,-1,0,2400,21.6,3.1,24]
+ ]),
+ // 133
+ Object.freeze([
+  ...family("normal","Skills","Ingredient Magnet S","食材ゲットS",[{"name":"milk","c1":1,"c2":2,"c3":4},{"name":"cacao","c2":1,"c3":2},{"name":"sausage","c3":3}],[
+   ["イーブイ","Eevee",133,0,1,3700,19.2,5.5,12]
+ ]),
+  ...family("water","Skills","Ingredient Magnet S","食材ゲットS",[{"name":"milk","c1":1,"c2":2,"c3":4},{"name":"cacao","c2":1,"c3":2},{"name":"sausage","c3":3}],[
+   ["シャワーズ","Vaporeon",134,1,0,3100,21.2,6.1,13]
+ ]),
+  ...family("electric","Skills","Extra Helpful S","おてつだいサポートS",[{"name":"milk","c1":1,"c2":2,"c3":4},{"name":"cacao","c2":1,"c3":2},{"name":"sausage","c3":3}],[
+   ["サンダース","Jolteon",135,1,0,2200,15.1,3.9,17]
+ ]),
+  ...family("fire","Skills","Cooking Power-Up S","料理パワーアップS",[{"name":"milk","c1":1,"c2":2,"c3":4},{"name":"cacao","c2":1,"c3":2},{"name":"sausage","c3":3}],[
+   ["ブースター","Flareon",136,1,0,2700,18.5,5.2,14]
+ ])
+ ]),
+ // 147
+ family("dragon","Ingredients","Charge Energy S","げんきチャージS",[{"name":"herb","c1":2,"c2":5,"c3":7},{"name":"corn","c2":4,"c3":7},{"name":"oil","c3":8}],[
+   ["ミニリュウ","Dratini",147,0,2,5000,25,2,9],
+   ["ハクリュー","Dragonair",148,1,1,3800,26.2,2.5,12]
+ ]),
+ // 152
+ family("grass","Berries","Charge Strength S (Random)","エナジーチャージS (ランダム)",[{"name":"cacao","c1":1,"c2":2,"c3":4},{"name":"honey","c2":3,"c3":5},{"name":"leek","c3":3}],[
+   ["チコリータ","Chikorita",152,0,2,4400,16.9,3.9,12],
+   ["ベイリーフ","Bayleef",153,1,1,3300,16.8,3.8,17]
+ ]),
+ // 155
+ family("fire","Berries","Charge Strength S (Random)","エナジーチャージS (ランダム)",[{"name":"ginger","c1":1,"c2":2,"c3":4},{"name":"herb","c2":2,"c3":3},{"name":"oil","c3":3}],[
+   ["マグマラシ","Quilava",156,1,1,3000,21.1,4.1,18]
+ ]),
+ // 177
+ family("psychic","Berries","Ingredient Magnet S","食材ゲットS",[{"name":"egg","c1":1,"c2":2,"c3":4},{"name":"cacao","c2":2,"c3":3},{"name":"apple","c3":5}],[
+   ["ネイティ","Natu",177,0,1,4500,18.5,1.6,11],
+   ["ネイティオ","Xatu",178,1,0,2500,19.1,2.5,19]
+ ]),
+ // 179
+ family("electric","Skills","Charge Strength M","エナジーチャージM",[{"name":"herb","c1":1,"c2":2,"c3":4},{"name":"egg","c2":3,"c3":4}],[
+   ["メリープ","Mareep",179,0,2,4600,12.8,4.7,9],
+   ["モココ","Flaaffy",180,1,1,3300,12.7,4.6,11]
+ ]),
+ // 438
+ family("rock","Skills","Charge Strength M","エナジーチャージM",[{"name":"tomato","c1":1,"c2":2,"c3":4},{"name":"soy","c2":2,"c3":4},{"name":"mushroom","c3":2}],[
+   ["ウソッキー","Sudowoodo",185,1,0,4000,21.7,7.2,16],
+   ["ウソハチ","Bonsly",438,0,1,6300,18.9,6.1,8]
+ ]),
+ // 194
+ family("water","Ingredients","Charge Energy S","げんきチャージS",[{"name":"mushroom","c1":2,"c2":5,"c3":7},{"name":"potato","c2":6,"c3":10},{"name":"sausage","c3":12}],[
+   ["ウパー","Wooper",194,0,1,5900,20.1,3.8,10],
+   ["ヌオー","Quagsire",195,1,0,3400,19,3.2,16]
+ ]),
+ // 194 Paldea
+ family("poison","Ingredients","Charge Energy S","げんきチャージS",[{"name":"cacao","c1":2,"c2":5,"c3":7},{"name":"coffee","c2":4,"c3":7},{"name":"potato","c3":9}],[
+   ["ウパー (パルデア)","Wooper (Paldea)",194,0,1,6400,20.9,5.6,9]
+ ]),
+ // 200
+ family("ghost","Skills","Cooking Power-Up S","料理パワーアップS",[{"name":"potato","c1":1,"c2":2,"c3":4},{"name":"coffee","c2":2,"c3":3},{"name":"tomato","c3":4}],[
+   ["ムウマ","Misdreavus",200,0,1,2800,15,4.7,13]
+ ]),
+ // 360
+ family("psychic","Skills","Energizing Cheer S","げんきエールS",[{"name":"apple","c1":1,"c2":2,"c3":4},{"name":"mushroom","c2":1,"c3":2},{"name":"oil","c3":3}],[
+   ["ソーナンス","Wobbuffet",202,1,0,3500,21.1,8.2,16],
+   ["ソーナノ","Wynaut",360,0,1,5800,21.3,6.9,7]
+ ]),
+ // 215
+ family("dark","Berries","Tasty Chance S","料理チャンスS",[{"name":"sausage","c1":1,"c2":2,"c3":4},{"name":"egg","c2":2,"c3":3},{"name":"soy","c3":4}],[
+   ["ニューラ","Sneasel",215,0,1,3200,25.5,1.9,17],
+   ["マニューラ","Weavile",461,1,0,2700,25.1,1.8,21]
+ ]),
+ // 228
+ family("dark","Berries","Charge Strength M","エナジーチャージM",[{"name":"herb","c1":1,"c2":2,"c3":4},{"name":"ginger","c2":3,"c3":4},{"name":"leek","c3":3}],[
+   ["デルビル","Houndour",228,0,1,4900,20.1,3.7,10]
+ ]),
+ // 246
+ family("rock","Ingredients","Charge Energy S","げんきチャージS",[{"name":"ginger","c1":2,"c2":5,"c3":7},{"name":"soy","c2":5,"c3":8},{"name":"sausage","c3":8}],[
+   ["ヨーギラス","Larvitar",246,0,2,4800,23.8,4.1,9],
+   ["サナギラス","Pupitar",247,1,1,3600,24.7,4.5,13]
+ ]),
+ // 252
+ family("grass","Skills","Berry Burst","きのみバースト",[{"name":"egg","c1":1,"c2":2,"c3":4},{"name":"coffee","c2":2,"c3":3},{"name":"leek","c3":2}],[
+   ["キモリ","Treecko",252,0,2,4500,17.2,3.5,8],
+   ["ジュプトル","Grovyle",253,1,1,3300,15,3.5,11]
+ ]),
+ // 255
+ Object.freeze([
+  ...family("fire","Berries","Charge Energy S","げんきチャージS",[{"name":"mushroom","c1":1,"c2":2,"c3":4},{"name":"soy","c2":4,"c3":6},{"name":"oil","c3":5}],[
+   ["アチャモ","Torchic",255,0,2,4300,16,4.4,12]
+ ]),
+  ...family("fighting","Berries","Charge Energy S","げんきチャージS",[{"name":"mushroom","c1":1,"c2":2,"c3":4},{"name":"soy","c2":4,"c3":6},{"name":"oil","c3":5}],[
+   ["ワカシャモ","Combusken",256,1,1,3400,17,5.2,16]
+ ])
+ ]),
+ // 258
+ family("ground","Berries","Tasty Chance S","料理チャンスS",[{"name":"corn","c1":1,"c2":2,"c3":4},{"name":"milk","c2":3,"c3":5},{"name":"mushroom","c3":3}],[
+   ["ヌマクロー","Marshtomp",259,1,1,3500,16.8,2.8,16]
+ ]),
+ // 280
+ Object.freeze([
+  ...family("psychic","Skills","Energy for Everyone S","げんきオールS",[{"name":"apple","c1":1,"c2":2,"c3":4},{"name":"corn","c2":1,"c3":2},{"name":"leek","c3":2}],[
+   ["ラルトス","Ralts",280,0,2,4800,14.5,4.3,9],
+   ["キルリア","Kirlia",281,1,1,3500,14.6,4.3,13]
+ ]),
+  ...family("fighting","Skills","Extra Helpful S","おてつだいサポートS",[{"name":"apple","c1":1,"c2":2,"c3":4},{"name":"corn","c2":1,"c3":2},{"name":"leek","c3":2}],[
+   ["エルレイド","Gallade",475,2,0,2400,14.7,5.4,19]
+ ])
+ ]),
+ // 287
+ family("normal","Berries","Ingredient Magnet S","食材ゲットS",[{"name":"tomato","c1":1,"c2":2,"c3":4},{"name":"honey","c2":2,"c3":4},{"name":"apple","c3":4}],[
+   ["ナマケロ","Slakoth",287,0,2,4900,21.6,1.9,7],
+   ["ヤルキモノ","Vigoroth",288,1,1,3200,20.4,1.5,9],
+   ["ケッキング","Slaking",289,2,0,3600,33.9,6.7,16]
+ ]),
+ // 302
+ family("dark","Skills","Dream Shard Magnet S (Random)","ゆめのかけらゲットS (ランダム)",[{"name":"oil","c1":1,"c2":2,"c3":4},{"name":"mushroom","c2":2,"c3":3},{"name":"cacao","c3":3}],[
+   ["ヤミラミ","Sableye",302,-1,0,3600,18.8,6.8,16]
+ ]),
+ // 304
+ family("steel","Ingredients","Charge Energy S","げんきチャージS",[{"name":"sausage","c1":2,"c2":5,"c3":7},{"name":"coffee","c2":3,"c3":5},{"name":"soy","c3":7}],[
+   ["ココドラ","Aron",304,0,2,5700,27.3,4.6,10],
+   ["コドラ","Lairon",305,1,1,4200,27.7,4.8,13]
+ ]),
+ // 316
+ family("poison","Skills","Dream Shard Magnet S (Random)","ゆめのかけらゲットS (ランダム)",[{"name":"soy","c1":1,"c2":2,"c3":4},{"name":"mushroom","c2":1,"c3":2},{"name":"honey","c3":4}],[
+   ["ゴクリン","Gulpin",316,0,1,5900,21.4,6.3,8]
+ ]),
+ // 328
+ family("ground","Ingredients","Charge Strength S","エナジーチャージS",[{"name":"avocado","c1":2,"c2":5,"c3":7},{"name":"herb","c2":6,"c3":9},{"name":"soy","c3":12}],[
+   ["ナックラー","Trapinch",328,0,2,5000,15.2,3.1,8],
+   ["ビブラーバ","Vibrava",329,1,1,3700,15.5,3.4,12]
+ ]),
+ // 333
+ family("flying","Berries","Charge Energy S","げんきチャージS",[{"name":"egg","c1":1,"c2":2,"c3":4},{"name":"soy","c2":3,"c3":4},{"name":"apple","c3":5}],[
+   ["チルット","Swablu",333,0,1,4200,17.7,3.2,12]
+ ]),
+ // 353
+ family("ghost","Berries","Charge Strength S (Random)","エナジーチャージS (ランダム)",[{"name":"oil","c1":1,"c2":2,"c3":4},{"name":"ginger","c2":2,"c3":4},{"name":"mushroom","c3":3}],[
+   ["カゲボウズ","Shuppet",353,0,1,3900,17.1,2.6,11]
+ ]),
+ // 359
+ family("dark","Ingredients","Charge Strength M","エナジーチャージM",[{"name":"cacao","c1":2,"c2":5,"c3":7},{"name":"apple","c2":8,"c3":12},{"name":"mushroom","c3":7}],[
+   ["アブソル","Absol",359,-1,0,2950,17.8,3.8,21]
+ ]),
+ // 363
+ family("ice","Berries","Ingredient Magnet S","食材ゲットS",[{"name":"oil","c1":1,"c2":2,"c3":4},{"name":"sausage","c2":3,"c3":4},{"name":"ginger","c3":4}],[
+   ["タマザラシ","Spheal",363,0,2,5600,22.4,2.3,9],
+   ["トドグラー","Sealeo",364,1,1,4000,22.1,2.1,13]
+ ]),
+ // 371
+ family("dragon","Berries","Cooking Power-Up S","料理パワーアップS",[{"name":"potato","c1":1,"c2":2,"c3":4},{"name":"ginger","c2":3,"c3":4},{"name":"sausage","c3":4}],[
+   ["コモルー","Shelgon",372,1,1,3800,20.6,2.7,14]
+ ]),
+ // 387
+ Object.freeze([
+  ...family("grass","Skills","Energy for Everyone S","げんきオールS",[{"name":"mushroom","c1":1,"c2":2,"c3":4},{"name":"potato","c2":3,"c3":5},{"name":"ginger","c3":6}],[
+   ["ナエトル","Turtwig",387,0,2,4500,13.2,4.1,12],
+   ["ハヤシガメ","Grotle",388,1,1,3700,15,4.6,14]
+ ]),
+  ...family("ground","Skills","Energy for Everyone S","げんきオールS",[{"name":"mushroom","c1":1,"c2":2,"c3":4},{"name":"potato","c2":3,"c3":5},{"name":"ginger","c3":6}],[
+   ["ドダイトス","Torterra",389,2,0,2900,15.6,4.8,17]
+ ])
+ ]),
+ // 390
+ Object.freeze([
+  ...family("fire","Skills","Berry Burst","きのみバースト",[{"name":"herb","c1":1,"c2":2,"c3":4},{"name":"ginger","c2":3,"c3":4},{"name":"coffee","c3":3}],[
+   ["ヒコザル","Chimchar",390,0,2,4100,11.4,3.3,10]
+ ]),
+  ...family("fighting","Skills","Berry Burst","きのみバースト",[{"name":"herb","c1":1,"c2":2,"c3":4},{"name":"ginger","c2":3,"c3":4},{"name":"coffee","c3":3}],[
+   ["モウカザル","Monferno",391,1,1,3100,11.4,3.3,14],
+   ["ゴウカザル","Infernape",392,2,0,2400,10.6,3.3,18]
+ ])
+ ]),
+ // 393
+ Object.freeze([
+  ...family("water","Berries","Extra Helpful S","おてつだいサポートS",[{"name":"egg","c1":1,"c2":2,"c3":4},{"name":"leek","c2":1,"c3":2},{"name":"honey","c3":4}],[
+   ["ポッチャマ","Piplup",393,0,2,4500,15.9,2.6,11],
+   ["ポッタイシ","Prinplup",394,1,1,3700,16.3,3.5,15]
+ ]),
+  ...family("steel","Berries","Extra Helpful S","おてつだいサポートS",[{"name":"egg","c1":1,"c2":2,"c3":4},{"name":"leek","c2":1,"c3":2},{"name":"honey","c3":4}],[
+   ["エンペルト","Empoleon",395,2,0,3200,16.8,3.8,18]
+ ])
+ ]),
+ // 403
+ family("electric","Ingredients","Cooking Power-Up S","料理パワーアップS",[{"name":"tomato","c1":2,"c2":5,"c3":7},{"name":"oil","c2":4,"c3":7},{"name":"coffee","c3":5}],[
+   ["コリンク","Shinx",403,0,2,4400,18.1,1.8,11],
+   ["ルクシオ","Luxio",404,1,1,3200,18.2,1.8,16]
+ ]),
+ // 453
+ family("poison","Ingredients","Charge Strength S","エナジーチャージS",[{"name":"oil","c1":2,"c2":5,"c3":7},{"name":"sausage","c2":5,"c3":8}],[
+   ["グレッグル","Croagunk",453,0,1,5600,22.8,4.2,10]
+ ]),
+ // 459
+ family("ice","Ingredients","Charge Strength S (Random)","エナジーチャージS (ランダム)",[{"name":"tomato","c1":2,"c2":5,"c3":7},{"name":"egg","c2":4,"c3":7},{"name":"mushroom","c3":5}],[
+   ["ユキカブリ","Snover",459,0,1,5600,25.1,4.4,10]
+ ]),
+ // 517
+ family("psychic","Berries","Dream Shard Magnet S (Random)","ゆめのかけらゲットS (ランダム)",[{"name":"milk","c1":1,"c2":2,"c3":4},{"name":"honey","c2":2,"c3":3},{"name":"coffee","c3":2}],[
+   ["ムンナ","Munna",517,0,1,5700,19.7,4.3,12],
+   ["ムシャーナ","Musharna",518,1,0,2800,18.8,4.1,24]
+ ]),
+ // 546
+ family("fairy","Ingredients","Charge Energy S","げんきチャージS",[{"name":"nuts","c1":2,"c2":5,"c3":7},{"name":"avocado","c2":3,"c3":5},{"name":"tomato","c3":7}],[
+   ["モンメン","Cottonee",546,0,1,4600,20,3.5,10],
+   ["エルフーン","Whimsicott",547,1,0,2400,19.9,3.8,17]
+ ]),
+ // 557
+ family("bug","Skills","Ingredient Draw S","食材セレクトS",[{"name":"avocado","c1":1,"c2":2,"c3":4},{"name":"potato","c2":3,"c3":5},{"name":"oil","c3":5}],[
+   ["イシズマイ","Dwebble",557,0,1,4300,17.5,5.4,8],
+   ["イワパレス","Crustle",558,1,0,3200,23.9,6.4,17]
+ ]),
+ // 590
+ family("poison","Ingredients","Charge Strength S","エナジーチャージS",[{"name":"mushroom","c1":2,"c2":5,"c3":7},{"name":"egg","c2":7,"c3":10},{"name":"tomato","c3":11}],[
+   ["タマゲタケ","Foongus",590,0,1,5700,17.4,3.5,12],
+   ["モロバレル","Amoonguss",591,1,0,3500,20.4,4.7,14]
+ ]),
+ // 627
+ family("flying","Skills","Berry Burst","きのみバースト",[{"name":"sausage","c1":1,"c2":2,"c3":4},{"name":"corn","c2":2,"c3":3},{"name":"coffee","c3":2}],[
+   ["ワシボン","Rufflet",627,0,1,3800,12.5,3.1,10],
+   ["ウォーグル","Braviary",628,1,0,2400,12.1,3.5,18]
+ ]),
+ // 696
+ family("rock","Berries","Cooking Power-Up S","料理パワーアップS",[{"name":"sausage","c1":1,"c2":2,"c3":4},{"name":"apple","c2":3,"c3":4},{"name":"potato","c3":3}],[
+   ["チゴラス","Tyrunt",696,0,1,5200,20.3,2.4,11],
+   ["ガチゴラス","Tyrantrum",697,1,0,2800,17.8,2.9,23]
+ ]),
+ // 701
+ family("flying","Skills","Ingredient Draw S","食材セレクトS",[{"name":"herb","c1":1,"c2":2,"c3":4},{"name":"ginger","c2":3,"c3":4},{"name":"sausage","c3":5}],[
+   ["ルチャブル","Hawlucha",701,-1,0,2400,19.2,5.2,21]
+ ]),
+ // 710 Small
+ family("ghost","Ingredients","Charge Strength S","エナジーチャージS",[{"name":"pumpkin","c1":2,"c2":5,"c3":7},{"name":"soy","c2":11,"c3":18},{"name":"potato","c3":15}],[
+   ["バケッチャ (こだましゅ)","Pumpkaboo (Small)",710,0,1,5300,12,4.9,7],
+   ["パンプジン (こだましゅ)","Gourgeist (Small)",711,1,0,3100,13,4.9,10]
+ ]),
+ // 710 Medium
+ family("ghost","Ingredients","Charge Strength S","エナジーチャージS",[{"name":"pumpkin","c1":2,"c2":5,"c3":7},{"name":"soy","c2":11,"c3":18},{"name":"potato","c3":15}],[
+   ["バケッチャ (ちゅうだましゅ)","Pumpkaboo (Medium)",710,0,1,5400,12,4.9,11],
+   ["パンプジン (ちゅうだましゅ)","Gourgeist (Medium)",711,1,0,3200,13,4.9,14]
+ ]),
+ // 710 Large
+ family("ghost","Ingredients","Charge Strength S","エナジーチャージS",[{"name":"pumpkin","c1":2,"c2":5,"c3":7},{"name":"soy","c2":11,"c3":18},{"name":"potato","c3":15}],[
+   ["バケッチャ (おおだましゅ)","Pumpkaboo (Large)",710,0,1,5500,12,4.9,15],
+   ["パンプジン (おおだましゅ)","Gourgeist (Large)",711,1,0,3300,13,4.9,19]
+ ]),
+ // 710 Jumbo
+ family("ghost","Ingredients","Charge Strength S","エナジーチャージS",[{"name":"pumpkin","c1":2,"c2":5,"c3":7},{"name":"soy","c2":11,"c3":18},{"name":"potato","c3":15}],[
+   ["バケッチャ (ギガだましゅ)","Pumpkaboo (Jumbo)",710,0,1,5600,12,4.9,21]
+ ]),
+ // 714
+ family("dragon","Skills","Charge Strength M","エナジーチャージM",[{"name":"apple","c1":1,"c2":2,"c3":4},{"name":"leek","c2":1,"c3":2},{"name":"sausage","c3":3}],[
+   ["オンバット","Noibat",714,0,1,5100,19.8,4.8,7]
+ ]),
+ // 736
+ family("bug","Ingredients","Charge Strength S","エナジーチャージS",[{"name":"coffee","c1":2,"c2":5,"c3":7},{"name":"mushroom","c2":4,"c3":7},{"name":"honey","c3":11}],[
+   ["アゴジムシ","Grubbin",736,0,2,4600,15.5,2.9,11],
+   ["デンヂムシ","Charjabug",737,1,1,3300,15.4,2.8,15]
+ ]),
+ // 742
+ family("fairy","Ingredients","Ingredient Draw S","食材セレクトS",[{"name":"honey","c1":2,"c2":5,"c3":7},{"name":"oil","c2":4,"c3":6},{"name":"corn","c3":5}],[
+   ["アブリー","Cutiefly",742,0,1,4500,19.9,1.9,9],
+   ["アブリボン","Ribombee",743,1,0,2300,19.4,2.5,19]
+ ]),
+ // 759
+ family("fighting","Ingredients","Charge Strength S (Random)","エナジーチャージS (ランダム)",[{"name":"corn","c1":2,"c2":5,"c3":7},{"name":"sausage","c2":6,"c3":10},{"name":"egg","c3":9}],[
+   ["ヌイコグマ","Stufful",759,0,1,4100,22.5,1.1,13]
+ ]),
+ // 780
+ family("dragon","Ingredients","Tasty Chance S","料理チャンスS",[{"name":"soy","c1":2,"c2":5,"c3":7},{"name":"avocado","c2":3,"c3":4},{"name":"sausage","c3":7}],[
+   ["ジジーロン","Drampa",780,-1,0,3500,29.4,4.6,25]
+ ]),
+ // 845
+ family("flying","Ingredients","Tasty Chance S","料理チャンスS",[{"name":"oil","c1":2,"c2":5,"c3":7},{"name":"potato","c2":4,"c3":7},{"name":"egg","c3":8}],[
+   ["ウッウ","Cramorant",845,-1,0,2700,16.5,3.9,19]
+ ]),
+ // 848
+ family("poison","Skills","Ingredient Magnet S","食材ゲットS",[{"name":"milk","c1":1,"c2":2,"c3":4},{"name":"apple","c2":2,"c3":4},{"name":"leek","c3":2}],[
+   ["エレズン","Toxel",848,0,1,5600,20.9,4.8,6]
+ ]),
+ // 906
+ family("grass","Ingredients","Cooking Power-Up S","料理パワーアップS",[{"name":"potato","c1":2,"c2":5,"c3":7},{"name":"milk","c2":6,"c3":9},{"name":"ginger","c3":8}],[
+   ["ニャオハ","Sprigatito",906,0,2,4600,20.8,2.3,10],
+   ["ニャローテ","Floragato",907,1,1,3500,20.9,2.3,14]
+ ]),
+ // 909
+ Object.freeze([
+  ...family("fire","Ingredients","Charge Energy S","げんきチャージS",[{"name":"apple","c1":2,"c2":5,"c3":7},{"name":"sausage","c2":4,"c3":6},{"name":"herb","c3":5}],[
+   ["ホゲータ","Fuecoco",909,0,2,4200,25.4,5.3,11],
+   ["アチゲータ","Crocalor",910,1,1,3100,24.7,5,16]
+ ]),
+  ...family("ghost","Ingredients","Charge Energy S","げんきチャージS",[{"name":"apple","c1":2,"c2":5,"c3":7},{"name":"sausage","c2":4,"c3":6},{"name":"herb","c3":5}],[
+   ["ラウドボーン","Skeledirge",911,2,0,2700,26.8,6.2,19]
+ ])
+ ]),
+ // 912
+ Object.freeze([
+  ...family("water","Ingredients","Charge Strength M","エナジーチャージM",[{"name":"soy","c1":2,"c2":5,"c3":7},{"name":"leek","c2":2,"c3":4},{"name":"oil","c3":6}],[
+   ["クワッス","Quaxly",912,0,2,4800,26.1,2.8,10],
+   ["ウェルカモ","Quaxwell",913,1,1,3600,25.9,2.7,14]
+ ]),
+  ...family("fighting","Ingredients","Charge Strength M","エナジーチャージM",[{"name":"soy","c1":2,"c2":5,"c3":7},{"name":"leek","c2":2,"c3":4},{"name":"oil","c3":6}],[
+   ["ウェーニバル","Quaquaval",914,2,0,2600,23.2,2.4,19]
+ ])
+ ]),
+ // 921
+ family("electric","Skills","Energy for Everyone S","げんきオールS",[{"name":"cacao","c1":1,"c2":2,"c3":4},{"name":"milk","c2":3,"c3":6},{"name":"egg","c3":5}],[
+   ["パモ","Pawmi",921,0,2,4600,11.1,3.6,9],
+   ["パモット","Pawmo",922,1,1,3300,10.9,3.6,12]
+ ]),
+ // 957
+ family("fairy","Berries","Charge Strength M","エナジーチャージM",[{"name":"tomato","c1":1,"c2":2,"c3":4},{"name":"cacao","c2":2,"c3":3},{"name":"potato","c3":3}],[
+   ["カヌチャン","Tinkatink",957,0,2,4500,20.2,1.6,12],
+   ["ナカヌチャン","Tinkatuff",958,1,1,3300,18.6,1.8,16],
+   ["デカヌチャン","Tinkaton",959,2,0,2400,18.5,2,20]
+ ]),
+ // 974
+ family("ice","Ingredients","Charge Energy S","げんきチャージS",[{"name":"potato","c1":2,"c2":5,"c3":7},{"name":"sausage","c2":5,"c3":9},{"name":"pumpkin","c3":4}],[
+   ["アルクジラ","Cetoddle",974,0,1,5100,22.3,4.2,12],
+   ["ハルクジラ","Cetitan",975,1,0,2800,20.9,4.2,25]
+ ])
+ ]);
+ // Private, built once per realm. Keep validating every snapshot against it.
+ const additionalByName=new Map();
+ for(const family of ADDITIONAL_FAMILIES)for(const form of family){
+  const key=norm(form.name);
+  if(!key||additionalByName.has(key))throw error('ADDITIONAL_FORM_NAME');
+  additionalByName.set(key,form);
+ }
  function additionalForm(name){
   const key=norm(name);
-  return additionalForms.find(t=>t.name===key)||null;
+  return additionalByName.get(key)||null;
  }
  function validateSource(snapshot){
   if(snapshot?.schema!==PIN.schema||
@@ -136,7 +582,7 @@
   const byName=new Map(),bySource=new Set();
   for(const target of snapshot.targets){
    const n=norm(target?.name),p=target?.sourceProfile;
-   if(!n||byName.has(n)||additionalForms.some(t=>t.name===n)||!norm(target?.upstreamName)||
+   if(!n||byName.has(n)||additionalByName.has(n)||!norm(target?.upstreamName)||
       bySource.has(target.upstreamName)||!Number.isInteger(target?.pokedexId)||
       target.pokedexId<=0||target.status!=='SOURCE_MAPPED_CALCULATION_BLOCKED'||
       !p||!Number.isFinite(p.frequency)||p.frequency<=0||

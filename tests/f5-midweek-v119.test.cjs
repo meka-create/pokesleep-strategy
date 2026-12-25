@@ -1265,11 +1265,14 @@ test('I01: F5 last tap and terminal remainder exclude priced/unpriced magnet, pr
     assert.deepEqual([...result.slots[i].team],previous.slots[i].teamIndices.map(n=>'p'+n));
    }
   }
-  assert(Math.abs(actual.ingredientMagnetReferenceExpected-casts*24*143.15)<.001,instant);
+  assert(Math.abs(actual.ingredientMagnetReferenceExpected-casts*24*(2863/20)*1.5)<.001,instant);
   assert(Math.abs(unknown.ingredientMagnetUnpricedExpected-casts)<.001,instant);
   assert.equal(actual.ingredientMagnetUnpricedExpected,0);
   assert.equal(unknown.ingredientMagnetReferenceExpected,0);
   assert.equal(actual.expectedRemainingEnergy,unknown.expectedRemainingEnergy);
+  const zero=mid.reference({...ctx,player:{...ctx.player,bonuses:{[ctx.fields.field]:0}}},previous,identity,d);
+  assert.equal(zero.status,'PROVISIONAL',zero.reason);
+  assert(Math.abs(zero.ingredientMagnetReferenceExpected-casts*24*143.15)<.001);
   assert.deepEqual(JSON.parse(JSON.stringify(actual.slots)),JSON.parse(JSON.stringify(unknown.slots)));
   const ledger=mid.energySummary(actual.slots).remaining;
   assert(Math.abs(ledger.berry+ledger.meal+ledger.skill-actual.expectedRemainingEnergy)<.001);
@@ -1291,7 +1294,7 @@ test('I01: F5 last tap and terminal remainder exclude priced/unpriced magnet, pr
    inventoryValues:Object.fromEntries(core.FOOD.map(k=>[dict[k],0]))};
   const result=mid.reference(ctx,previous,identity,d);
   assert.equal(result.status,'PROVISIONAL',result.reason);
-  assert(Math.abs(result.ingredientMagnetReferenceExpected-casts*17*143.15)<.001);
+  assert(Math.abs(result.ingredientMagnetReferenceExpected-casts*17*(2863/20)*1.5)<.001);
  }
  // Actual event adjustment + both EX fields at the last night: level/rate
  // remain valid and the in-week receipt is still zero (priced and unknown).

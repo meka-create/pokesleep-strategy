@@ -1,0 +1,298 @@
+'use strict';
+const {test}=require('node:test'),assert=require('node:assert/strict');
+const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+const read=p=>fs.readFileSync(path.join(__dirname,'..',p),'utf8');
+const snapshot=JSON.parse(read('f1/f1-b-target-source-v1.json'));
+const traits=JSON.parse(read('f1/f1-b-help-traits-v1.json'));
+function boot(){
+ const h={Uint8Array,TextEncoder,crypto,structuredClone};
+ h.window=h.self=h;
+ h.fetch=async url=>({ok:true,json:async()=>url.includes('traits')?traits:snapshot});
+ h.importScripts=(...files)=>files.forEach(f=>vm.runInNewContext(read('app/'+f),h,{filename:f}));
+ h.importScripts('e7-species-v59.js','e7-sprites-v59.js','e7-proposal-worker.js',
+  'e7-box-individual-stats-v105.js','e7-ingredient-quantities-v79.js','e7-box-csv-v50.js',
+  '../f3/f3-b-production-scenario-v1.js','../f4/f4-c-stable-box-ids-v1.js');
+ return h;
+}
+const host=boot();
+const {PokeF1LegalBuild:legal,PokeF1BaseRates:rates,PokeF4F1RosterAdapter:roster,
+ PokeMaster:master,PokeF1SkillValues:skills}=host;
+const deps={snapshot,traits,legal,rates,roster,master,skillValues:skills,recipes:host.PokeRecipes,
+ m1Lite:host.PokeM1LiteEnergyV128};
+const near=(a,b)=>assert(Math.abs(a-b)<1e-9,a+' vs '+b);
+test('M37 raw price, invalid prices and recipe independence',()=>{
+ assert.equal(skills.averageIngredientEnergy(master),143.15);
+ for(const b of [null,false,'50',NaN,Infinity,-5,1,50.5,105,{}])
+  assert.equal(skills.averageIngredientEnergy(master,b),null);
+ assert.equal(skills.averageIngredientEnergy({...master,strength:{}},50),null);
+ for(const strength70 of [1,50000])for(const [b,expected] of [[0,143.15],[50,214.725],[60,229.04],[100,286.3]])
+  near(skills.averageIngredientEnergy({...master,recipes:[{strength70}]},b),expected);
+});
+for(const [skillCode,amounts] of [['Ingredient Magnet S',[6,8,11,14,17,21,24]],
+ ['Ingredient Magnet S (Present)',[4,6,8,10,12,15,17]]]){
+ test('M37 one field multiplier across levels and stock for '+skillCode,()=>{
+  for(const [i,q] of amounts.entries())for(const b of [0,5,50,60,100])for(const n of [0,.5,1,2]){
+   const p={skillCode,selectedMainSkillLevel:i+1};
+   near(skills.ingredientMagnetReference(p,n,skills.averageIngredientEnergy(master,b)),2863*q*n*(100+b)/2000);
+   assert.equal(skills.ingredientMagnetReference(p,n,null),null);
+  }
+ });
+}
+
+test('M37 empty or duplicate normalized additions fail before publication',()=>{
+ const source=read('f1/f1-b-legal-build-v2.js');
+ for(const bad of ['　','  ロコン （アローラ）  ']){
+  const scope={};
+  assert.throws(()=>vm.runInNewContext(source.replace("alolaFox('キュウコン (アローラ)'","alolaFox('"+bad+"'"),scope),
+   {code:'ADDITIONAL_FORM_NAME'});
+  assert.equal(scope.PokeF1LegalBuild,undefined);
+ }
+});
+test('M37 collision and provenance checks still apply after successful lookups',()=>{
+ const source=structuredClone(snapshot);
+ assert.equal(legal.validateSource(source).size,66);
+ source.targets[0].name=' ロコン （アローラ） ';
+ assert.throws(()=>legal.validateSource(source),{code:'TARGET_PROFILE'});
+ source.upstream.pokemonJson.gitBlob='0'.repeat(40);
+ assert.throws(()=>legal.validateSource(source),{code:'PROVENANCE'});
+});
+test('M37 each worker owns one private index and immutable definitions',()=>{
+ const second=boot().PokeF1LegalBuild;
+ for(const api of [legal,second]){
+  assert(!Object.values(api).some(x=>Object.prototype.toString.call(x)==='[object Map]'));
+  for(const f of api.ADDITIONAL_FAMILIES){
+   assert(Object.isFrozen(f));
+   for(const t of f){
+    assert(Object.isFrozen(t)&&Object.isFrozen(t.sourceProfile));
+    assert.equal(api.additionalForm(' '+t.name+' '),t);
+   }
+  }
+  for(const bad of [null,'','未登録','ロコン(アローラ)','ピカチュウ (ハロウィン)'])
+   assert.equal(api.additionalForm(bad),null);
+ }
+ assert.notEqual(second.additionalForm('ラティオス'),legal.additionalForm('ラティオス'));
+});
+
+const groups=legal.ADDITIONAL_FAMILIES.slice(5),added=groups.flat();
+const profile=item=>roster.inspect([item],deps).get(0);
+const jp=k=>snapshot.dictionaries.ingredients[k];
+function row(t,level=60){
+ const p=t.sourceProfile,first=jp(p.ing1.name);
+ return {nickname:null,pokemon:t.name,level,skillLevel:skills.maxLevel(p.mainSkill),
+  ing1:first,ing2:first,ing3:first,mainSkill:p.mainSkillJa,nature:'てれや',mint:false,
+  lv10:'睡眠EXPボーナス',lv25:'リサーチEXPボーナス',lv50:'ゆめのかけらボーナス',
+  lv70:'おてつだいスピードS',lv80:'きのみの数S',ribbon:0,shiny:null,favorite:null};
+}
+const item=name=>row(legal.additionalForm(name));
+test('M37 150 source records grouped by ancestor and form, including partial lineages',()=>{
+ // SHA-256 of UTF-8 JSON arrays extracted from nitoyon/pokesleep-tool b5ef00fd,
+ // pokemon.json (da9ddc01) in source order, grouped by (ancestor ?? id, form),
+ // translated via ja/pokemons and ja/skills. Missing third choice is null.
+ const data=groups.map(g=>g.map(t=>{
+  const p=t.sourceProfile;
+  return [t.name,t.upstreamName,t.pokedexId,t.type,t.specialty,t.evolutionCount,t.evolutionLeft,
+   p.frequency,p.carryLimit,p.ingredientRate,p.skillRate,p.mainSkill,p.mainSkillJa,p.ing1,p.ing2,p.ing3];
+ }));
+ assert.equal(require('node:crypto').createHash('sha256').update(JSON.stringify(data)).digest('hex'),
+  'ad4c9189b4931454c6f4d85019055d05bcd2796dfa2350a2199daaa7a393010d');
+ assert.equal(added.length,150);
+ const all=[...snapshot.targets,...legal.ADDITIONAL_FAMILIES.flat()];
+ for(const k of ['name','upstreamName'])assert.equal(new Set(all.map(t=>legal.norm(t[k]))).size,225);
+ assert.equal(legal.validateSource(snapshot).size,66);
+});
+test('M37 display master, skill and evolution fields agree for each addition',()=>{
+ assert.equal(new Set(master.species.map(m=>m.name)).size,254);
+ for(const t of added){
+  const m=master.species.find(m=>m.name===t.name),p=t.sourceProfile;
+  assert.deepEqual([m.id,m.english,m.type,m.specialty,m.skill,m.skillName,m.frequency,m.carryLimit,
+   m.ingRate,m.skillRate,m.evolutionCount,m.evolutionLeft],
+   [t.pokedexId,t.upstreamName,t.type,t.specialty,p.mainSkill,p.mainSkillJa,p.frequency,p.carryLimit,
+    p.ingredientRate,p.skillRate,t.evolutionCount,t.evolutionLeft],t.name);
+  assert.equal(legal.additionalForm(t.name),t);
+  assert(!profile({...row(t),skillLevel:skills.maxLevel(p.mainSkill)+1}));
+ }
+ for(const [name,n,left] of [['ピカチュウ',1,1],['イーブイ',0,1],['タマザラシ',0,2]]){
+  const m=master.species.find(x=>x.name===name);
+  assert.deepEqual([m.evolutionCount,m.evolutionLeft],[n,left]);
+  for(const costume of master.species.filter(x=>x.name.startsWith(name+' (')))
+   assert.deepEqual([costume.evolutionCount,costume.evolutionLeft],[-1,0]);
+ }
+});
+test('M37 all 886 legal ingredient combinations reach the roster with correct quantities',()=>{
+ let count=0;
+ for(const t of added){
+  const m=master.species.find(x=>x.name===t.name);
+  const choices=[1,2,3].map(i=>m.ings.filter(x=>x&&x['c'+i]>0));
+  for(const a of choices[0])for(const b of choices[1])for(const c of choices[2]){
+   const x={...row(t),ing1:jp(a.name),ing2:jp(b.name),ing3:jp(c.name)};
+   const u=profile(x),r=u.ratesByTeammateBonus[0];
+   assert.equal(u.speciesId,m.id);
+   assert.equal(u.carryLimit,m.carryLimit+5*Math.max(0,m.evolutionCount));
+   near(r.helpSeconds,m.frequency*.882);
+   near(r.skillProbabilityPerEligibleHelp,m.skillRate/100);
+   const expected={};
+   [a,b,c].forEach((food,i)=>{
+    const q=food['c'+(i+1)];
+    assert.equal(host.PokeE7IngredientQuantities.get(x.pokemon,jp(food.name),i+1),q);
+    expected[food.name]=(expected[food.name]||0)+q*m.ingRate/300;
+   });
+   assert.deepEqual(Object.keys(r.ingredientCountsPerHelp).sort(),Object.keys(expected).sort());
+   for(const k in expected)near(r.ingredientCountsPerHelp[k],expected[k]);
+   count++;
+  }
+  assert(!profile({...row(t),ing1:jp(m.ings[1].name)}));
+ }
+ assert.equal(count,886);
+});
+test('M37 unapproved forms remain outside calculation, including both ambiguous costume pairs',async()=>{
+ const excluded=['ピカチュウ (ホリデー)','ピカチュウ (ハロウィン)','ピッピ','ピクシー','ニャース','ペルシアン',
+  'ガーディ (ヒスイ)','ウインディ (ヒスイ)','バリヤード','イーブイ (ハロウィン)','イーブイ (ホリデー)','ミュウツー',
+  'ピィ','トゲピー','トゲチック','ブラッキー','ヤミカラス','ヘラクロス','クチート','プラスル','マイナン','フワンテ',
+  'ムウマージ','ドンカラス','マネネ','リオル','リオル (ホリデー)','ルカリオ','クレセリア','トゲデマル','ミミッキュ',
+  'ストリンダー (ハイ)','ストリンダー (ロー)','Pikachu (Low Key)'];
+ for(const pokemon of excluded){
+  assert.equal(legal.auditBuild({pokemon},snapshot).inScope,false);
+  assert.equal((await host.PokeE7BoxStats.calculate({pokemon})).state,'OUT_OF_SCOPE');
+ }
+});
+test('M37 form sprite mapping, both ordinary and shiny',()=>{
+ for(const [name,id] of [['ウパー (パルデア)',10253],['ピカチュウ (キャプテン)',25],
+  ['ムウマ',200],['モンメン',546],['エルフーン',547],
+  ...['こだましゅ','ちゅうだましゅ','おおだましゅ','ギガだましゅ'].flatMap((size,i)=>[
+   ['バケッチャ ('+size+')',[10027,710,10028,10029][i]],
+   ['パンプジン ('+size+')',[10030,711,10031,10032][i]]])]){
+  for(const shiny of [false,true])assert(host.PokeSprite.spriteUrl({pokemon:name,shiny})
+   .endsWith('/pokemon/'+(shiny?'shiny/':'')+id+'.png'));
+ }
+});
+test('M37 roster qualification and production skills do not expand special eligibility',()=>{
+ const counts={};
+ for(const t of added){
+  const p=profile(row(t));
+  counts[p.skillCode]=(counts[p.skillCode]||0)+1;
+  assert.equal(p.healerRole==='TEAM_WIDE_HEALER',p.skillCode==='Energy for Everyone S');
+  assert(!p.specialTeamMember&&!p.sleepOnly);
+  if(p.skillCode==='Ingredient Magnet S')near(skills.ingredientMagnetReference(p,1,
+   skills.averageIngredientEnergy(master,50)),5153.4);
+  if(p.skillCode==='Ingredient Draw S'){
+   const pool={27:['potato','corn','pumpkin'],557:['potato','oil','avocado'],558:['potato','oil','avocado'],
+    701:['herb','ginger','sausage'],742:['honey','oil','corn'],743:['honey','oil','corn']};
+   const draw=deps.m1Lite.forecastDraw(p,1,skills);
+   assert.deepEqual([...draw.pool].sort(),pool[t.pokedexId].sort());
+   assert.equal(draw.amount,18);
+  }
+ }
+ assert.deepEqual(counts,{'Ingredient Magnet S':21,'Charge Energy S':28,'Charge Strength S':18,
+  'Charge Strength S (Random)':13,'Charge Strength M':14,'Energy for Everyone S':13,
+  'Energizing Cheer S':5,'Ingredient Draw S':6,'Extra Helpful S':5,'Cooking Power-Up S':11,
+  'Tasty Chance S':5,'Berry Burst':7,'Dream Shard Magnet S (Random)':4});
+ const magnets=[...snapshot.targets,...legal.ADDITIONAL_FAMILIES.flat()].filter(t=>skills.isIngredientMagnet(t.sourceProfile.mainSkill));
+ assert.equal(magnets.length,28);
+ for(const t of magnets)near(skills.ingredientMagnetReference(profile(row(t)),1,skills.averageIngredientEnergy(master,60)),
+  (t.name==='デリバード'?17:24)*229.04);
+});
+
+test('M37 two choices, unlock boundaries, ribbon and trained forms',()=>{
+ const x=item('コイル'),t=legal.additionalForm(x.pokemon);
+ assert(!t.sourceProfile.ing3);
+ for(const [level,n] of [[29,1],[30,2],[59,2],[60,3],[100,3]]){
+  const p=profile({...x,level}),a=t.sourceProfile.ing1;
+  near(p.ratesByTeammateBonus[0].ingredientCountsPerHelp[a.name],
+   (a.c1+(n>=2?a.c2:0)+(n===3?a.c3:0))/n*t.sourceProfile.ingredientRate/100);
+ }
+ assert(!profile({...x,level:101}));
+ assert(!profile({...x,ing3:null}));
+ const y=item('ピカチュウ');
+ for(const [ribbon,bonus] of [[0,0],[200,1],[500,3],[1000,6],[2000,8]]){
+  const p=profile({...y,ribbon});
+  assert.equal(p.carryLimit,22+bonus);
+  const camp=roster.adapt({items:[{...y,ribbon}],camp:true,fieldBonus:50,favoriteTypes:[],forIngredientRecommendations:true},deps);
+  assert.equal(camp.profiles[0].carryLimit,Math.ceil((22+bonus)*1.2));
+ }
+ const speed=level=>profile({...y,level}).ratesByTeammateBonus[0].helpSeconds;
+ near(speed(69),2700*.864);
+ near(speed(70),2700*.8016);
+ const trained={...y,nature:'いじっぱり'};
+ near(profile({...trained,mint:true}).ratesByTeammateBonus[0].helpSeconds,speed(60));
+ assert(profile(trained).ratesByTeammateBonus[0].helpSeconds<speed(60));
+});
+test('M37 CSV, incomplete details, duplicate species and F3 normal production',async()=>{
+ for(const name of ['ムウマ','エルフーン','イーブイ','フシギダネ','ウパー (パルデア)']){
+  const x=item(name),original=JSON.stringify(x);
+  const parsed=host.E7BoxCsv.parseBox(Object.keys(x).join(',')+'\n'+Object.values(x).join(','));
+  assert(parsed.ok);
+  assert.deepEqual(profile(parsed.items[0]),profile(x));
+  const twins=roster.inspect([x,{...x,level:45}],deps);
+  assert.equal(twins.size,2);
+  assert.notEqual(twins.get(0).id,twins.get(1).id);
+  assert.equal((await host.PokeE7BoxStats.calculate(x)).state,'F1_VERIFIED_FORMULA');
+  assert.equal((await host.PokeE7BoxStats.calculate({...x,mint:null})).state,'SPECIES_BASE_ONLY');
+  const k=legal.additionalForm(name).sourceProfile.ing1.name;
+  const rec=host.PokeF3ProductionScenario.recommend({items:[x],camp:false,targetIngredients:{[k]:1}},deps);
+  assert.deepEqual([...rec.byIngredient[k]],[0]);
+  assert.equal(JSON.stringify(x),original);
+ }
+});
+
+test('M37 each independent screen loads the common tap style',()=>{
+ const docs=['index.html',...['U2_Prep_Local_Ingredients','U3_Strategy_UI','U4_Box_Preview']
+  .map(name=>'app/'+name+'_20261109_v50_E7.html')];
+ for(const doc of docs)assert.match(read(doc),/rel="stylesheet" href="(?:app\/)?e7-feedback-v66\.css"/);
+ assert.match(read('app/e7-feedback-v66.css'),/:root\s*\{\s*-webkit-tap-highlight-color: transparent;\s*\}\s*$/);
+});
+
+function context(items,time='2026-12-06T17:00:00+09:00',bonus=50){
+ const weekStart='2026-12-07',field='ワカクサ本島';
+ return {status:'CONTEXT_READY',weekStart,eventId:'manual:'+weekStart,
+  clock:host.PokeF4BGameWeek.build(weekStart,time),fields:{field,source:null,camp:false,food:'curry'},
+  savedBerrySetup:{types:['fire','water','ice'],exEffect:null},
+  player:{bag:800,pot:57,bonuses:{[field]:bonus}},inventorySavedAt:time,
+  inventoryValues:Object.fromEntries(Object.values(master.ingredients).map(k=>[k,0])),
+  privateBoxRows:items,autoSleep:true,conditionRevision:'c',inventoryRevision:time};
+}
+function worker(h,ctx,identity,previous,plans=new Map()){
+ let result;
+ h.postMessage=reply=>{result=reply.result;};
+ h.onmessage({data:structuredClone({id:1,generation:h.PokeCollection.generation,
+  context:ctx,previous,identity,plans,options:{weeklyOptimization:true},models:{snapshot,traits}})});
+ return result;
+}
+const team=()=>['ユキハミ','モスノウ','フシギダネ','イーブイ','ゼニガメ','シャワーズ'].map(item);
+test('M37 missing field settings cannot take the single argument default',()=>{
+ const ctx=context(team());
+ delete ctx.player.bonuses[ctx.fields.field];
+ assert.equal(worker(boot(),ctx).reason,'FIELD_BONUS_REQUIRED');
+});
+test('M37 weekly and remaining worker use one real price, preserving the adopted past',async()=>{
+ const h=boot(),store=h.PokeF4CRealStoreV112,mid=h.PokeF5MidweekV119,items=team();
+ const original=h.PokeF1SkillValues,prices=[];
+ h.PokeF1SkillValues={...original,averageIngredientEnergy(...args){
+  const value=original.averageIngredientEnergy(...args);
+  prices.push(value);
+  return value;
+ }};
+ const key='pokesleep-strategy-e7-box-v1',raw=JSON.stringify({version:1,items});
+ const map=new Map([[key,raw]]);
+ const storage={get length(){return map.size;},key:i=>[...map.keys()][i],
+  getItem:k=>map.get(k)??null,setItem:(k,v)=>map.set(k,v),removeItem:k=>map.delete(k)};
+ const identity=await store.identities(storage,items,{identity:h.PokeF4CStableBoxIDs,crypto});
+ const pre=context(items),now=context(items,'2026-12-09T13:35:00+09:00');
+ const w=worker(h,pre,identity);
+ assert.equal(w.status,'PROVISIONAL',w.reason);
+ assert.equal(w.slots.length,29);
+ assert(w.ingredientMagnetReferenceExpected>0);
+ const commit=snapshot.upstream.commit;
+ assert.equal(store.adopt(storage,{...pre,teamModel:deps},w,identity,commit,deps.recipes,pre.clock,null).status,'ADOPTED');
+ const prior=store.readPlan(storage,now,identity,commit,deps.recipes,now.clock);
+ const plans=new Map([store.key('plan',now.weekStart,now.eventId),mid.key(now)].map(k=>[k,storage.getItem(k)]));
+ const saved=JSON.stringify([...map]);
+ const next=worker(h,now,identity,prior,plans);
+ assert.equal(next.status,'PROVISIONAL',next.reason);
+ assert(next.ingredientMagnetReferenceExpected>0);
+ assert.equal(prices.length,2);
+ prices.forEach(v=>near(v,214.725));
+ for(let i=0;i<=next.anchorIndex;i++)assert.deepEqual([...next.slots[i].team],
+  Array.from(prior.slots[i].teamIndices,j=>'p'+j));
+ assert.equal(JSON.stringify([...map]),saved);
+ assert.equal(map.get(key),raw);
+});

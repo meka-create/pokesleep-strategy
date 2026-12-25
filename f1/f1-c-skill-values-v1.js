@@ -390,7 +390,9 @@
  }
  // C13-03-01: reference valuation only; never grant items or Snorlax energy.
  const isIngredientMagnet=skill=>skill==='Ingredient Magnet S'||skill==='Ingredient Magnet S (Present)';
- function averageIngredientEnergy(master){
+ // One price per proposal. Callers that omit the bonus get the raw food mean.
+ function averageIngredientEnergy(master,fieldBonus=0){
+  if(!Number.isSafeInteger(fieldBonus)||fieldBonus<0||fieldBonus>100||fieldBonus%5!==0)return null;
   const names=master?.ingredients,values=master?.strength;
   if(!names||typeof names!=='object'||Array.isArray(names)||
    !values||typeof values!=='object'||Array.isArray(values))return null;
@@ -399,7 +401,7 @@
    entries.some(([k,name])=>! /^[a-z][a-z0-9_]*$/.test(k)||typeof name!=='string'||!name.trim()||
     !Object.hasOwn(values,k)||!Number.isSafeInteger(values[k])||values[k]<=0))return null;
   const total=entries.reduce((n,[k])=>n+values[k],0);
-  return Number.isSafeInteger(total)?total/entries.length:null;
+  return Number.isSafeInteger(total)?total/entries.length*(1+fieldBonus/100):null;
  }
  function ingredientMagnetReference(profile,casts,mean){
   if(!isIngredientMagnet(profile?.skillCode)||!Number.isFinite(casts)||casts<0||

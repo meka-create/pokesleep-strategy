@@ -13,11 +13,18 @@ const shared=text('app/e7-pokemon-detail-shared-v81.js');
 const css=text('app/e7-pokemon-detail-shared-v81.css');
 const cssBox=text('app/e7-box-detail-v60.css');
 const normalize=v=>String(v||'').normalize('NFKC').replace(/\s*\(/g,' (').trim();
-test('pre-F2 independent audit: all 251 canonical species/forms map to supported type colors; 66 F1 targets covered',()=>{
+test('pre-F2 independent audit: 251 prior + 3 new canonical species/forms map to supported type colors; 66 F1 targets covered',()=>{
  const root={PokeMaster:{species:catalog}};
  vm.runInNewContext(shared,{window:root});
  const api=root.PokeE7PokemonDetail;
- assert.equal(catalog.length,251);
+ const prior=catalog.filter(x=>![200,546,547].includes(x.id));
+ assert.equal(prior.length,251);
+ assert.equal(crypto.createHash('sha256').update(JSON.stringify(prior)).digest('hex'),
+  '3b3919771afda455b5cb1207bdf5f6e5c11c8ec0befbb7fa8e9287f15123e276');
+ assert.equal(catalog.length,254);
+ assert.deepEqual(catalog.filter(x=>[200,546,547].includes(x.id)),[
+  {name:'ムウマ',id:200,type:'ghost'},{name:'モンメン',id:546,type:'fairy'},{name:'エルフーン',id:547,type:'fairy'}
+ ]);
  assert.deepEqual(catalog.filter(x=>[872,873].includes(x.id)),[
   {name:'ユキハミ',id:872,type:'ice'},{name:'モスノウ',id:873,type:'ice'}
  ]);

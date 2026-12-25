@@ -13,6 +13,17 @@ with sync_playwright() as pw:
     context.set_offline(True)
     page.reload()
     page.wait_for_function('window.E7Settings && window.PokeF1SkillValues && window.PokeCollection')
+    for frame_id in [None, 'view-prep', 'view-plan', 'view-box']:
+        doc = page if not frame_id else page.frame_locator('#' + frame_id)
+        doc.locator('link[href$="e7-feedback-v66.css"]').wait_for(state='attached')
+        assert doc.locator('html').evaluate("""root => {
+          const probe = root.ownerDocument.createElement('button');
+          root.ownerDocument.body.append(probe);
+          const transparent = [...root.ownerDocument.querySelectorAll('*')].every(
+            el => getComputedStyle(el).webkitTapHighlightColor === 'rgba(0, 0, 0, 0)');
+          probe.remove();
+          return transparent;
+        }""")
     for width in (320, 360, 393):
         page.set_viewport_size({'width': width, 'height': 640})
         page.evaluate("E7Settings.open('player')")
@@ -20,7 +31,7 @@ with sync_playwright() as pw:
         assert not version.is_visible()
         page.locator('#e7-settings-close').click()
         page.evaluate("E7Settings.open('backup')")
-        assert version.text_content() == page.locator('meta[name=application-version]').get_attribute('content') == 'v209'
+        assert version.text_content() == page.locator('meta[name=application-version]').get_attribute('content') == 'v210'
         assert version.evaluate("e=>getComputedStyle(e).fontSize") == '12px'
         title, label, close = [page.locator('#e7-'+name).bounding_box()
                                for name in ('settings-title','running-version','settings-close')]
@@ -44,14 +55,14 @@ with sync_playwright() as pw:
         request.close()
     server.RequestHandlerClass = unavailable
     assert page.evaluate("""async()=>{
-      const cache=await caches.open('pokesleep-strategy-root-v209');
+      const cache=await caches.open('pokesleep-strategy-root-v210');
       const file='app/e7-proposal-worker.js';
       return await cache.delete(file)&&(await fetch(file)).status===503;
     }""")
     server.RequestHandlerClass = handler
     context.set_offline(False)
     assert page.evaluate("""async()=>{
-      const cache=await caches.open('pokesleep-strategy-root-v209');
+      const cache=await caches.open('pokesleep-strategy-root-v210');
       const {hashes}=await (await cache.match('.installed-sha256')).json();
       for(const file of ['app/e7-proposal-worker.js','index.html','f4/f4-c-auto-v112.js']){
         await cache.delete(file);

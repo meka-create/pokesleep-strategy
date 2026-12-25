@@ -67,3 +67,7 @@ dialog #e7-feedback-toast{bottom:max(86px,calc(66px + env(safe-area-inset-bottom
 }
 @keyframes proposal-spin{to{transform:rotate(1turn)}}
 @media(prefers-reduced-motion:reduce){#proposal-busy i{animation:none}}
+
+:root {
+  -webkit-tap-highlight-color: transparent;
+}

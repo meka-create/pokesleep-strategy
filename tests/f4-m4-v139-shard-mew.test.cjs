@@ -93,7 +93,9 @@ test('night team prices the four allies, including saturation and stacked holder
 
 test('v153 added families: complete evolution path, all Alolan food choices and real roster rates',()=>{
  const legal=deps.legal,seen=new Set(snapshot.targets.map(t=>t.name));
- for(const family of legal.ADDITIONAL_FAMILIES){
+ // Keep the original five families' end-to-end checks, including pinned Feraligatr.
+ // M37 separately pins each partial lineage and both evolution fields to the source.
+ for(const family of legal.ADDITIONAL_FAMILIES.slice(0,5)){
   if(family[0].pokedexId===381)assert.deepEqual(Array.from(family,t=>t.evolutionCount),[-1]);
   else assert(family.some(t=>t.evolutionCount===0));
   const stages=family.some(t=>t.pokedexId===158)?

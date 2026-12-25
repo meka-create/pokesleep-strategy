@@ -505,12 +505,13 @@
    const event=m1?deps.m1Lite.event(ctx,deps.master):null;
    if(m1&&event.status!=='EVENT_READY')
     return fail(event.reason||'M1_EVENT_EFFECT_UNMODELED');
-   const magnetMean=m1?(deps.skillValues.averageIngredientEnergy?.(deps.master)??null):null;
    const favorite=event?.favoriteTypes??favorites(ctx,deps.master);
    if(!favorite)return fail('EVENT_FAVORITE_BERRIES_UNKNOWN');
    const player=ctx.player;
-   if(!Number.isSafeInteger(player?.bonuses?.[ctx.fields.field]))
+   const fieldBonus=player?.bonuses?.[ctx.fields.field];
+   if(!Number.isSafeInteger(fieldBonus)||fieldBonus<0||fieldBonus>100||fieldBonus%5!==0)
     return fail('FIELD_BONUS_REQUIRED');
+   const magnetMean=m1?(deps.skillValues.averageIngredientEnergy?.(deps.master,fieldBonus)??null):null;
    const basic=deps.roster.adapt({items:ctx.privateBoxRows,
     camp:ctx.fields.camp,fieldBonus:player.bonuses[ctx.fields.field],
     favoriteTypes:favorite},
@@ -730,7 +731,7 @@
      night.team.join('|')!==nights[day].map(i=>'p'+i).join('|'))
      return fail('DAYTIME_HEALER_OR_SLEEP_POLICY');
    }
-   return Object.freeze({status:'PROVISIONAL',generation:'v209/2',
+   return Object.freeze({status:'PROVISIONAL',generation:'v210/2',
     stage:'F4_C_INTEGRATED_V112',eventId:ctx.eventId,weekStart:ctx.weekStart,
     sourceCommit:prepared.sourceCommit,
     conditionRevision:ctx.conditionRevision,inventoryRevision:ctx.inventoryRevision,
@@ -768,6 +769,6 @@
      '20食材/81料理の限定探索。主副ヒーラーのきのみと回復を含む参考シナリオ'});
   }catch(_){return fail('INVALID_INTEGRATED_PROPOSAL_INPUT');}
  }
- return Object.freeze({generation:'v209/2',favorites,propose,rankingScore,selectNight,
+ return Object.freeze({generation:'v210/2',favorites,propose,rankingScore,selectNight,
   assessHealer,healerPairQuality,collectPair,shortlistHealerPairs,soloHealerCandidates,plannedDaytimeRecovery,improve});
 });

@@ -201,7 +201,11 @@ const twins=[
  {...rows[0],pokemon:'ラティオス',mainSkill:'りゅうせいぐん (きのみバースト)',ing1:jp('tomato'),ing2:jp('egg'),ing3:jp('milk')}
 ];
 test('M36-C Latias and Latios data, release boundaries and unsupported labels',async()=>{
- assert.equal(new Set([...snapshot.targets,...legal.ADDITIONAL_FAMILIES.flat()].map(x=>x.name)).size,75);
+ const additional=legal.ADDITIONAL_FAMILIES.flat();
+ assert.deepEqual(Array.from(additional.slice(0,9),x=>x.upstreamName),[
+  'Vulpix (Alola)','Ninetales (Alola)','Snom','Frosmoth','Growlithe','Arcanine','Totodile','Croconaw','Latios']);
+ assert.equal(new Set([...snapshot.targets,...additional.slice(0,9)].map(x=>x.name)).size,75);
+ assert.equal(new Set([...snapshot.targets,...additional].map(x=>x.name)).size,225);
  for(const [i,x] of twins.entries()){
   const p=profile(x),m=master.species.find(t=>t.name===x.pokemon);
   assert(p&&p.specialTeamMember&&p.speciesId===380+i&&!p.healerRole);
