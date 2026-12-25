@@ -240,3 +240,59 @@ test('M37 each independent screen loads the common tap style',()=>{
  for(const doc of docs)assert.match(read(doc),/rel="stylesheet" href="(?:app\/)?e7-feedback-v66\.css"/);
  assert.match(read('app/e7-feedback-v66.css'),/:root\s*\{\s*-webkit-tap-highlight-color: transparent;\s*\}\s*$/);
 });
+
+function context(items,time='2026-12-06T17:00:00+09:00',bonus=50){
+ const weekStart='2026-12-07',field='ワカクサ本島';
+ return {status:'CONTEXT_READY',weekStart,eventId:'manual:'+weekStart,
+  clock:host.PokeF4BGameWeek.build(weekStart,time),fields:{field,source:null,camp:false,food:'curry'},
+  savedBerrySetup:{types:['fire','water','ice'],exEffect:null},
+  player:{bag:800,pot:57,bonuses:{[field]:bonus}},inventorySavedAt:time,
+  inventoryValues:Object.fromEntries(Object.values(master.ingredients).map(k=>[k,0])),
+  privateBoxRows:items,autoSleep:true,conditionRevision:'c',inventoryRevision:time};
+}
+function worker(h,ctx,identity,previous,plans=new Map()){
+ let result;
+ h.postMessage=reply=>{result=reply.result;};
+ h.onmessage({data:structuredClone({id:1,generation:h.PokeCollection.generation,
+  context:ctx,previous,identity,plans,options:{weeklyOptimization:true},models:{snapshot,traits}})});
+ return result;
+}
+const team=()=>['ユキハミ','モスノウ','フシギダネ','イーブイ','ゼニガメ','シャワーズ'].map(item);
+test('M37 missing field settings cannot take the single argument default',()=>{
+ const ctx=context(team());
+ delete ctx.player.bonuses[ctx.fields.field];
+ assert.equal(worker(boot(),ctx).reason,'FIELD_BONUS_REQUIRED');
+});
+test('M37 weekly and remaining worker use one real price, preserving the adopted past',async()=>{
+ const h=boot(),store=h.PokeF4CRealStoreV112,mid=h.PokeF5MidweekV119,items=team();
+ const original=h.PokeF1SkillValues,prices=[];
+ h.PokeF1SkillValues={...original,averageIngredientEnergy(...args){
+  const value=original.averageIngredientEnergy(...args);
+  prices.push(value);
+  return value;
+ }};
+ const key='pokesleep-strategy-e7-box-v1',raw=JSON.stringify({version:1,items});
+ const map=new Map([[key,raw]]);
+ const storage={get length(){return map.size;},key:i=>[...map.keys()][i],
+  getItem:k=>map.get(k)??null,setItem:(k,v)=>map.set(k,v),removeItem:k=>map.delete(k)};
+ const identity=await store.identities(storage,items,{identity:h.PokeF4CStableBoxIDs,crypto});
+ const pre=context(items),now=context(items,'2026-12-09T13:35:00+09:00');
+ const w=worker(h,pre,identity);
+ assert.equal(w.status,'PROVISIONAL',w.reason);
+ assert.equal(w.slots.length,29);
+ assert(w.ingredientMagnetReferenceExpected>0);
+ const commit=snapshot.upstream.commit;
+ assert.equal(store.adopt(storage,{...pre,teamModel:deps},w,identity,commit,deps.recipes,pre.clock,null).status,'ADOPTED');
+ const prior=store.readPlan(storage,now,identity,commit,deps.recipes,now.clock);
+ const plans=new Map([store.key('plan',now.weekStart,now.eventId),mid.key(now)].map(k=>[k,storage.getItem(k)]));
+ const saved=JSON.stringify([...map]);
+ const next=worker(h,now,identity,prior,plans);
+ assert.equal(next.status,'PROVISIONAL',next.reason);
+ assert(next.ingredientMagnetReferenceExpected>0);
+ assert.equal(prices.length,2);
+ prices.forEach(v=>near(v,214.725));
+ for(let i=0;i<=next.anchorIndex;i++)assert.deepEqual([...next.slots[i].team],
+  Array.from(prior.slots[i].teamIndices,j=>'p'+j));
+ assert.equal(JSON.stringify([...map]),saved);
+ assert.equal(map.get(key),raw);
+});
