@@ -137,14 +137,37 @@ def check_meals(p,days):
  p.close()
  print('Weekly meal touch and geometry PASS',round(time.monotonic()-start,2))
 
+def check_initial_selection(browser):
+ # Hold the real initialization lock until the synthetic event has been installed.
+ ctx=browser.new_context(timezone_id='Asia/Tokyo')
+ ctx.route('https://**/*',lambda route:route.abort())
+ gate=ctx.new_page()
+ gate.goto(BASE.split('/app/')[0]+'/app/e7-select.css')
+ key='pokesleep-strategy-f4c-v112:box-ledger'
+ gate.evaluate("""key=>new Promise(held=>{
+  navigator.locks.request(key,()=>new Promise(done=>{window.release=done;held()}))
+ })""",key)
+ p=ctx.new_page()
+ errors=[]
+ p.on('pageerror',lambda error:errors.append(error.stack))
+ p.goto(BASE)
+ assert p.evaluate('async key=>(await navigator.locks.query()).pending.some(l=>l.name===key)',key)
+ p.evaluate("d=>{localStorage.clear();Object.assign(localStorage,d)}",seed)
+ gate.evaluate('release()')
+ p.wait_for_function("window.PokeF4CIntegratedUI.status().identityReady")
+ assert p.evaluate("s=>Object.entries(s).every(([k,v])=>localStorage.getItem(k)===v)",seed)
+ assert not errors,errors
+ ctx.close()
+
 with sync_playwright() as pw:
  b=pw.chromium.launch()
+ check_initial_selection(b)
  ctx=b.new_context(has_touch=True,viewport={'width':412,'height':915},timezone_id='Asia/Tokyo')
  # A live F2 refresh can change checkedAt during the raw storage comparisons.
  ctx.route('https://**/*',lambda route:route.abort())
  p=ctx.new_page()
  errors=[]
- p.on('pageerror',lambda error:errors.append(error))
+ p.on('pageerror',lambda error:errors.append(error.stack))
  p.goto(BASE)
  p.evaluate("d=>{localStorage.clear();Object.assign(localStorage,d)}",seed)
  p.reload()

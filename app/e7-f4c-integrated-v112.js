@@ -1052,8 +1052,7 @@ async function models(){
 let resetReady;
 async function synchronize(force=false){
  if(!storageReady())return;
- const id=++readToken,sel=selected();
- if(!sel||sel.id!==data?.eventId||sel.weekStart!==data?.weekStart)observedPlan=null;
+ const id=++readToken;
  if(!resetReady){
   resetReady=Promise.resolve().then(()=>store.boxLock(()=>store.resetOldPlans(localStorage)));
  }
@@ -1063,6 +1062,9 @@ async function synchronize(force=false){
   return;
  }
  if(id!==readToken)return;
+ // Selection may change while initialization is waiting for the Box lock.
+ const sel=selected();
+ if(!sel||sel.id!==data?.eventId||sel.weekStart!==data?.weekStart)observedPlan=null;
  const clock=sel&&deps.weekClock.build(sel.weekStart,instant());
  if(clock?.phase==='ENDED'){
   const history=await frozenPlan(sel,clock,true);

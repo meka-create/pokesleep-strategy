@@ -1,13 +1,14 @@
 """M04: install the actual accepted v172 worker, then migrate at the Pages project path."""
-from contextlib import ExitStack
+from io import BytesIO
 import json
 import hashlib
 import subprocess
-import tempfile
+from zipfile import ZipFile
+import time
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import unquote, urljoin, urlsplit
 
 from playwright.sync_api import sync_playwright
 
@@ -37,6 +38,10 @@ class ReleaseServer(ThreadingHTTPServer):
 
 
 class Handler(SimpleHTTPRequestHandler):
+    # Reuse loopback connections for the repeated asset requests.
+    protocol_version = "HTTP/1.1"
+    disable_nagle_algorithm = True
+
     def end_headers(self):
         self.send_header("Cache-Control", "no-store")
         super().end_headers()
@@ -49,21 +54,37 @@ class Handler(SimpleHTTPRequestHandler):
         if path.startswith('/sibling-pwa/'):
             self.send_response(200)
             self.send_header('Content-Type', 'text/javascript' if path.endswith('.js') else 'text/html')
+            body = b'' if path.endswith('.js') else b'<title>Sibling test app</title>'
+            self.send_header('Content-Length', str(len(body)))
             self.end_headers()
-            self.wfile.write(b'' if path.endswith('.js') else b'<title>Sibling test app</title>')
+            self.wfile.write(body)
             return
         if not path.startswith(PREFIX):
             self.send_error(404)
             return
         self.path = '/' + self.path[len(PREFIX):]
-        self.directory = str(self.server.releases[self.server.stage])
+        release = self.server.releases[self.server.stage]
         if 'If-Modified-Since' in self.headers:
             del self.headers['If-Modified-Since']
         if self.server.fail_asset and path == PREFIX + 'app/e7-select.css':
             self.send_error(503)
             return
         try:
-            return super().do_GET()
+            if release is ROOT:
+                self.directory = str(ROOT)
+                return super().do_GET()
+            name = unquote(path[len(PREFIX):])
+            if not name or name.endswith('/'):
+                name += 'index.html'
+            body = release.get(name)
+            if body is None:
+                self.send_error(404)
+                return
+            self.send_response(200)
+            self.send_header('Content-Type', self.guess_type(name))
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
         except (BrokenPipeError, ConnectionResetError):
             pass
 
@@ -80,28 +101,28 @@ def manifest_identity(page):
 
 def wait_for_state(page, expression, arg=None):
     # Evaluate the resolved boolean on each attempt, including asynchronous state.
-    for _ in range(100):
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
         if page.evaluate(expression, arg):
             return
-        page.wait_for_timeout(150)
+        page.wait_for_timeout(25)
     raise AssertionError(expression)
 
 
 def extract(commit, destination, files):
-    with subprocess.Popen(['git', 'archive', commit, *files], cwd=ROOT, stdout=subprocess.PIPE) as archive:
-        subprocess.run(['tar', 'xf', '-', '-C', destination], stdin=archive.stdout, check=True)
-        assert archive.wait() == 0
+    # Serve the exact archived bytes without writing and reopening thousands of files.
+    raw = subprocess.check_output(['git', 'archive', '--format=zip', '-0', commit, *files], cwd=ROOT)
+    with ZipFile(BytesIO(raw)) as archive:
+        for entry in archive.infolist():
+            if not entry.is_dir():
+                destination[entry.filename] = archive.read(entry)
 
 
-# Keep the migration chain below Python's static nesting limit.
-with ExitStack() as releases, ReleaseServer(('127.0.0.1', 0), Handler) as server:
-    def directory():
-        return releases.enter_context(tempfile.TemporaryDirectory())
-
-    prior, bridge, accepted, accepted183, accepted184 = [directory() for _ in range(5)]
+with ReleaseServer(('127.0.0.1', 0), Handler) as server:
+    prior, bridge, accepted, accepted183, accepted184 = [{} for _ in range(5)]
     (released185, released186, released187, released188, released189, released190, released191,
      released192, released193, released194, released195, released196, released197, released198, released199, released200, released201, released202, released203, released204, released205, released206, released207, released208) = [
-        directory() for _ in range(24)]
+        {} for _ in range(24)]
     extract(V172, prior, ['index.html', 'e7-preview', 'src', 'f1', 'f3', 'f4', 'f5'])
     extract(V173, bridge, ['index.html', 'e7-sw-v50.js', 'e7-manifest-v50.webmanifest',
                            'e7-preview', 'app', 'src', 'f1', 'f3', 'f4', 'f5'])
@@ -159,7 +180,7 @@ with ExitStack() as releases, ReleaseServer(('127.0.0.1', 0), Handler) as server
                                'app', 'src', 'f1', 'f3', 'f4', 'f5'])
     extract('4eda738de761aa54a50650cd43477cf60b8a0da3', released208, ['index.html', 'e7-sw-v50.js', 'e7-manifest-v50.webmanifest',
                                'app', 'src', 'f1', 'f3', 'f4', 'f5'])
-    server.releases = [Path(prior), Path(bridge), Path(accepted), Path(accepted183), Path(accepted184), Path(released185), Path(released186), Path(released187), Path(released188), Path(released189), Path(released190), Path(released191), Path(released192), Path(released193), Path(released194), Path(released195), Path(released196), Path(released197), Path(released198), Path(released199), Path(released200), Path(released201), Path(released202), Path(released203), Path(released204), Path(released205), Path(released206), Path(released207), Path(released208), ROOT]
+    server.releases = [prior, bridge, accepted, accepted183, accepted184, released185, released186, released187, released188, released189, released190, released191, released192, released193, released194, released195, released196, released197, released198, released199, released200, released201, released202, released203, released204, released205, released206, released207, released208, ROOT]
     server.stage = 0
     server.fail_asset = False
     Thread(target=server.serve_forever, daemon=True).start()
