@@ -505,12 +505,13 @@
    const event=m1?deps.m1Lite.event(ctx,deps.master):null;
    if(m1&&event.status!=='EVENT_READY')
     return fail(event.reason||'M1_EVENT_EFFECT_UNMODELED');
-   const magnetMean=m1?(deps.skillValues.averageIngredientEnergy?.(deps.master)??null):null;
    const favorite=event?.favoriteTypes??favorites(ctx,deps.master);
    if(!favorite)return fail('EVENT_FAVORITE_BERRIES_UNKNOWN');
    const player=ctx.player;
-   if(!Number.isSafeInteger(player?.bonuses?.[ctx.fields.field]))
+   const fieldBonus=player?.bonuses?.[ctx.fields.field];
+   if(!Number.isSafeInteger(fieldBonus)||fieldBonus<0||fieldBonus>100||fieldBonus%5!==0)
     return fail('FIELD_BONUS_REQUIRED');
+   const magnetMean=m1?(deps.skillValues.averageIngredientEnergy?.(deps.master,fieldBonus)??null):null;
    const basic=deps.roster.adapt({items:ctx.privateBoxRows,
     camp:ctx.fields.camp,fieldBonus:player.bonuses[ctx.fields.field],
     favoriteTypes:favorite},

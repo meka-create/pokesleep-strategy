@@ -274,6 +274,11 @@ test('C13-03-01 F4: collected magnet reference is separate from forecast, bag an
   actor.skillCode=code;
   const run=mean=>ranker.rank({...input,magnetMean:mean},{...deps,search:fixed});
   const unpriced=run(null),priced=run(143.15);
+  const adjusted=run(skillValues.averageIngredientEnergy(load('app/e7-master-v122.js'),input.fieldBonus));
+  assert.deepEqual(adjusted.slots,priced.slots);
+  assert.equal(adjusted.energyExpected,priced.energyExpected);
+  assert.equal(adjusted.endingBagExpected,priced.endingBagExpected);
+  assert.equal(adjusted.ingredientMagnetReferenceExpected,amount===24?139588.75:98875.365);
   for(const result of [unpriced,priced])assert.equal(result.status,'PROVISIONAL',result.reason);
   // Each stock saturates independently. Six full nights are collected.
   const casts=7*[2.5,2,3,3,2,2,2].reduce((n,h)=>n+oracle(h/.45,.1,1).mean,0)+
@@ -320,9 +325,14 @@ test('C13-03-01 F4: real search, withoutExtras and auto sleep use magnet referen
  const profiles=input.profiles.slice(2);
  assert(!auto.selectNight(profiles,skillValues,7.5,50).includes(7));
  assert(auto.selectNight(profiles,skillValues,7.5,50,143.15).includes(7));
+ // Fixed production, only the candidate price changes.
+ for(const p of profiles)for(const r of p.ratesByTeammateBonus)r.berryEnergyPerHelp=p.id==='p7'?90:350;
+ const night=b=>auto.selectNight(profiles,skillValues,7.5,50,skillValues.averageIngredientEnergy(master,b));
+ assert(!night(0).includes(7));
+ assert.equal(night(50)[0],7);
 });
 
-test('C13-03-01: regular and both EX use already-adjusted skill level/rate, no field or dish multiplier',()=>{
+test('C13-03-01: regular and both EX use already-adjusted skill level/rate, no further field or dish multiplier',()=>{
  const master=load('app/e7-master-v122.js'),mean=143.15;
  const p={...fixture(1).profiles[4],pokemonType:'water',skillSpecialty:'Ingredients',
   skillCode:'Ingredient Magnet S',selectedMainSkillLevel:6,berryEnergyPerItem:100};

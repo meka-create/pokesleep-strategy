@@ -387,7 +387,7 @@
    const effectivePot=m1?Math.floor(player.pot*event.potSize+1e-9):player.pot;
    if(!Number.isSafeInteger(effectivePot)||effectivePot<7||
     effectivePot>5000)return fail('F5_M2_EVENT_POT_UNVERIFIED');
-   if(!Number.isSafeInteger(fieldBonus)||fieldBonus<0||fieldBonus>100||
+   if(!Number.isSafeInteger(fieldBonus)||fieldBonus<0||fieldBonus>100||fieldBonus%5!==0||
     !Number.isSafeInteger(player?.bag)||player.bag<1||player.bag>5000||
     !Number.isSafeInteger(player?.pot)||player.pot<7||player.pot>5000)
     return fail('F5_PLAYER_VALUES_REQUIRED');
@@ -437,7 +437,7 @@
     for(const team of deps.manualNights.slice(0,7))if(team!=null)retain(team);
    const fixedIds=new Set(fixedTeams.flat());
    const liveProfiles=adjusted.profiles.filter(p=>automaticIds.has(p.id)||fixedIds.has(p.id));
-   const magnetMean=m1?(deps.skillValues.averageIngredientEnergy?.(deps.master)??null):null;
+   const magnetMean=m1?(deps.skillValues.averageIngredientEnergy?.(deps.master,fieldBonus)??null):null;
    const magnetValues=new Map(liveProfiles.map(p=>[p.id,
     m1?(deps.skillValues.ingredientMagnetReference?.(p,1,magnetMean)??null):null]));
    if(typeof deps.weekClock.hasCurrentWeekCollection!=='function')
