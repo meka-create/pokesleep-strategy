@@ -160,7 +160,7 @@
      if(distinct.length===5)break;
     }
     return [id,collection.screen(skillValues,actor,r,slot).mean*
-     skillValues.teamHelpQuantity(actor,distinct)];
+     skillValues.teamHelpQuantity(actor,actor.skillCode==='Helper Boost'?distinct:[actor])];
    }));
    const supportActors=helpers.sort((a,b)=>helpRank.get(b)-helpRank.get(a)||a.localeCompare(b)).slice(0,3);
    const singles=fill.map(single),byId=new Map(singles.map(x=>[x.id,x]));
@@ -249,7 +249,8 @@
       const skill=own.skillCode;
       if(helpers.length&&skillValues.usesTeamHelps(own))
        teamCasts.push({actor:own,parts:stock.parts});
-      const burst=skill!=="Berry Burst"?0:skillValues?.berryBurstEnergy?.(own,berryUnits-(own.berryEnergyPerItem||0))||0;
+      const burst=skillValues?.isBurst?.(own)?skillValues.berryBurstEnergy(own,
+       berryUnits-(own.berryEnergyPerItem||0),team.map(id=>raw.get(id))):0;
       direct+=castsHourly*((directValues.get(id)||0)+burst);
       const weight=castsHourly*supportWeight(skill,own.selectedMainSkillLevel);
       support+=weight;
@@ -346,6 +347,21 @@
    }
    const entries=[...seen.values()];
    if(!entries.length)return fail('V125_NO_FEASIBLE_TEAMS');
+   function supplement(teams){
+    if(!teams.length||!collectible||!skillValues?.linkPairs||
+     healers.some(id=>raw.get(id).specialTeamMember))return;
+    const pairs=skillValues.linkPairs(rawProfiles.filter(p=>allies.has(p.id)));
+    if(!pairs.length)return;
+    const key=team=>team.slice(0,need).sort().join('|');
+    const chosen=new Set(teams.map(key));
+    const extra=skillValues.linkTeams(teams[0],need,pairs,
+     ids=>!policy.acceptsFillers||policy.acceptsFillers(ids.slice(0,need)),ids=>{
+      const k=key(ids);
+      if(!seen.has(k))seen.set(k,{team:ids,measure:metrics(ids),key:k});
+      return seen.get(k).measure.hybrid;
+     });
+    for(const team of extra)if(!chosen.has(key(team)))teams.push(team);
+   }
    if(independent){
     const actionEnergy=m=>(m.berry+m.direct+m.magnet)*(slot==='morning'?4.5:6)/.45;
     const top=(rank,n,eligible=()=>true)=>bestEntries(entries,rank,n,eligible);
@@ -363,7 +379,8 @@
      skill:top(m=>(m.direct+m.magnet+m.supportBerry)*dayHours/.45+m.tastyGain,3).map(x=>x.team),
      balanced:top(cookingRank,3).map(x=>x.team)
     };
-    return {status:'CANDIDATES_READY',strategies,screenedCombinations:entries.length,
+    supplement(strategies.balanced);
+    return {status:'CANDIDATES_READY',strategies,screenedCombinations:seen.size,
      selected:new Set(Object.values(strategies).flat()).size};
    }
    const picked=[],pickedKeys=new Set(),lanes={};
@@ -392,9 +409,10 @@
    for(let i=0;i<targets.length;i++)
     take('recipe_'+i,m=>m.recipe[i]||0,1,true);
    take('hybrid',m=>m.hybrid,count);
+   const teams=picked.map(x=>x.team);
+   supplement(teams);
    return Object.freeze({status:'CANDIDATES_READY',
-    teams:picked.map(x=>x.team),
-    screenedCombinations:entries.length,selected: picked.length,
+    teams,screenedCombinations:seen.size,selected:teams.length,
     recipeLanes:targets.length,lanes:Object.freeze(lanes),
     stage:'V125_DIVERSE_STRATEGY_SCREEN',
     scoreIsWeeklyEnergy:false,indirectSkillEnergyPriced:false,

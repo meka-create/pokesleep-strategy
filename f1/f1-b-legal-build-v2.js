@@ -69,9 +69,42 @@
    evolutionCount,evolutionLeft,sourceProfile:Object.freeze({frequency,ingredientRate,
     skillRate:2.8,carryLimit,mainSkill:'Extra Helpful S',mainSkillJa:'おてつだいサポートS',
     ...alolaFoods})});
+ // M36: nitoyon/pokesleep-tool @ b5ef00fdb1a04dfc30dc9a810b9673d915e0008b
+ // pokemon.json da9ddc011454caa960232109f841f7d38de6768c. Feraligatr is already pinned.
+ function family(type,specialty,mainSkill,mainSkillJa,foods,rows){
+  const ingredients=Object.fromEntries(foods.map((food,i)=>['ing'+(i+1),Object.freeze(food)]));
+  return Object.freeze(rows.map(([name,upstreamName,pokedexId,evolutionCount,evolutionLeft,
+   frequency,ingredientRate,skillRate,carryLimit])=>Object.freeze({
+    name,upstreamName,pokedexId,type,specialty,evolutionCount,evolutionLeft,
+    sourceProfile:Object.freeze({frequency,ingredientRate,skillRate,carryLimit,mainSkill,mainSkillJa,...ingredients})
+   })));
+ }
  const ADDITIONAL_FAMILIES=Object.freeze([Object.freeze([
   alolaFox('ロコン (アローラ)','Vulpix (Alola)',37,0,1,5600,23,10),
   alolaFox('キュウコン (アローラ)','Ninetales (Alola)',38,1,0,2900,23.2,20)
+ ]),
+ family('ice','Skills','Energy for Everyone S','げんきオールS',[
+  {name:'coffee',c1:1,c2:2,c3:4},{name:'nuts',c2:3,c3:5},{name:'honey',c3:5}
+ ],[
+  ['ユキハミ','Snom',872,0,1,5800,15.4,4.6,8],
+  ['モスノウ','Frosmoth',873,1,0,3100,17.6,5.1,16]
+ ]),
+ family('fire','Skills','Extra Helpful S','おてつだいサポートS',[
+  {name:'herb',c1:1,c2:2,c3:4},{name:'sausage',c2:3,c3:5},{name:'milk',c3:5}
+ ],[
+  ['ガーディ','Growlithe',58,0,1,4300,13.8,5,8],
+  ['ウインディ','Arcanine',59,1,0,2500,13.6,4.9,16]
+ ]),
+ family('water','Berries','Charge Strength S (Random)','エナジーチャージS (ランダム)',[
+  {name:'sausage',c1:1,c2:2,c3:4},{name:'oil',c2:2,c3:3}
+ ],[
+  ['ワニノコ','Totodile',158,0,2,4500,25.3,5.2,11],
+  ['アリゲイツ','Croconaw',159,1,1,3400,25.3,5.2,15]
+ ]),
+ family('dragon','Skills','Berry Burst (Draco Meteor)','りゅうせいぐん (きのみバースト)',[
+  {name:'tomato',c1:1,c2:2,c3:4},{name:'egg',c2:2,c3:3},{name:'milk',c3:4}
+ ],[
+  ['ラティオス','Latios',381,-1,0,2800,19.8,3,19]
  ])]);
  const additionalForms=ADDITIONAL_FAMILIES.flat();
  function additionalForm(name){

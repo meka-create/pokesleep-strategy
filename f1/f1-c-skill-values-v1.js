@@ -36,7 +36,8 @@
   [200,800],[285,1138],[393,1570],[542,2166],[748,2992],
   [1033,4132],[1606,6424]
  ]);
- const CONTEXTUAL=new Set(['Charge Strength S (Stockpile)','Metronome',
+ const METEOR='Berry Burst (Draco Meteor)';
+ const CONTEXTUAL=new Set([METEOR,'Charge Strength S (Stockpile)','Metronome',
   'Skill Copy (Transform)','Versatile']);
  const SPECIFIC_UNIT=Object.freeze({
   'Charge Energy S':'SELF_ENERGY_POINTS',
@@ -61,7 +62,7 @@
   if(skill==='Helper Boost'||['Charge Energy S','Energizing Cheer S',
     'Energizing Cheer S (Heal Pulse)','Energy for Everyone S',
     'Energy for Everyone S (Berry Juice)','Tasty Chance S',
-    'Berry Burst'].includes(skill))return 6;
+    'Berry Burst',METEOR].includes(skill))return 6;
   if(Object.hasOwn(TABLES,skill)||CONTEXTUAL.has(skill)||
      skill==='Charge Strength S (Random)')return 7;
   return null;
@@ -127,12 +128,82 @@
  // Berry units already include each member's level, favorite and field bonus.
  // Skill quantities are independent of the number gained per regular help.
  const ALLY_BURST_COUNTS=Object.freeze([1,2,2,3,4,5]);
- function berryBurstEnergy(actor,allyBerryEnergy){
-  if(actor?.skillCode!=='Berry Burst')return 0;
+ // M36, MainSkill.ts @ b5ef00fd. Each row is self/ally for 1..5
+ // distinct dragons, followed by the additional self count with Latias.
+ const METEOR_COUNTS=[
+  [12,1,14,1,18,1,18,2,20,2,2],
+  [21,1,24,1,29,1,30,2,33,2,4],
+  [29,1,29,2,35,2,37,3,41,3,6],
+  [38,1,39,2,42,3,45,4,49,4,8],
+  [43,2,44,3,48,4,49,5,53,5,9],
+  [48,3,50,4,55,4,55,5,58,5,10]
+ ];
+ const isBurst=p=>p?.skillCode==='Berry Burst'||p?.skillCode===METEOR&&p.speciesId===381;
+ function meteorCounts(level,team){
+  const row=METEOR_COUNTS[level];
+  if(team?.length!==5)return [row[0],row[1]]; // solo screening only
+  const dragons=new Set(team.filter(p=>p.pokemonType==='dragon').map(p=>p.speciesId));
+  const i=2*(dragons.size-1);
+  return [row[i]+(dragons.has(380)?row[10]:0),row[i+1]];
+ }
+ // Compare both species over the same three-hour collection. All contenders
+ // see the same four reference allies, without a pairing or type bonus.
+ function linkPairs(profiles){
+  if(!profiles.some(p=>p.speciesId===381)||!profiles.some(p=>p.speciesId===380))return [];
+  let unit=0,berry=0,n=0;
+  for(const p of profiles)if(!p.specialTeamMember){
+   unit+=p.berryEnergyPerItem||0;
+   berry+=p.ratesByTeammateBonus[0].berryEnergyPerHelp;
+   n++;
+  }
+  const rank=(a,b)=>b.score-a.score||a.id.localeCompare(b.id);
+  const left=[],right=[];
+  for(const p of profiles){
+   if(p.speciesId!==380&&p.speciesId!==381)continue;
+   const rate=p.ratesByTeammateBonus[0],helps=10800/.45/rate.helpSeconds;
+   const casts=windowStock(p,rate,helps)?.mean||0;
+   const per=p.speciesId===381?berryBurstEnergy(p,4*unit/(n||1)):
+    teamHelpQuantity(p,[p])*2*berry/(n||1);
+   const list=p.speciesId===380?left:right;
+   list.push({id:p.id,score:rate.berryEnergyPerHelp*helps+casts*per});
+   list.sort(rank);
+   if(list.length>2)list.pop();
+  }
+  return left.flatMap(a=>right.map(b=>({ids:[a.id,b.id],score:a.score+b.score})))
+   .sort((a,b)=>b.score-a.score).slice(0,2).map(x=>x.ids);
+ }
+ // One winning completion per pair. Protect healer seats and natural pairs.
+ function linkTeams(team,seats,pairs,accept,score){
+  const result=[];
+  for(const pair of pairs){
+   const missing=pair.filter(id=>!team.includes(id));
+   if(!missing.length)continue;
+   let best=null,value=-Infinity;
+   function visit(from,ids,j){
+    if(j===missing.length){
+     if(!accept(ids))return;
+     const next=score(ids);
+     if(next>value){best=ids;value=next;}
+     return;
+    }
+    for(let i=from;i<seats;i++)if(!pair.includes(ids[i]))
+     visit(i+1,ids.with(i,missing[j]),j+1);
+   }
+   visit(0,team,0);
+   if(best)result.push(best);
+  }
+  return result;
+ }
+ function berryBurstEnergy(actor,allyBerryEnergy,team){
+  if(!isBurst(actor))return 0;
   const level=actor.selectedMainSkillLevel-1;
   const own=actor.berryEnergyPerItem;
   if(!Number.isInteger(level)||level<0||level>=ALLY_BURST_COUNTS.length||
    !Number.isFinite(own)||own<=0||!Number.isFinite(allyBerryEnergy)||allyBerryEnergy<0)return 0;
+  if(actor.skillCode===METEOR){
+   const [count,each]=meteorCounts(level,team);
+   return count*own+each*allyBerryEnergy;
+  }
   return TABLES['Berry Burst'][level]*own+ALLY_BURST_COUNTS[level]*allyBerryEnergy;
  }
  // Match the pinned help tables. The team's adjusted per-help yields
@@ -141,7 +212,7 @@
  const TEAM_HELPS=new Set(['Helper Boost','Extra Helpful S','Energizing Cheer S (Heal Pulse)']);
  const usesTeamHelps=p=>TEAM_HELPS.has(p?.skillCode);
  // The roster adapter derives membership solely from the pinned Pokedex ID.
- // Latios is not supported. Only the exact Latias/Latios pair is exempt.
+ // Only the exact Latias/Latios pair is exempt.
  function legalSpecialTeam(team){
   const special=team.filter(p=>p?.specialTeamMember===true);
   return special.length<=1||special.length===2&&
@@ -150,7 +221,8 @@
  function teamHelpQuantity(actor,team){
   if(!usesTeamHelps(actor))return 0;
   const level=actor.selectedMainSkillLevel;
-  if(actor.skillCode==='Energizing Cheer S (Heal Pulse)')return HEAL_PULSE_HELPS[level-1]||0;
+  if(actor.skillCode==='Energizing Cheer S (Heal Pulse)')return (team?.length===5&&
+   team.some(p=>p.speciesId===381)?[2,3,4,5,6,7]:HEAL_PULSE_HELPS)[level-1]||0;
   if(actor.skillCode==='Extra Helpful S')return TABLES['Extra Helpful S'][level-1]||0;
   if(!actor.pokemonType||!Number.isSafeInteger(actor.speciesId))return 0;
   const distinct=new Set(team.filter(p=>p.pokemonType===actor.pokemonType&&
@@ -340,6 +412,6 @@
  }
  return Object.freeze({TABLES,HELP_BOOST,RANDOM_CHARGE,CONTEXTUAL,maxLevel,
   isIngredientMagnet,averageIngredientEnergy,ingredientMagnetReference,
-  randomStrength,skillValue,berryBurstEnergy,usesTeamHelps,legalSpecialTeam,teamHelpQuantity,
+  randomStrength,skillValue,isBurst,berryBurstEnergy,linkPairs,linkTeams,usesTeamHelps,legalSpecialTeam,teamHelpQuantity,
   stockDistribution,combineStock,appendStock,windowStock,teamHelpCastCount,teamHelpPending,teamHelpYield,takeTeamHelpFood,settleTeamHelp});
 });
