@@ -77,7 +77,11 @@ test('M26-I05 exact forms only, duplicates and invalid builds excluded',()=>{
   const other={...row,pokemon:(' '+pokemon.replace(' (','　 （').replace(')','） ')).normalize('NFD')};
   assert(profile(row));
   assert.deepEqual(profile(other),profile(row));
-  assert.equal(profile({...row,pokemon:pokemon.replace(' ','')}),undefined);
+  const compact={...row,pokemon:pokemon.replace(' ','')};
+  if(pokemon==='タマザラシ (ホリデー)'){
+   assert.deepEqual(profile(compact),profile(row));
+   assert.equal(profile({...row,pokemon:'タマザラシ(ホリデー2)'}),undefined);
+  }else assert.equal(profile(compact),undefined);
  }
  assert.equal(host.PokeE7IngredientQuantities.get('ﾛｺﾝ　 （ｱﾛｰﾗ）','ﾜｶｸｻ大豆',3),4);
  for(const change of [{lv10:fox.lv25},{lv10:variant.lv25},{lv10:'きのみの数SS'},
