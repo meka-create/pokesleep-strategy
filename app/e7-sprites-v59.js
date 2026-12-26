@@ -34,6 +34,7 @@
   const name=imageName(p);
   if(!COSTUME_BASE.has(name))return '';
   if(name.endsWith('(ハロウィン)'))return 'pumpkin';
+  if(name==='タマザラシ (ホリデー)')return 'wreath';
   if(name.endsWith('(ホリデー)'))return 'hat';
   return name.endsWith('(キャプテン)')?'anchor':'';
  }

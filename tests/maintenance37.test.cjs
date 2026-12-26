@@ -422,12 +422,29 @@ test('M38 six costumes keep normal and shiny URLs and accessible labels',()=>{
  for(const pokemon of costumes)for(const shiny of [true,false]){
   const p={pokemon,shiny,nickname:'テスト'},api=host.PokeSprite;
   assert.equal(api.spriteUrl(p),api.spriteUrl({...p,pokemon:pokemon.split(' ')[0]}));
-  assert(api.icon(p).includes('data-costume="'+(pokemon.includes('ホリデー')?'hat':pokemon.includes('キャプテン')?'anchor':'pumpkin')+'"'));
+  assert(api.icon(p).includes('data-costume="'+(pokemon==='タマザラシ (ホリデー)'?'wreath':
+    pokemon.includes('ホリデー')?'hat':pokemon.includes('キャプテン')?'anchor':'pumpkin')+'"'));
   assert.equal(api.accessibleName(p),'テスト、'+pokemon);
   assert.equal(api.accessibleName({...p,nickname:pokemon}),pokemon);
  }
- for(const pokemon of ['イーブイ','ロコン (アローラ)','イーブイ (キャプテン)','バケッチャ (こだましゅ)'])
+ for(const pokemon of ['イーブイ','タマザラシ','ロコン (アローラ)','イーブイ (キャプテン)','バケッチャ (こだましゅ)'])
   assert(!host.PokeSprite.icon({pokemon,nickname:costumes[0]}).includes('data-costume'));
+});
+test('M38 costume backgrounds match the four approved transparent SVG originals',()=>{
+ const css=read('app/e7-pokemon-detail-shared-v81.css');
+ const expected={
+  pumpkin:'8d9d25f851235894a7019f2a4482eb00102d9781c615dbcaa70b5e476e488528',
+  hat:'75f5ea4a6d1687dc16048235cf267b363b5914d31c81bcbc8d5ae77a5c0662ce',
+  anchor:'6b8cdfac64dc0cc222a28f000f70d2afc340d89fc9d91c8c218eebe43a3a76ec',
+  wreath:'b3329521b0a0410aef9147389958e249fb9f6a0feec1bd95dee1b6f045f6e478'
+ };
+ const matches=[...css.matchAll(/\.poke-art\[data-costume="(\w+)"\]::after\s*\{\s*background-image:url\("data:image\/svg\+xml,([^"]+)"\)/g)];
+ assert.equal(matches.length,4);
+ const actual=Object.fromEntries(matches.map(([,key,encoded])=>{
+  const svg=decodeURIComponent(encoded);
+  return [key,require('node:crypto').createHash('sha256').update(svg).digest('hex')];
+ }));
+ assert.deepEqual(actual,expected);
 });
 test('M38 review warnings use selected profiles once and ignore past and expired slots',()=>{
  const src=read('app/e7-f4c-integrated-v112.js');
