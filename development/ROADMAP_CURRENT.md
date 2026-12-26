@@ -1,10 +1,10 @@
 # ポケスリ作戦室・正式ロードマップ（2026-12-26 JST）
 
-**現行運用版・正式安定版はv210。直前の正式安定版はv209。** 6大工程はv200で6/6正式完了。保守22～33、35・36は正式完了。保守37は製品実装・公開・実機受入を完了。Android実機受入3/3 PASSとユーザーの正式承認を受け、管理Workが2026年12月26日 JSTにv210を正式安定版に確定した。
+**現行運用版・正式安定版はv212。直前の正式安定版はv210。** 6大工程はv200で6/6正式完了。保守22～33、35～37は正式完了。v211は公開後に衣装記号の改善を条件として安定版確定を保留した経過版。Android実機再受入3/3 PASSとユーザーの正式承認を受け、管理Workが2026年12月26日 JSTにv212を正式安定版に確定した。
 
-[正式公開先](https://meka-create.github.io/pokesleep-strategy/) ／ [製品PR #413](https://github.com/meka-create/pokesleep-strategy/pull/413) ／ [正式製品commit 27ff55705ea799d62c3e1ecaa09ace0af348bc77](https://github.com/meka-create/pokesleep-strategy/commit/27ff55705ea799d62c3e1ecaa09ace0af348bc77)。独立検証済みの固定候補 `ed5746dc4dfec70eba2777634bcf1f267663c224` と正式製品の共通treeは `d9800230bfb32e7552bc2939006536074d93d077`。管理資料統合後のmainとは区別する。
+[正式公開先](https://meka-create.github.io/pokesleep-strategy/) ／ [製品PR #416](https://github.com/meka-create/pokesleep-strategy/pull/416) ／ [正式製品commit 0cc213c785ec1b82eb399bc66c3789347461e2d4](https://github.com/meka-create/pokesleep-strategy/commit/0cc213c785ec1b82eb399bc66c3789347461e2d4)。固定候補 `fedc492b8750ddf06e3d199a92d51f3e4e4bf298` と正式製品の共通treeは `b06437aecbdd7f6351aee3439a52e70dba72d839`。管理資料統合後のmainとは区別する。
 
-application-version v210、実行世代 v210/2、collectionVersion 2。保存互換性の固定sourceCommit `663bf018f69633d2d7d108b5f833d97874b74c41` を維持。Service Worker `e7-sw-v50.js` のキャッシュは `pokesleep-strategy-root-v210`。必須公開資産90件、2,194,587 bytes、SW本体6,895 bytes、計91件、2,201,482 bytes。計算対応225種族・フォーム、表示マスター254名。製品PR・mainの正式full回帰各938/938、公開guard 5/5。実配信は37-F・G各190/190（通常91、キャッシュ回避91、別名8）。
+application-version v212、実行世代 v212/2、collectionVersion 2。保存互換性の固定sourceCommit `663bf018f69633d2d7d108b5f833d97874b74c41` を維持。Service Worker `e7-sw-v50.js` のキャッシュは `pokesleep-strategy-root-v212`。必須公開資産90件 2,209,919 bytes、SW本体6,895 bytes、計91件 2,216,814 bytes。計算定義240、表示マスター254名。製品PR・mainの正式full回帰各947/947、公開guard 5/5。実配信は38-G-R1-D・E各190/190（通常91、キャッシュ回避91、別名8）。
 
 生成AIで開発・保守を始める際は、必要に応じて[機能別の実装・試験索引](CODE_MAP.md)から、対象機能の正式仕様・実装入口と関連試験を選び、変更の影響に応じて調査・検証範囲を広げる。
 
@@ -28,11 +28,17 @@ application-version v210、実行世代 v210/2、collectionVersion 2。保存互
 
 ### [保守37　対応ポケモン拡充・食材ゲットS評価適正化・UI改善](MAINTENANCE_37_COMPLETION_20261226.md)
 
-1. **37-01　未対応ポケモンの一括追加**　既存評価を流用する案2で150件を追加。従来75件を維持し、表示は3名追加。対象外35件は必要に応じユーザーの任意の時点で個別対応する。自動検出・監視・更新は導入しない。
+1. **37-01　未対応ポケモンの一括追加**　既存評価を流用する案2で150件を追加。従来75件を維持し、表示は3名追加。当時の対象外35件は必要に応じユーザーの任意の時点で個別対応する。自動検出・監視・更新は導入しない。
 2. **37-02　食材ゲットS**　通常・プレゼントの食材部分に、料理の空き容量への投入を想定した参考単価を使用。フィールドボーナスを一度だけ反映し、料理レベル補正は除外。在庫・最終予測への直接加算なし。
 3. **37-03　標準タップハイライト**　共通CSSで4文書の標準タップ色を透明化。選択・現在時間帯・独自押下・フォーカス・入力操作を維持。
 
-管理Workは37-D～Gを正式PASSと判定。混在BOXで睡眠候補の追加比較等により待ち時間が延びる条件（M37-E-I01）と、有限探索の選出差による予測低下例を受容。新規必須開発・未解決必須修正は0件。保守37全工程の最終判定は管理Workが行う。次回候補は保守38、内容未確定。
+管理Workは37-D～Gを正式PASSと判定。混在BOXで睡眠候補の追加比較等により待ち時間が延びる条件（M37-E-I01）と、有限探索の選出差による予測低下例を受容。新規必須開発・未解決必須修正は0件。[管理PR #414](https://github.com/meka-create/pokesleep-strategy/pull/414)統合後、管理Workが保守37全工程を正式クローズした。
+
+### [保守38　17フォーム追加と衣装識別記号の改善](MAINTENANCE_38_COMPLETION_20261226.md)
+
+[製品PR #415](https://github.com/meka-create/pokesleep-strategy/pull/415)で17フォームを15計算定義で追加。通常生産は保守37の固定母集団で242/260（約93.1%）に対応。特殊効果の完全評価率とは区別する。#416で衣装記号を食材アイコン調に改善。管理Workは38-G-R1-Eを正式完了とし、右下記号の統一感・視認性に関するM38-G-I01を解消・クローズ。未解決必須修正0件。
+
+保守38の最終精査・正式クローズ後に新しい管理Workへ移行し、残18フォームの対応を計画する。次回候補は保守39。未着手で実装方式は未確定。対象一覧・参照方針は[完了記録](MAINTENANCE_38_COMPLETION_20261226.md)を参照。
 
 **検討・監視のみ**　M36-E-I01の複数タブ表示差、探索変更時のM36-E-I02低下例の再利用、正式CI全体・F6・保守27の所要時間。現時点でCI構成変更・専用高速化保守は不要。時間増加・時間切れ反復時に管理Workが再判断する。
 
@@ -1627,4 +1633,3 @@ M4は2026-11-29に承認済み。現在の工程はM5。
 - [Validate STEP 2 #41883545898](https://github.com/meka-create/pokesleep-strategy/actions/runs/41883545898)：**562件PASS、失敗0、success**。ビルドと既存契約も通過。
 - 検証報告：`development/E5_INDEPENDENT_AUDIT_20261105.md`。変更点：`previews/U2_Prep_Local_Ingredients_20261105_v33.html`、`previews/U3_Strategy_UI_20261105_v33.html`。Draft PR #113を維持。
 - **次工程E6：Pixel 7a Android Chrome実機で、開始／採用／当日閲覧／週途中在庫更新／再提案／UIの分かりやすさを一括で確認**。ユーザー明示承認なしにE6完了・本番main統合としない。U4/U5/U6、F1〜F6の実ゲーム最適化も別ゲート。
-

@@ -21,6 +21,13 @@
 |BOX登録・CSV・詳細|[CSV](../app/e7-box-csv-v50.js) `parseBox`・`syncPlan` → U4 `validBox`。[取込試験](../tests/e7-box-csv-v50.test.cjs)|[詳細](../app/e7-box-individual-stats-v105.js) `calculate` と[編成](../f4/f4-f1b-roster-adapter-v1.js) `adapt` の補正を分ける。並び・重複変更は保存 `replaceBox` と台帳・本人性も確認|
 |メインスキル|[スキル値](../f1/f1-c-skill-values-v1.js) `skillValue` → [数値試験](../tests/f1-c-skill-values-v1.test.cjs)|全所持種、上限・丸めは保守26。発動分布は[ストック試験](../tests/f13-stock.test.cjs)、回収 `project`、F5 `directPerCast`、下の週間・残期間へ|
 
+### [保守38の17フォームと衣装識別](MAINTENANCE_38_COMPLETION_20261226.md)
+
+- [F1合法性](../f1/f1-b-legal-build-v2.js)の `speciesName` は `norm` 後に `costumes` の6名称だけ空白省略を吸収。`additionalForm` から追加15定義へ。同種のHalloween／Halloween2だけ同一定義を参照し、年度や個体IDは推定しない。通常生産は上表の `adapt` へ。
+- [スキル値](../f1/f1-c-skill-values-v1.js)の `maxLevel`・`skillValue` で固定かけら（Lv8、`NON_ENERGY`）と未評価の特殊効果を区別。[提案確認](../app/e7-f4c-integrated-v112.js)の `selectedOmissions` → `drawReview` は選出個体の `omittedSkills` 4種を重複除去。過去・残り0のACTIVEを除き、`CONTEXT_REQUIRED` 全体を注意対象にしない。
+- [画像](../app/e7-sprites-v59.js)の `imageName` → `costume` は `COSTUME_BASE` に限定し、タマザラシのリースを共通の帽子より先に判定。`icon` の `data-costume` → [共通CSS](../app/e7-pokemon-detail-shared-v81.css)の `::after` で右下12/16/20px。画像URLは `spriteUrl`、読み上げは `accessibleName`。
+- [関連回帰](../tests/maintenance37.test.cjs)の `M38 17 physical forms`、`M38 all 86`、`M38 legal levels`、`M38 costume spelling`、`M38 review warnings`、`M38 six costumes`、`M38 costume backgrounds` と [F6更新試験](../tests/preview_browser_f6_release.py) を参照。
+
 ### [保守37の追加対象と索引](MAINTENANCE_37_COMPLETION_20261226.md)
 
 - [固定原典](../f1/f1-b-target-source-v1.json)の `targets` と追加系統を区別。F1合法性の `norm` → 非公開 `additionalByName` → `additionalForm` でフォームを解決。追加内の空名・重複は構築時、固定原典との衝突は `validateSource` で拒否。`auditBuild` から進化回数・残り、食材枠、スキル上限を追う。きのみ・タイプはマスター、時間・所持は基礎率と詳細・編成の両経路を照合する。
