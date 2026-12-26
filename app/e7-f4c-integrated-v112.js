@@ -360,7 +360,7 @@ function realAvatar(i,rows=data?.privateBoxRows,canInspect=null){
   root.PokeE7PokemonDetail?.tone(item.pokemon)||'#8ca3b8');
  if(root.PokeSprite)btn.innerHTML=root.PokeSprite.icon(item);
  else btn.textContent=item.pokemon.slice(0,2);
- btn.setAttribute('aria-label',(item.nickname||item.pokemon)+'のステータス');
+ btn.setAttribute('aria-label',(root.PokeSprite?.accessibleName(item)||item.pokemon)+'のステータス');
  btn.addEventListener('click',()=>{
   if(canInspect&&!canInspect()){sleepNotice('ボックスが変更されました。開き直してください。');return;}
   showDetail(item);
@@ -1617,13 +1617,13 @@ function drawEditor(){
   const on=editPicks.includes(i),entry=textNode('div',undefined,'pick');
   entry.dataset.selected=String(on);
   const pic=textNode('button',undefined,'pick-status sprite-stage');
-  pic.type='button';pic.setAttribute('aria-label',label(i,s.c.privateBoxRows)+'の個体詳細');
+  pic.type='button';pic.setAttribute('aria-label',(root.PokeSprite?.accessibleName(item)||item.pokemon)+'の個体詳細');
   pic.innerHTML=root.PokeSprite?.icon(item)||item.pokemon.slice(0,1);
   pic.addEventListener('click',()=>{if(sleepCurrent())showDetail(item);else sleepNotice('ボックスが変更されました。開き直してください。');});
   const choose=textNode('button',undefined,'pick-select');
   choose.type='button';choose.dataset.id=String(i);
   choose.setAttribute('aria-pressed',String(on));
-  choose.setAttribute('aria-label',label(i,s.c.privateBoxRows)+(on?'を選択解除':'を選択'));
+  choose.setAttribute('aria-label',(root.PokeSprite?.accessibleName(item)||item.pokemon)+(on?'を選択解除':'を選択'));
   choose.disabled=!on&&(editPicks.length>=5||!s.eligible?.has(i));
   const meta=textNode('span',undefined,'pick-meta');
   meta.append(textNode('span','Lv.'+item.level,'pick-level'),
