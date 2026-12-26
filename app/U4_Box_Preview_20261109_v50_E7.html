@@ -282,7 +282,7 @@ html{scroll-padding-bottom:90px}
    const lv=document.createElement('div');lv.className='box-level';lv.textContent='Lv. '+item.level;
    const icon=document.createElement('button');icon.type='button';icon.className='box-avatar';
    const name=item.nickname||item.pokemon;
-   icon.setAttribute('aria-label',name+'の個体詳細を開く');icon.title=name+' / '+item.pokemon;
+   icon.setAttribute('aria-label',PokeSprite.accessibleName(item)+'の個体詳細を開く');icon.title=name+' / '+item.pokemon;
    icon.innerHTML=PokeSprite.icon(item);
    icon.style.setProperty('--tone',E7BoxDetail.tone(item));
    icon.addEventListener('click',()=>openDetail(index));

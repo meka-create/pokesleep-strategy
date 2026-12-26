@@ -7,7 +7,7 @@ if(root.__e7ScreenPending&&!root.__e7PlanMounted)return;
 const doc=root.document,q=id=>doc.getElementById(id);
 const store=root.PokeF4CRealStoreV112,mid=root.PokeF5MidweekV119;
 const specialTeamHint='特別なポケモンは原則1匹までです。ラティアスとラティオスは各1匹ずつ同時に編成できます。';
-const generation='v210/2',reloadMessage='更新を確認できません。すべての作戦室を閉じてから開き直してください。';
+const generation='v211/2',reloadMessage='更新を確認できません。すべての作戦室を閉じてから開き直してください。';
 if(![store,mid,root.PokeCollection,root.PokeF4CAutoV112,root.PokeM1LiteEnergyV128]
  .every(api=>api?.generation===generation)||
  root.frameElement?.id==='view-plan'&&root.parent.strategyGeneration!==generation){
@@ -360,7 +360,7 @@ function realAvatar(i,rows=data?.privateBoxRows,canInspect=null){
   root.PokeE7PokemonDetail?.tone(item.pokemon)||'#8ca3b8');
  if(root.PokeSprite)btn.innerHTML=root.PokeSprite.icon(item);
  else btn.textContent=item.pokemon.slice(0,2);
- btn.setAttribute('aria-label',(item.nickname||item.pokemon)+'のステータス');
+ btn.setAttribute('aria-label',(root.PokeSprite?.accessibleName(item)||item.pokemon)+'のステータス');
  btn.addEventListener('click',()=>{
   if(canInspect&&!canInspect()){sleepNotice('ボックスが変更されました。開き直してください。');return;}
   showDetail(item);
@@ -620,6 +620,26 @@ function drawAdoptedEnergy(){
  if(ready&&forecastExpanded)drawEnergy(panel,plan.plan);
  else{panel.hidden=true;panel.replaceChildren();}
 }
+// Resolve once against the proposal's verified Box, never the current Box at redraw.
+const omittedSkills=new Map([
+ ['Charge Strength S (Stockpile)','たくわえる'],['Skill Copy (Transform)','へんしん'],
+ ['Metronome','ゆびをふる'],['Skill Copy (Mimic)','ものまね']
+]);
+let draftOmissions=[];
+function selectedOmissions(slots,rows,snapshot,legal){
+ const selected=new Set(),codes=new Set();
+ for(const slot of slots){
+  if(slot.windowPhase==='PAST_FORECAST_ONLY'||
+     (slot.windowPhase==='ACTIVE_REMAINDER'&&!(slot.remainingHours>0)))continue;
+  for(const id of slot.team)selected.add(id);
+ }
+ for(const id of selected){
+  const name=legal.speciesName(rows[Number(id.slice(1))]?.pokemon);
+  const form=legal.additionalForm(name)||snapshot.targets.find(t=>t.name===name);
+  codes.add(form?.sourceProfile.mainSkill);
+ }
+ return [...omittedSkills.keys()].filter(code=>codes.has(code));
+}
 function drawReview(){
  if(!draft)return;
  const note=q('review-dialog')?.querySelector('.review-note');
@@ -629,10 +649,8 @@ function drawReview(){
  if(note&&draft.slots.some(slot=>slot.slot==='sleep'&&
   slot.team.some(id=>deps.legal.norm(itemAt(Number(id.slice(1)))?.pokemon)==='ダークライ')))
   note.append(textNode('p','ダークライのげんき低下は未評価','forecast-warning'));
- const unmodeled={'フワライド':'たくわえる','メタモン':'へんしん','トゲキッス':'ゆびをふる'};
- const present=new Set(draft.slots.flatMap(slot=>slot.team.map(id=>
-  unmodeled[deps.legal.norm(itemAt(Number(id.slice(1)))?.pokemon)])).filter(Boolean));
- if(note&&present.size)note.append(textNode('p',[...present].join('・')+'は予測に未反映','forecast-warning'));
+ if(note&&draftOmissions.length)note.append(textNode('p',
+  draftOmissions.map(code=>omittedSkills.get(code)).join('・')+'は予測に未反映','forecast-warning'));
  const adopt=q('review-adopt');
  adopt.disabled=false;
  adopt.textContent=draft.eventOmissions?.length?'未反映の補正を了承して採用':'この作戦を採用';
@@ -1399,6 +1417,7 @@ async function propose(){
    }
   }
   draftPlanRaw=localStorage.getItem(store.key('plan',c.weekStart,c.eventId));
+  draftOmissions=selectedOmissions(result.slots,c.privateBoxRows,mods.snapshot,deps.legal);
   reviewed=inputs;draftFingerprint=fingerprint;draft=result;
   reviewDay=during?Math.max(0,result.slots[result.anchorIndex].day):0;
   drawReview();
@@ -1598,13 +1617,13 @@ function drawEditor(){
   const on=editPicks.includes(i),entry=textNode('div',undefined,'pick');
   entry.dataset.selected=String(on);
   const pic=textNode('button',undefined,'pick-status sprite-stage');
-  pic.type='button';pic.setAttribute('aria-label',label(i,s.c.privateBoxRows)+'の個体詳細');
+  pic.type='button';pic.setAttribute('aria-label',(root.PokeSprite?.accessibleName(item)||item.pokemon)+'の個体詳細');
   pic.innerHTML=root.PokeSprite?.icon(item)||item.pokemon.slice(0,1);
   pic.addEventListener('click',()=>{if(sleepCurrent())showDetail(item);else sleepNotice('ボックスが変更されました。開き直してください。');});
   const choose=textNode('button',undefined,'pick-select');
   choose.type='button';choose.dataset.id=String(i);
   choose.setAttribute('aria-pressed',String(on));
-  choose.setAttribute('aria-label',label(i,s.c.privateBoxRows)+(on?'を選択解除':'を選択'));
+  choose.setAttribute('aria-label',(root.PokeSprite?.accessibleName(item)||item.pokemon)+(on?'を選択解除':'を選択'));
   choose.disabled=!on&&(editPicks.length>=5||!s.eligible?.has(i));
   const meta=textNode('span',undefined,'pick-meta');
   meta.append(textNode('span','Lv.'+item.level,'pick-level'),

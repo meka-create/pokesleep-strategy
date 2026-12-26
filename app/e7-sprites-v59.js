@@ -27,8 +27,22 @@
     for(const entry of entries)if(entry.isIntersecting){observer.unobserve(entry.target);enqueue(entry.target);}
    },{rootMargin:'220px 0px'}):null;
  const safe=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ function imageName(p){
+  return String(p?.pokemon||'').normalize('NFKC').replace(/\s*\(/g,' (').trim();
+ }
+ function costume(p){
+  const name=imageName(p);
+  if(!COSTUME_BASE.has(name))return '';
+  if(name.endsWith('(ハロウィン)'))return 'pumpkin';
+  if(name.endsWith('(ホリデー)'))return 'hat';
+  return name.endsWith('(キャプテン)')?'anchor':'';
+ }
+ function accessibleName(p){
+  const label=p.nickname||p.pokemon;
+  return p.nickname&&costume(p)&&!label.includes(p.pokemon)?label+'、'+p.pokemon:label;
+ }
  function spriteUrl(p){
-  const name=String(p?.pokemon||'').normalize('NFKC').replace(/\s*\(/g,' (').trim();
+  const name=imageName(p);
   const id=name.includes('(')?(VARIANTS.get(name)||
     (COSTUME_BASE.has(name)?species.get(COSTUME_BASE.get(name)):undefined)):species.get(name);
   if(!Number.isInteger(id)||id<1)return '';
@@ -36,7 +50,9 @@
  }
  function icon(p){
   const url=spriteUrl(p),fallback=safe(String(p?.pokemon||'?').slice(0,1));
-  return '<span class="poke-art'+(url?'':' is-fallback')+'">'+
+  const mark=costume(p);
+  return '<span class="poke-art'+(url?'':' is-fallback')+'"'+
+    (mark?' data-costume="'+mark+'"':'')+'>'+
     (url?'<img data-sprite-url="'+url+'" alt="" decoding="async" referrerpolicy="no-referrer">':'')+
     '<span class="poke-art-fallback" aria-hidden="true">'+fallback+'</span></span>';
  }
@@ -155,5 +171,5 @@
    if(observer)observer.observe(img);else enqueue(img);
   }
  }
- root.PokeSprite={icon,enhance,spriteUrl};
+ root.PokeSprite={icon,enhance,spriteUrl,accessibleName};
 })(window);

@@ -38,7 +38,7 @@
  ]);
  const METEOR='Berry Burst (Draco Meteor)';
  const CONTEXTUAL=new Set([METEOR,'Charge Strength S (Stockpile)','Metronome',
-  'Skill Copy (Transform)','Versatile']);
+  'Skill Copy (Transform)','Skill Copy (Mimic)','Versatile']);
  const SPECIFIC_UNIT=Object.freeze({
   'Charge Energy S':'SELF_ENERGY_POINTS',
   'Energizing Cheer S':'TARGET_ENERGY_POINTS',
@@ -58,7 +58,7 @@
  const fail=code=>Object.assign(new Error('F1-C skill values: '+code),{code});
  const maxLevel=skill=>{
   if(CONTEXTUAL.has(skill)&&skill==='Versatile')return 8;
-  if(skill==='Dream Shard Magnet S (Random)')return 8;
+  if(skill==='Dream Shard Magnet S'||skill==='Dream Shard Magnet S (Random)')return 8;
   if(skill==='Helper Boost'||['Charge Energy S','Energizing Cheer S',
     'Energizing Cheer S (Heal Pulse)','Energy for Everyone S',
     'Energy for Everyone S (Berry Juice)','Tasty Chance S',
@@ -94,6 +94,8 @@
    throw fail('OPTIONS');
   const bonus=options.fieldBonusPercent??0;
   if(!Number.isFinite(bonus)||bonus<0||bonus>100)throw fail('FIELD_BONUS');
+  // Known non-energy skill. No shard quantity is needed for production or ranking.
+  if(skill==='Dream Shard Magnet S')return output(skill,level,'NON_ENERGY',null,null);
   if(CONTEXTUAL.has(skill))return output(skill,level,'CONTEXT_REQUIRED',null,null,
    [skill==='Versatile'?'MEW_SELECTED_SKILL_AND_CHANCE':'SKILL_STATE_OR_TARGET_REQUIRED']);
   if(skill==='Helper Boost'){
