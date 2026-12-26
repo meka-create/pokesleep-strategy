@@ -544,6 +544,55 @@
  family("ice","Ingredients","Charge Energy S","げんきチャージS",[{"name":"potato","c1":2,"c2":5,"c3":7},{"name":"sausage","c2":5,"c3":9},{"name":"pumpkin","c3":4}],[
    ["アルクジラ","Cetoddle",974,0,1,5100,22.3,4.2,12],
    ["ハルクジラ","Cetitan",975,1,0,2800,20.9,4.2,25]
+ ]),
+ // M38: nitoyon/pokesleep-tool b5ef00fdb1a04dfc30dc9a810b9673d915e0008b (MIT)
+ // pokemon.json da9ddc01, ja/pokemons eaa451bc, ja/skills 137f826c.
+ // 25 and 133: Halloween2 differs from Halloween only in name, form and arrival.
+ // Same exported name and stats per species. Never infer year or collapse Box rows.
+ // 25 Holiday
+ family("electric","Skills","Dream Shard Magnet S","ゆめのかけらゲットS",[{"name":"apple","c1":1,"c2":2,"c3":4},{"name":"ginger","c2":2,"c3":3},{"name":"egg","c3":3}],[
+   ["ピカチュウ (ホリデー)","Pikachu (Holiday)",25,-1,0,2500,13.1,4.2,20]
+ ]),
+ // 52
+ family("normal","Skills","Dream Shard Magnet S","ゆめのかけらゲットS",[{"name":"milk","c1":1,"c2":2,"c3":4},{"name":"sausage","c2":2,"c3":3}],[
+   ["ニャース","Meowth",52,0,1,4400,16.3,4.2,9],
+   ["ペルシアン","Persian",53,1,0,2800,16.9,4.4,12]
+ ]),
+ // 133 Holiday
+ family("normal","Berries","Dream Shard Magnet S","ゆめのかけらゲットS",[{"name":"milk","c1":1,"c2":2,"c3":4},{"name":"cacao","c2":1,"c3":2},{"name":"sausage","c3":3}],[
+   ["イーブイ (ホリデー)","Eevee (Holiday)",133,-1,0,3100,15.6,3.2,20]
+ ]),
+ // 447
+ family("fighting","Skills","Dream Shard Magnet S","ゆめのかけらゲットS",[{"name":"oil","c1":1,"c2":2,"c3":4},{"name":"potato","c2":2,"c3":4},{"name":"egg","c3":4}],[
+   ["リオル","Riolu",447,0,1,4200,12.6,3.8,9]
+ ]),
+ // 173
+ family("fairy","Berries","Metronome","ゆびをふる",[{"name":"apple","c1":1,"c2":2,"c3":4},{"name":"honey","c2":2,"c3":3},{"name":"soy","c3":3}],[
+   ["ピィ","Cleffa",173,0,2,5600,16.4,3.4,10],
+   ["ピッピ","Clefairy",35,1,1,4000,16.8,3.6,16],
+   ["ピクシー","Clefable",36,2,0,2800,16.8,4,24]
+ ]),
+ // 175
+ family("fairy","Skills","Metronome","ゆびをふる",[{"name":"egg","c1":1,"c2":2,"c3":4},{"name":"ginger","c2":2,"c3":4},{"name":"cacao","c3":3}],[
+   ["トゲピー","Togepi",175,0,2,4800,15.1,4.9,8],
+   ["トゲチック","Togetic",176,1,1,3800,16.3,5.6,10]
+ ]),
+ // 439
+ family("psychic","Ingredients","Skill Copy (Mimic)","ものまね (スキルコピー)",[{"name":"tomato","c1":2,"c2":5,"c3":7},{"name":"potato","c2":4,"c3":6},{"name":"leek","c3":4}],[
+   ["マネネ","Mime Jr.",439,0,1,4300,20.1,3.2,10],
+   ["バリヤード","Mr. Mime",122,1,0,2800,21.6,3.9,17]
+ ]),
+ // 425
+ family("ghost","Skills","Charge Strength S (Stockpile)","たくわえる (エナジーチャージS)",[{"name":"corn","c1":1,"c2":2,"c3":4},{"name":"oil","c2":3,"c3":4},{"name":"potato","c3":4}],[
+   ["フワンテ","Drifloon",425,0,1,4800,13.7,7.1,9]
+ ]),
+ // 25 Halloween
+ family("electric","Berries","Charge Strength S (Random)","エナジーチャージS (ランダム)",[{"name":"apple","c1":1,"c2":2,"c3":4},{"name":"ginger","c2":2,"c3":3},{"name":"egg","c3":3}],[
+   ["ピカチュウ (ハロウィン)","Pikachu (Halloween)",25,-1,0,2500,21.8,2.8,18]
+ ]),
+ // 133 Halloween
+ family("normal","Skills","Ingredient Magnet S","食材ゲットS",[{"name":"pumpkin","c1":1,"c2":2,"c3":4},{"name":"cacao","c2":4,"c3":6},{"name":"milk","c3":9}],[
+   ["イーブイ (ハロウィン)","Eevee (Halloween)",133,-1,0,3200,12,4.6,18]
  ])
  ]);
  // Private, built once per realm. Keep validating every snapshot against it.
