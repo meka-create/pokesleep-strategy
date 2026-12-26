@@ -56,6 +56,15 @@
  });
  const SLOTS=Object.freeze(['lv10','lv25','lv50','lv70','lv80']);
  const norm=s=>typeof s==='string'?s.normalize('NFKC').trim().replace(/\s+/gu,' '):'';
+ // Lookup only. Keep CSV, saved rows, identity digests and non-species dictionaries intact.
+ const costumes=new Map([
+  'ピカチュウ (ホリデー)','ピカチュウ (ハロウィン)','ピカチュウ (キャプテン)',
+  'イーブイ (ホリデー)','イーブイ (ハロウィン)','タマザラシ (ホリデー)'
+ ].map(name=>[name.replace(' (','('),name]));
+ function speciesName(value){
+  const key=norm(value);
+  return costumes.get(key)||key;
+ }
  const empty=v=>v===null||v===undefined||norm(v)===''||norm(v)==='-';
  const error=(code)=>Object.assign(new Error('F1-B source snapshot validation failed: '+code),{code});
  const freezeArray=a=>Object.freeze(a.slice());
@@ -598,12 +607,12 @@
  // Private, built once per realm. Keep validating every snapshot against it.
  const additionalByName=new Map();
  for(const family of ADDITIONAL_FAMILIES)for(const form of family){
-  const key=norm(form.name);
+  const key=speciesName(form.name);
   if(!key||additionalByName.has(key))throw error('ADDITIONAL_FORM_NAME');
   additionalByName.set(key,form);
  }
  function additionalForm(name){
-  const key=norm(name);
+  const key=speciesName(name);
   return additionalByName.get(key)||null;
  }
  function validateSource(snapshot){
@@ -630,7 +639,7 @@
   }
   const byName=new Map(),bySource=new Set();
   for(const target of snapshot.targets){
-   const n=norm(target?.name),p=target?.sourceProfile;
+   const n=speciesName(target?.name),p=target?.sourceProfile;
    if(!n||byName.has(n)||additionalByName.has(n)||!norm(target?.upstreamName)||
       bySource.has(target.upstreamName)||!Number.isInteger(target?.pokedexId)||
       target.pokedexId<=0||target.status!=='SOURCE_MAPPED_CALCULATION_BLOCKED'||
@@ -673,7 +682,7 @@
  function auditBuild(row,snapshot){
   const targets=validateSource(snapshot);
   if(!row||typeof row!=='object'||Array.isArray(row))throw error('INDIVIDUAL');
-  const name=norm(row.pokemon),t=targets.get(name)||additionalForm(name);
+  const name=speciesName(row.pokemon),t=targets.get(name)||additionalForm(name);
   if(!t)return Object.freeze({speciesForm:name||null,inScope:false,
    status:'OUTSIDE_SCOPE',reasons:freezeArray(['OUTSIDE_F1_SCOPE']),calculation:'BLOCKED'});
   const dict=snapshot.dictionaries,foods=[],subs=[],reasons=[];
@@ -761,6 +770,6 @@
    calculation:'BLOCKED',userRowsRetained:false
   });
  }
- return Object.freeze({PIN,norm,SUBSKILL_KEYS,MEW_SKILL_KEYS,MEW_RATES,mewSelection,SPECIAL_FOODS,
+ return Object.freeze({PIN,norm,speciesName,SUBSKILL_KEYS,MEW_SKILL_KEYS,MEW_RATES,mewSelection,SPECIAL_FOODS,
   ADDITIONAL_FAMILIES,additionalForm,validateSource,auditBuild,auditRoster});
 });

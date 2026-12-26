@@ -51,7 +51,7 @@
    const results=[];let unsupported=0,invalid=0;
    for(let idx=0;idx<input.items.length;idx++){
     const row=input.items[idx];
-    const name=legal.norm(row?.pokemon);
+    const name=legal.speciesName(row?.pokemon);
     const target=names.get(name)||legal.additionalForm(name);
     if(!target){unsupported++;continue;}
     // Stored Lv101–150 rows retain their original indices but cannot be evaluated.

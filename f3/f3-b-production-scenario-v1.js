@@ -72,7 +72,7 @@
    for(let i=0;i<input.items.length;i++){
     if(rankIngredients&&input.excludedIndices?.has(i))continue;
     const row=input.items[i];
-    if(!row||(!identities.has(row.pokemon)&&!legal.additionalForm?.(row.pokemon))){unsupported++;continue;}
+    if(!row||(!identities.has(legal.speciesName(row.pokemon))&&!legal.additionalForm?.(row.pokemon))){unsupported++;continue;}
     const adapted=normalization(row);
     if(!adapted){excluded++;continue;}
     let rate;
