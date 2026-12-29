@@ -1,6 +1,16 @@
-# ポケスリ作戦室・正式ロードマップ（2026-12-26 JST）
+# ポケスリ作戦室・正式ロードマップ（2026-12-29 JST）
 
-**現行運用版・正式安定版はv212。直前の正式安定版はv210。** 6大工程はv200で6/6正式完了。保守22～33、35～37は正式完了。v211は公開後に衣装記号の改善を条件として安定版確定を保留した経過版。Android実機再受入3/3 PASSとユーザーの正式承認を受け、管理Workが2026年12月26日 JSTにv212を正式安定版に確定した。
+**現行運用版・正式安定版はv213。直前の正式安定版はv212。** Android実機の更新とデータ維持、連続再提案と操作性・速度、代替料理の鍋容量入力は本人受入3/3 PASS。本人承認を受け管理Work Localが確定。[保守39・統合総点検の完了記録](MAINTENANCE_39_V213_COMPLETION_20261229.md) ／ [正式公開先](https://meka-create.github.io/pokesleep-strategy/) ／ [製品PR #418](https://github.com/meka-create/pokesleep-strategy/pull/418)。
+
+正式製品は `0000f0244f54d9f2e63f8bd5cc635775009d2194`、tree `fb97b079425422a4ac9b2e20cb00a2f61b19e8b7`。管理統合後のmainと区別する。v213/2、collectionVersion 2、`pokesleep-strategy-root-v213`。必須90件2,288,682 bytes、SW込み91件2,295,577 bytes。製品PR・mainのfull各977/977、公開guard 5/5、実配信202/202。
+
+- 保守39 V6の18フォーム、S3の特別枠・終食後評価と鍋入力UI、S5のミュウ・コピー限定評価を採用。R1-M03完了。混在時の速度増・有限探索の候補落ち、EとQの逆転、表示差、性格の根拠待ち等は完了記録の条件で追跡する。
+- 保守40は調査・試作後、実用合格未達で評価方式見送り・正式管理クローズ済み。再開なし。部分固定再提案は本人が再要望した場合のみ検討。
+- 管理統合結果の独立確認と正式クローズ判定を待つ。クローズ後に管理Work更新③。保守41のリファクタリング・ローカルフォルダ整理は構想段階。いずれも未開始。
+
+### 前回の確定記録（[管理PR #417](https://github.com/meka-create/pokesleep-strategy/pull/417)時点。以下の版・数値は当時のもの）
+
+**当時の正式安定版はv212。直前の正式安定版はv210。** 6大工程はv200で6/6正式完了。保守22～33、35～37は正式完了。v211は公開後に衣装記号の改善を条件として安定版確定を保留した経過版。Android実機再受入3/3 PASSとユーザーの正式承認を受け、管理Workが2026年12月26日 JSTにv212を正式安定版に確定した。
 
 [正式公開先](https://meka-create.github.io/pokesleep-strategy/) ／ [製品PR #416](https://github.com/meka-create/pokesleep-strategy/pull/416) ／ [正式製品commit 0cc213c785ec1b82eb399bc66c3789347461e2d4](https://github.com/meka-create/pokesleep-strategy/commit/0cc213c785ec1b82eb399bc66c3789347461e2d4)。固定候補 `fedc492b8750ddf06e3d199a92d51f3e4e4bf298` と正式製品の共通treeは `b06437aecbdd7f6351aee3439a52e70dba72d839`。管理資料統合後のmainとは区別する。
 
@@ -38,7 +48,7 @@ application-version v212、実行世代 v212/2、collectionVersion 2。保存互
 
 [製品PR #415](https://github.com/meka-create/pokesleep-strategy/pull/415)で17フォームを15計算定義で追加。通常生産は保守37の固定母集団で242/260（約93.1%）に対応。特殊効果の完全評価率とは区別する。#416で衣装記号を食材アイコン調に改善。管理Workは38-G-R1-Eを正式完了とし、右下記号の統一感・視認性に関するM38-G-I01を解消・クローズ。未解決必須修正0件。
 
-保守38の最終精査・正式クローズ後に新しい管理Workへ移行し、残18フォームの対応を計画する。次回候補は保守39。未着手で実装方式は未確定。対象一覧・参照方針は[完了記録](MAINTENANCE_38_COMPLETION_20261226.md)を参照。
+保守38の[完了記録](MAINTENANCE_38_COMPLETION_20261226.md)に残した18フォームは[保守39](MAINTENANCE_39_V213_COMPLETION_20261229.md)で対応した。
 
 **検討・監視のみ**　M36-E-I01の複数タブ表示差、探索変更時のM36-E-I02低下例の再利用、正式CI全体・F6・保守27の所要時間。現時点でCI構成変更・専用高速化保守は不要。時間増加・時間切れ反復時に管理Workが再判断する。
 
