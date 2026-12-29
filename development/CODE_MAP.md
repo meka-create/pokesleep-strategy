@@ -21,6 +21,12 @@
 |BOX登録・CSV・詳細|[CSV](../app/e7-box-csv-v50.js) `parseBox`・`syncPlan` → U4 `validBox`。[取込試験](../tests/e7-box-csv-v50.test.cjs)|[詳細](../app/e7-box-individual-stats-v105.js) `calculate` と[編成](../f4/f4-f1b-roster-adapter-v1.js) `adapt` の補正を分ける。並び・重複変更は保存 `replaceBox` と台帳・本人性も確認|
 |メインスキル|[スキル値](../f1/f1-c-skill-values-v1.js) `skillValue` → [数値試験](../tests/f1-c-skill-values-v1.test.cjs)|全所持種、上限・丸めは保守26。発動分布は[ストック試験](../tests/f13-stock.test.cjs)、回収 `project`、F5 `directPerCast`、下の週間・残期間へ|
 
+### [保守39・統合総点検の採用範囲と制約](MAINTENANCE_39_V213_COMPLETION_20261229.md)
+
+- フォームと効果は[F1](../f1/f1-b-legal-build-v2.js)の `additionalForm` から[名簿](../f4/f4-f1b-roster-adapter-v1.js)の `adapt`、[回収](../f4/f4-collection-v197.js)の `project` へ。[主副の資格](../f4/f4-c-healer-policy-v100.js)と[探索](../f4/f4-c-healer-search-v100.js)を区別。[保守39試験](../tests/maintenance39.test.cjs)で性格・抽選・兼任・料理補助・ゾーンを追う。観測の保存と取消は[保存](../f4/f4-c-real-storage-v112.js)の `saveZone` と[週途中](../f5/f5-midweek-v119.js)を照合。
+- [週間提案](../f4/f4-c-auto-v112.js)では交代後の特別枠と候補制限の順を[限定修正試験](../tests/s3-limited.test.cjs)で確認。最終料理後は同試験と回収・週途中で参考額と袋を区別。代替料理の鍋入力は[U3](../app/U3_Strategy_UI_20261109_v50_E7.html)と[画面試験](../tests/phase5_alt.py)を参照。
+- ミュウはF1の `mewSelection`・`MEW_RATES` と[資格試験](../tests/f4-m4-v139-shard-mew.test.cjs)、コピーは回収の `copyDirect` と[同席評価試験](../tests/s5c.test.cjs)。[提案確認](../app/e7-f4c-integrated-v112.js)の `selectedOmissions` → `drawReview` と[画面回帰](../tests/preview_browser_f4c_v112.py)で対象枠を確認。下の保守38の定義数と注意対象は当時の範囲。
+
 ### [保守38の17フォームと衣装識別](MAINTENANCE_38_COMPLETION_20261226.md)
 
 - [F1合法性](../f1/f1-b-legal-build-v2.js)の `speciesName` は `norm` 後に `costumes` の6名称だけ空白省略を吸収。`additionalForm` から追加15定義へ。同種のHalloween／Halloween2だけ同一定義を参照し、年度や個体IDは推定しない。通常生産は上表の `adapt` へ。
