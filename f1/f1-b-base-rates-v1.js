@@ -80,7 +80,7 @@ function skillMax(skill){
   'Metronome','Skill Copy (Transform)','Skill Copy (Mimic)',
   'Ingredient Draw S','Ingredient Draw S (Super Luck)',
   'Ingredient Draw S (Hyper Cutter)','Cooking Assist S',
-  'Cooking Assist S (Bulk Up)','Cooking Advance S',
+  'Skillful Help S','Cooking Assist S (Bulk Up)','Cooking Advance S',
   'Cooking Advance S (Mystical Fire)'].includes(skill))return 7;
  return 6;
 }
@@ -120,8 +120,8 @@ function evaluate(row,snapshot,traits,options={}){
  const inverse=new Map(Object.entries(snapshot.dictionaries.natures).map(([code,jp])=>[legal.norm(jp),code]));
  const n=inverse.get(legal.norm(row.nature));if(!n)return block('NATURE_NOT_FOUND');
  if(row.mint&&neutral.includes(n))return block('MINT_ON_NEUTRAL_NATURE');
- // Toxicity form nature restrictions need dedicated verification to avoid false legality.
- if(t.upstreamName.startsWith('Toxtricity'))return block('TOXTRICITY_NATURE_FORM_UNMODELED');
+ // Explicit Toxtricity form is authoritative. auditBuild reports evolution
+ // conflicts separately. Mint changes stat modifiers only.
  const names=Object.entries(snapshot.dictionaries.subskills).map(([code,jp])=>[legal.norm(jp),code]);
  const fromJapanese=new Map(names);
  const active=KEYS.filter((_,i)=>row.level>=LEVELS[i])

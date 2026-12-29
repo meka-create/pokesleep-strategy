@@ -97,11 +97,11 @@ test('M37 150 source records grouped by ancestor and form, including partial lin
   'ad4c9189b4931454c6f4d85019055d05bcd2796dfa2350a2199daaa7a393010d');
  assert.equal(added.length,150);
  const all=[...snapshot.targets,...legal.ADDITIONAL_FAMILIES.flat()];
- for(const k of ['name','upstreamName'])assert.equal(new Set(all.map(t=>legal.norm(t[k]))).size,240);
+ for(const k of ['name','upstreamName'])assert.equal(new Set(all.map(t=>legal.norm(t[k]))).size,258);
  assert.equal(legal.validateSource(snapshot).size,66);
 });
 test('M37 display master, skill and evolution fields agree for each addition',()=>{
- assert.equal(new Set(master.species.map(m=>m.name)).size,254);
+ assert.equal(new Set(master.species.map(m=>m.name)).size,258);
  for(const t of added){
   const m=master.species.find(m=>m.name===t.name),p=t.sourceProfile;
   assert.deepEqual([m.id,m.english,m.type,m.specialty,m.skill,m.skillName,m.frequency,m.carryLimit,
@@ -144,9 +144,12 @@ test('M37 all 886 legal ingredient combinations reach the roster with correct qu
  }
  assert.equal(count,886);
 });
-test('Remaining 18 unapproved forms and Night Cap stay outside calculation',async()=>{
- const excluded=['ガーディ (ヒスイ)','ウインディ (ヒスイ)','ミュウツー','ブラッキー','ヤミカラス','ヘラクロス','クチート','プラスル','マイナン',
-  'ムウマージ','ドンカラス','リオル (ホリデー)','ルカリオ','クレセリア','トゲデマル','ミミッキュ','ストリンダー (ハイ)','ストリンダー (ロー)','Pikachu (Low Key)'];
+test('Four C2 forms enter scope while Night Cap stays outside calculation',async()=>{
+ for(const pokemon of ['ミュウツー','ヘラクロス','ムウマージ','ミミッキュ']){
+  assert.equal(legal.auditBuild({pokemon},snapshot).inScope,true);
+  assert.notEqual((await host.PokeE7BoxStats.calculate({pokemon})).state,'OUT_OF_SCOPE');
+ }
+ const excluded=['Pikachu (Low Key)'];
  for(const pokemon of excluded){
   assert.equal(legal.auditBuild({pokemon},snapshot).inScope,false);
   assert.equal((await host.PokeE7BoxStats.calculate({pokemon})).state,'OUT_OF_SCOPE');
@@ -184,9 +187,9 @@ test('M37 roster qualification and production skills do not expand special eligi
   'Energizing Cheer S':5,'Ingredient Draw S':6,'Extra Helpful S':5,'Cooking Power-Up S':11,
   'Tasty Chance S':5,'Berry Burst':7,'Dream Shard Magnet S (Random)':4});
  const magnets=[...snapshot.targets,...legal.ADDITIONAL_FAMILIES.flat()].filter(t=>skills.isIngredientMagnet(t.sourceProfile.mainSkill));
- assert.equal(magnets.length,29);
+ assert.equal(magnets.length,32);
  for(const t of magnets)near(skills.ingredientMagnetReference(profile(row(t)),1,skills.averageIngredientEnergy(master,60)),
-  (t.name==='デリバード'?17:24)*229.04);
+  (t.name==='デリバード'?17:t.sourceProfile.mainSkill==='Ingredient Magnet S (Plus)'?18:24)*229.04);
 });
 
 test('M37 two choices, unlock boundaries, ribbon and trained forms',()=>{
@@ -314,10 +317,10 @@ test('M38 17 physical forms, 15 definitions and two year aliases, pinned upstrea
  assert.equal(require('node:crypto').createHash('sha256').update(JSON.stringify(records)).digest('hex'),
   'd33400bea5e30e6aeff0a5d15527433012f2f245f4914b81d1f514af49b51401');
  const all=[...snapshot.targets,...legal.ADDITIONAL_FAMILIES.flat()];
- assert.equal(new Set(all.map(t=>t.pokedexId)).size,225);
- assert.equal(new Set(all.map(t=>legal.speciesName(t.name))).size,240);
- assert.equal(legal.ADDITIONAL_FAMILIES.slice(87).length,10);
- assert.equal(master.species.length,254);
+ assert.equal(new Set(all.map(t=>t.pokedexId)).size,239);
+ assert.equal(new Set(all.map(t=>legal.speciesName(t.name))).size,258);
+ assert.equal(legal.ADDITIONAL_FAMILIES.slice(87,97).length,10);
+ assert.equal(master.species.length,258);
 });
 test('M38 all 86 legal ingredient combinations reach the roster with correct quantities',()=>{
  let count=0;
@@ -405,7 +408,7 @@ test('M38 costume spelling only affects lookup, including pinned Spheal and F3',
    assert.equal(JSON.stringify(y),raw);
   }
  }
- for(const bad of ['ロコン(アローラ)','ピカチュウ(ハロウィン2)','リオル(ホリデー)','イーブイ(キャプテン)'])
+ for(const bad of ['ロコン(アローラ)','ピカチュウ(ハロウィン2)','リオル(ホリデー2)','イーブイ(キャプテン)'])
   assert.equal(legal.additionalForm(bad),null);
  assert.equal(legal.norm('ピカチュウ（ホリデー）'),'ピカチュウ(ホリデー)');
 });
@@ -436,7 +439,7 @@ test('M38 costume backgrounds match the four approved transparent SVG originals'
   pumpkin:'8d9d25f851235894a7019f2a4482eb00102d9781c615dbcaa70b5e476e488528',
   hat:'75f5ea4a6d1687dc16048235cf267b363b5914d31c81bcbc8d5ae77a5c0662ce',
   anchor:'6b8cdfac64dc0cc222a28f000f70d2afc340d89fc9d91c8c218eebe43a3a76ec',
-  wreath:'b3329521b0a0410aef9147389958e249fb9f6a0feec1bd95dee1b6f045f6e478'
+  wreath:'64fba1c88a26ccecbe9008ab7d81d80b66f4be3e2cad84f42f1d03b379214d1a'
  };
  const matches=[...css.matchAll(/\.poke-art\[data-costume="(\w+)"\]::after\s*\{\s*background-image:url\("data:image\/svg\+xml,([^"]+)"\)/g)];
  assert.equal(matches.length,4);
@@ -453,11 +456,16 @@ test('M38 review warnings use selected profiles once and ignore past and expired
   .map(pokemon=>({pokemon,mainSkill:'ゆびをふる'}));
  const check=(...slots)=>Array.from(get(slots,rows,snapshot,legal));
  const team=rows.map((_,i)=>'p'+i);
- const expected=['Charge Strength S (Stockpile)','Skill Copy (Transform)','Metronome','Skill Copy (Mimic)'];
- assert.deepEqual(check({team}),expected);
- for(const [i,id] of [3,4,1,0].entries())assert.deepEqual(check({team:['p'+id]}),[expected[i]]);
+ const expected=['Charge Strength S (Stockpile)','Metronome','Skill Copy (Transform)','Skill Copy (Mimic)'];
+ assert.deepEqual(check({team}),[...expected,'mewOnly','mewCandy']);
+ for(const [i,id] of [3,1,4,0].entries())assert.deepEqual(check({team:['p'+id]}),[expected[i]]);
  assert.deepEqual(check({team,windowPhase:'PAST_FORECAST_ONLY'},{team,windowPhase:'ACTIVE_REMAINDER',remainingHours:0}),[]);
  assert.deepEqual(check({team:['p1','p2'],windowPhase:'ACTIVE_REMAINDER',remainingHours:.25},
-  {team:['p0'],windowPhase:'FUTURE_FORECAST'}),expected.slice(2));
- assert.deepEqual(check({team:team.slice(5,9)}),[]);
+  {team:['p0'],windowPhase:'FUTURE_FORECAST'}),[expected[1],expected[3]]);
+ assert.deepEqual(check({team:team.slice(5,9)}),['mewOnly','mewCandy']);
+ assert.deepEqual(check({team:['p5','p6','p8']}),[]);
+ rows[7].mainSkill='エナジーチャージM';
+ assert.deepEqual(check({team:['p7']}),['mewEstimate','mewCandy']);
+ rows[7].mainSkill='オールマイティー';
+ assert.deepEqual(check({team:['p7']}),[]);
 });

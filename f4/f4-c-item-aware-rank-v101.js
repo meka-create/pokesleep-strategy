@@ -137,6 +137,7 @@
     const guard=collection.guard(foods,recipes);
     const step=collection.engine(idMap,skillValues,m1?deps.m1Lite:null,deps.cookingSkills,
      input.bagCapacity,input.extraFoodStrength,input.fieldBonus,input.magnetMean);
+    let flow=null;
     let prior=[],berries=0,carry=0,skills=0,meals=0,criticalGain=0,
      extraTastyUnpriced=0,sneaky=0,forfeited=0,foodOverflow=0,
      blockedCooking=0,skillUnpriced=0,skillExpected=0,fullWindows=0;
@@ -146,7 +147,7 @@
     if(m1&&cooking.status!=='STATE_READY')return fail('M1_TASTY_STATE_INVALID');
     let potOdds=new Map([[input.openingPotExtra??0,1]]);
     let casts=0,ingredientAdded=0,potUsed=0,ingredientMissed=0,extraHelpBerry=0;
-    let magnetReference=0,magnetUnpriced=0;
+    let bonusReference=0,magnetReference=0,magnetUnpriced=0;
     let availableDraws=[];
 
     for(let i=0;i<timeline.windows.length;i++){
@@ -215,7 +216,10 @@
        if(!chance)continue;
        const outcome=deps.m1Lite.cook(cooking,lv70ById.get(alternative.id),
         input.fieldBonus,input.m1Event.dish,w.day,deps.cookingSkills);
-       const energy=outcome.energyExpected*chance;
+       const energy=potOdds.link&&potProbability(alternative)<1?
+         deps.m1Lite.conditionalMeal(potOdds,alternative.size,input.potCapacity,w.day,input.camp,foodProbability(alternative),
+          t=>deps.m1Lite.cook(t,lv70ById.get(alternative.id),input.fieldBonus,input.m1Event.dish,w.day,deps.cookingSkills)).meal:
+         outcome.energyExpected*chance;
        if(energy>best){best=energy;dish=alternative;}
       }
      }
@@ -249,6 +253,11 @@
         cooking=optimize?deps.m1Lite.mixTasty(cooking,outcome.state,chanceMeal):outcome.state;
         meal=outcome.energyExpected*chanceMeal;
         extra=outcome.criticalIncrementExpected*chanceMeal;
+        if(potOdds.link&&potChance<1){
+         const v=deps.m1Lite.conditionalMeal(potOdds,dish.size,input.potCapacity,w.day,input.camp,foodChance,
+          t=>deps.m1Lite.cook(t,lv70ById.get(dish.id),input.fieldBonus,input.m1Event.dish,w.day,deps.cookingSkills,extraEnergy));
+         cooking=v.tasty;meal=v.meal;extra=v.extra;
+        }
         if(optimize)potOdds=deps.m1Lite.spendPot(potOdds,dish.size,input.potCapacity,w.day===6,input.camp,potChance,foodChance);
        }else if(cookingMode){
         const outcome=deps.cookingSkills.cook(cooking,{
@@ -273,9 +282,10 @@
      const next=recipeMap.get(reserves?planned?.cookedRecipeId:planned?.recipeId);
      const feasible=odds=>next&&(optimize?deps.m1Lite.potProbability(odds,next.size,input.potCapacity,
       timeline.windows[i+1].day===6,input.camp)>0:next.size<=pot)?next:null;
-     const z=step(s.team,w,0,bag,held,cooking,potOdds,availableDraws,reserve,log,feasible);
+     const z=step(s.team,w,0,bag,held,cooking,potOdds,availableDraws,reserve,log,feasible,flow,true);
+     flow=z.flow;
      bag=z.stock;held=z.held;cooking=z.tasty;potOdds=z.potOdds;availableDraws=z.draws;
-     berries+=z.berry;skills+=z.skillEnergy;magnetReference+=z.magnetReference;
+     berries+=z.berry;skills+=z.skillEnergy;magnetReference+=z.magnetReference;bonusReference+=z.bonusReference;
      magnetUnpriced+=z.magnetUnpriced;
      const windowSneaky=z.detail.taps.reduce((n,t)=>n+t[2],0);
      sneaky+=windowSneaky;skillExpected=log.casts;
@@ -307,7 +317,7 @@
      directSkillEnergyExpected:R(skills),
      criticalEnergyExpected:R(criticalGain),
      energyExpected:R(meals+berries+sneaky+skills),
-     ingredientMagnetReferenceExpected:R(magnetReference),
+     bonusReference:R(bonusReference),ingredientMagnetReferenceExpected:R(magnetReference),
      ingredientMagnetUnpricedExpected:R(magnetUnpriced),
      carryBerryExcludedExpected:R(carry),
      sneakyBerryEnergyExpected:R(sneaky),
@@ -335,7 +345,7 @@
    const evaluated=[],reasons=[];
    let withoutExtras=null;
     const preferred=input.preferredRecipes??{},limits=input.preferredMealCounts??{};
-    const comparison=x=>x.energyExpected+(x.ingredientMagnetReferenceExpected||0);
+    const comparison=x=>x.energyExpected+(x.ingredientMagnetReferenceExpected||0)+(x.bonusReference||0);
     const compare=(a,b)=>(Object.keys(preferred).length?b.preferredAchieved-a.preferredAchieved:0)||
      comparison(b)-comparison(a)||a.skippedRecipesDueToStock-b.skippedRecipesDueToStock||
      a.candidateIndex-b.candidateIndex;
@@ -350,7 +360,7 @@
     for(const mode of modes){
      const original=simulate(candidate.finalists[i],mode);
      if(original.status!=='PROVISIONAL'){reasons.push(original.reason);continue;}
-     const baseline={energyExpected:original.energyExpected,ingredientMagnetReferenceExpected:original.ingredientMagnetReferenceExpected,preferredAchieved:preferredCount(original.slots),
+     const baseline={bonusReference:original.bonusReference,energyExpected:original.energyExpected,ingredientMagnetReferenceExpected:original.ingredientMagnetReferenceExpected,preferredAchieved:preferredCount(original.slots),
       skippedRecipesDueToStock:original.skippedRecipesDueToStock,candidateIndex:i};
      let result=original;
      if(fillers){

@@ -7,7 +7,7 @@ if(root.__e7ScreenPending&&!root.__e7PlanMounted)return;
 const doc=root.document,q=id=>doc.getElementById(id);
 const store=root.PokeF4CRealStoreV112,mid=root.PokeF5MidweekV119;
 const specialTeamHint='特別なポケモンは原則1匹までです。ラティアスとラティオスは各1匹ずつ同時に編成できます。';
-const generation='v212/2',reloadMessage='更新を確認できません。すべての作戦室を閉じてから開き直してください。';
+const generation='v213/2',reloadMessage='更新を確認できません。すべての作戦室を閉じてから開き直してください。';
 if(![store,mid,root.PokeCollection,root.PokeF4CAutoV112,root.PokeM1LiteEnergyV128]
  .every(api=>api?.generation===generation)||
  root.frameElement?.id==='view-plan'&&root.parent.strategyGeneration!==generation){
@@ -93,8 +93,58 @@ const selected=()=>val('pokesleep-strategy-u3-e3-v1:selected');
  }
  function skillScope(c){
   return c?.status==='CONTEXT_READY'&&['BEFORE','DURING'].includes(c.clock?.phase)?JSON.stringify([c.weekStart,c.eventId,
-   c.inventoryRevision,c.inventorySavedAt,c.inventoryValues,c.conditionRevision,c.clock?.phase,
+   c.zone?.revision,c.inventoryRevision,c.inventorySavedAt,c.inventoryValues,c.conditionRevision,c.clock?.phase,
    c.clock.phase==='DURING'?store.skillMealPeriod(c.clock.asOf):null]):null;
+ }
+ function buildZone(popup){
+  const label=doc.createElement('label');
+  label.id='m5-zone';label.className='m5-pot-row';
+  label.innerHTML='きのみゾーン<span class="m5-pot-amount"><input id="m5-zone-value" type="text" inputmode="decimal" placeholder="自動">%</span>';
+  const input=label.querySelector('input');
+  let dirty=false,undo=null;
+  function fill(c){
+   const mew=i=>deps.legal.speciesName(c.privateBoxRows[i]?.pokemon)==='ミュウツー';
+   const present=w=>w.energyForecast?.timeline?.some(r=>r[2]===150);
+   const used=plan?.plan?.slots.some(present)||plan?.plan?.anchorEffects?.flow?.zone||draft?.slots.some(present);
+   const candidate=()=>eligibleIndices.size&&[...eligibleIndices].some(i=>mew(i)&&(!bound?.excludedIndices.has(i)||
+    !c.autoSleep&&futureDays(c).some(d=>sleep?.[d]?.includes(i))));
+   if(!(c.zone||used||candidate())){label.remove();dirty=false;return;}
+   if(!label.parentNode)popup.insertBefore(label,popup.querySelector('[role=alert]'));
+   input.disabled=c.clock.phase!=='DURING';
+   if(!dirty)input.value=c.zone?.value==null?'':String(c.zone.value/10);
+  }
+  function commit(explicit=false,revert=false){
+   if(!label.parentNode||input.disabled||!dirty&&!explicit)return true;
+   const c=ctx(),field=skillField;
+   if(pending||popup.hidden||!field.scope||field.scope!==skillScope(c)){
+    dirty=false;showSkills(c,false);void synchronize(true);return false;
+   }
+   // An empty edit on blur keeps the previous observation. Only Enter
+   // on an empty field explicitly ends it, including an automatic stay.
+   if(!explicit&&input.value===''){dirty=false;fill(c);return true;}
+   const clear=input.value==='';
+   const r=revert?undo.restore(c):store.saveZone(localStorage,c,input.value,c.zone?.revision??null,clear);
+   if(r.status!=='SAVED'){
+    field.issue.textContent=!clear&&store.parseZone(input.value)===null?'0〜24%を小数1桁以内で入力してください。':
+     '在庫を保存し直し、画面を更新してください。';
+    field.issue.hidden=false;return false;
+   }
+   const next={...c,zone:r.zone};
+   field.scope=skillScope(next);
+   undo=revert?null:{scope:field.scope,restore:r.undo};
+   dirty=false;field.issue.hidden=true;fill(next);void synchronize(true);return true;
+  }
+  input.addEventListener('input',()=>{dirty=true;skillField.refused=false;});
+  input.addEventListener('change',()=>{if(!popup.hidden&&!skillField.refused)commit();});
+  input.addEventListener('keydown',e=>{
+   if(e.isComposing)return;
+   if(e.key==='Escape'){dirty=false;skillField.issue.hidden=true;return;}
+   const revert=!dirty&&(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'&&undo?.scope===skillField.scope;
+   if(e.key!=='Enter'&&!revert)return;
+   e.preventDefault();
+   if(commit(true,revert))closeSkills(skillField);
+  });
+  return {fill,commit,cancel(){dirty=false;}};
  }
  function buildSkillField(){
   const wrap=doc.createElement('div'),button=doc.createElement('button');
@@ -131,7 +181,7 @@ const selected=()=>val('pokesleep-strategy-u3-e3-v1:selected');
   issue.setAttribute('role','alert');issue.hidden=true;
   issue.style.cssText='margin:4px 0 0;color:#ffb5b5;max-width:190px;white-space:normal';
   popup.append(issue);
-  const field={wrap,button,popup,inputs,actualHint,scope:null,dirty:new Set(),issue};
+  const field={zone:buildZone(popup),wrap,button,popup,inputs,actualHint,scope:null,dirty:new Set(),issue};
   // Preserve the pointer gesture's close intent across input blur/change.
   // A stale edit can close the popup before the button's click is dispatched.
   let pointerWasOpen=false;
@@ -171,12 +221,14 @@ const selected=()=>val('pokesleep-strategy-u3-e3-v1:selected');
   return field;
  }
  function closeSkills(field){
+  field.zone.cancel();
   field.popup.hidden=true;field.button.setAttribute('aria-expanded','false');
  }
  function fillSkills(field,c){
   const values=store.readSkills(localStorage,c);
   const actual=c.clock.phase==='DURING';
   field.actualHint.hidden=!actual;
+  field.zone.fill(c);
   for(const [key,input] of Object.entries(field.inputs)){
    input.required=!actual;
    input.placeholder=actual?'自動':'';
@@ -193,6 +245,7 @@ const selected=()=>val('pokesleep-strategy-u3-e3-v1:selected');
   closeSkills(field);
  }
  function commitSkills(field,keys){
+  if(!field.zone.commit())return false;
   const c=ctx();
   if(field.wrap.hidden||!field.scope||field.scope!==skillScope(c)){
    showSkills(c,false);void synchronize(true);return false;
@@ -252,7 +305,12 @@ const ctx=(storage=localStorage)=>{
  // lightweight planner: the 04:00-07:30 boundary is always unobserved.
  const opening=store.readSkills(localStorage,c);
  const prep=store.readSkills(localStorage,{...c,clock:{phase:'BEFORE'}});
- return {...c,previousCarryRevision:null,
+ let zone=null;
+ try{
+  if(c.clock.phase==='DURING')zone=store.readZone(storage,c);
+  if(zone&&zone.field!==c.fields.field)zone={...zone,value:null};
+ }catch{return {status:'BLOCKED',reason:'ZONE_INVALID',message:'きのみゾーンの保存データを確認できません。'};}
+ return {...c,zone,previousCarryRevision:null,
   preparationSkillBasis:store.preparationSkillBasis(prep),
   openingPotExtra:opening.potExtra,
   openingTastyExtra:opening.tastyExtra,
@@ -622,8 +680,15 @@ function drawAdoptedEnergy(){
 }
 // Resolve once against the proposal's verified Box, never the current Box at redraw.
 const omittedSkills=new Map([
- ['Charge Strength S (Stockpile)','たくわえる'],['Skill Copy (Transform)','へんしん'],
- ['Metronome','ゆびをふる'],['Skill Copy (Mimic)','ものまね']
+ ['Skillful Help S','おてつだいカバーの追加発動（一部は編成比較のみ、連鎖・未消化分）'],
+ ['Energizing Cheer S (Nuzzle)','ほっぺすりすりの回復と追加発動（一部は編成比較のみ、連鎖・未消化分）'],
+ ['Cooking Power-Up S (Minus)','マイナスの単体回復'],
+ ['Charge Energy S (Moonlight)','つきのひかりの自己・単体回復'],
+ ['Charge Strength S (Stockpile)','たくわえる'],['Metronome','ゆびをふる'],
+ ['Skill Copy (Transform)','へんしんはエナジーチャージS（ランダム含む）・Mの直接分のみ'],
+ ['Skill Copy (Mimic)','ものまねはエナジーチャージS（ランダム含む）・Mの直接分のみ'],
+ ['mewOnly','ミュウは通常生産のみ'],['mewEstimate','ミュウの発動率は共通推定4%（補正前）'],
+ ['mewCandy','ミュウのアメは未反映']
 ]);
 let draftOmissions=[];
 function selectedOmissions(slots,rows,snapshot,legal){
@@ -636,7 +701,14 @@ function selectedOmissions(slots,rows,snapshot,legal){
  for(const id of selected){
   const name=legal.speciesName(rows[Number(id.slice(1))]?.pokemon);
   const form=legal.additionalForm(name)||snapshot.targets.find(t=>t.name===name);
-  codes.add(form?.sourceProfile.mainSkill);
+  if(name==='ミュウ'){
+   const key=legal.mewSelection(rows[Number(id.slice(1))]?.mainSkill,snapshot.dictionaries);
+   if(key){
+    codes.add('mewCandy');
+    if(legal.MEW_RATES[key]===null)codes.add('mewOnly');
+    if(legal.MEW_RATES[key]===.04)codes.add('mewEstimate');
+   }
+  }else codes.add(form?.sourceProfile.mainSkill);
  }
  return [...omittedSkills.keys()].filter(code=>codes.has(code));
 }
@@ -650,7 +722,8 @@ function drawReview(){
   slot.team.some(id=>deps.legal.norm(itemAt(Number(id.slice(1)))?.pokemon)==='ダークライ')))
   note.append(textNode('p','ダークライのげんき低下は未評価','forecast-warning'));
  if(note&&draftOmissions.length)note.append(textNode('p',
-  draftOmissions.map(code=>omittedSkills.get(code)).join('・')+'は予測に未反映','forecast-warning'));
+  draftOmissions.map(code=>omittedSkills.get(code)+
+   (code.startsWith('Skill Copy')||code.startsWith('mew')?'':'は予測に未反映')).join('。'),'forecast-warning'));
  const adopt=q('review-adopt');
  adopt.disabled=false;
  adopt.textContent=draft.eventOmissions?.length?'未反映の補正を了承して採用':'この作戦を採用';
@@ -786,7 +859,7 @@ async function inputBasis(c,refs){
   inventoryAt:c.inventorySavedAt,
   event:canonicalInput([c.fields,c.savedBerrySetup??null]),
   player:canonicalInput([c.player?.pot,c.player?.bag,c.player?.bonuses?.[c.fields.field]]),
-  fieldName:c.fields.field,
+  fieldName:c.fields.field,...(c.zone?{zone:c.zone.revision}:{}),
   mode:c.autoSleep,
   sleep:template?.teams??null,
   prepPot:c.preparationSkillBasis?.[1],
@@ -797,7 +870,7 @@ async function inputBasis(c,refs){
 }
 const futureDays=c=>deps.weekClock.editableSleepDays(c.clock);
 const inputLabels={box:'ボックス',stock:'食材在庫',event:'イベント条件',player:'プレイヤー情報',
- mode:'睡眠編成モード',sleep:'睡眠編成',prepPot:'開始前の鍋拡張',prepTasty:'開始前の料理チャンス',
+ zone:'きのみゾーン',mode:'睡眠編成モード',sleep:'睡眠編成',prepPot:'開始前の鍋拡張',prepTasty:'開始前の料理チャンス',
  pot:'鍋拡張',tasty:'料理チャンス'};
 const playerKey='pokesleep-strategy-e7-player-v1';
 const raw=k=>localStorage.getItem(k);
@@ -910,6 +983,7 @@ function undoOffer(){
   propose(planned[0],[[keys.prep,planned.length===2?base.prep:JSON.stringify(restored)]]);
   if(planned.length===2&&labels.includes(inputLabels[planned[0]]))labels.push(inputLabels[planned[1]]);
  }
+ if(isDifferent('zone'))reasons.push('きのみゾーンの最新記録を保護しました。訂正は準備スキルから行えます。');
  const actual=['pot','tasty'].filter(isDifferent);
  if(actual.length&&observationsSafe){
   const previous=JSON.parse(base.actual),current=val(keys.actual);
@@ -974,7 +1048,7 @@ function sameSkillAfterMealBoundary(saved,live,anchorValue){
 function changedInputs(adopted,live,c){
  const saved=adopted.inputBasis;
  if(!saved)return [];
- const keys=['box','stock','event','player','mode','prepPot','prepTasty'];
+ const keys=['box','stock','event','player','mode','prepPot','prepTasty','zone'];
  const changes=keys.filter(k=>saved[k]!==live[k]);
  if(saved.exclusions!==live.exclusions&&!changes.includes('box'))changes.push('box');
  const anchor=Date.parse(live.inventoryAt),before=Date.parse(saved.inventoryAt);
@@ -1050,7 +1124,7 @@ function renderEffective(){
 }
 function dataFingerprint(c){
  return JSON.stringify([c?.status,c?.eventId,c?.weekStart,c?.conditionRevision,
-  c?.inventoryRevision,c?.inventorySavedAt,c?.inventoryValues,c?.clock?.phase,c?.openingPotExtra,c?.openingTastyExtra,c?.actualSkillOrigins,c?.breakfastStatus,c?.breakfastProof,
+  c?.zone,c?.inventoryRevision,c?.inventorySavedAt,c?.inventoryValues,c?.clock?.phase,c?.openingPotExtra,c?.openingTastyExtra,c?.actualSkillOrigins,c?.breakfastStatus,c?.breakfastProof,
   c?.preparationSkillBasis,c?.autoSleep,c?.fields,c?.player,c?.savedBerrySetup,c?.previousCarryRevision,
   c?.privateBoxRows,val(sleepBoxKey)?.excludedIds,localStorage.getItem(store.LEDGER),
   c?.autoSleep?null:localStorage.getItem(store.SLEEP_GLOBAL),

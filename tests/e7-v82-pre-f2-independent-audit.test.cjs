@@ -17,11 +17,11 @@ test('pre-F2 independent audit: 251 prior + 3 new canonical species/forms map to
  const root={PokeMaster:{species:catalog}};
  vm.runInNewContext(shared,{window:root});
  const api=root.PokeE7PokemonDetail;
- const prior=catalog.filter(x=>![200,546,547].includes(x.id));
+ const prior=catalog.slice(0,254).filter(x=>![200,546,547].includes(x.id));
  assert.equal(prior.length,251);
  assert.equal(crypto.createHash('sha256').update(JSON.stringify(prior)).digest('hex'),
   '3b3919771afda455b5cb1207bdf5f6e5c11c8ec0befbb7fa8e9287f15123e276');
- assert.equal(catalog.length,254);
+ assert.equal(catalog.length,258);
  assert.deepEqual(catalog.filter(x=>[200,546,547].includes(x.id)),[
   {name:'ムウマ',id:200,type:'ghost'},{name:'モンメン',id:546,type:'fairy'},{name:'エルフーン',id:547,type:'fairy'}
  ]);

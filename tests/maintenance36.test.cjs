@@ -103,7 +103,9 @@ for(const [i,[name,en,id,evo,left,sec,ing,proc,carry]] of cases.entries()){
    near(q.expectedDaily,192000/(sec*.882)*proc*18);
    assert(q.qualified);
    assert.equal(auto.assessHealer(profile({...row,skillLevel:5}),skills).qualified,id===873);
-   assert(!auto.assessHealer(profile({...row,skillLevel:4}),skills).qualified);
+   const low=auto.assessHealer(profile({...row,skillLevel:4}),skills);
+   assert(!low.legacy&&!low.primary);
+   assert.equal(low.secondary,id===873);
   }
  });
 }
@@ -205,7 +207,7 @@ test('M36-C Latias and Latios data, release boundaries and unsupported labels',a
  assert.deepEqual(Array.from(additional.slice(0,9),x=>x.upstreamName),[
   'Vulpix (Alola)','Ninetales (Alola)','Snom','Frosmoth','Growlithe','Arcanine','Totodile','Croconaw','Latios']);
  assert.equal(new Set([...snapshot.targets,...additional.slice(0,9)].map(x=>x.name)).size,75);
- assert.equal(new Set([...snapshot.targets,...additional].map(x=>x.name)).size,240);
+ assert.equal(new Set([...snapshot.targets,...additional].map(x=>x.name)).size,258);
  for(const [i,x] of twins.entries()){
   const p=profile(x),m=master.species.find(t=>t.name===x.pokemon);
   assert(p&&p.specialTeamMember&&p.speciesId===380+i&&!p.healerRole);

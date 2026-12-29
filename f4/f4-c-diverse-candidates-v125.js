@@ -35,16 +35,20 @@
  // Only skills with a verified level-dependent effect may reserve a skill lane.
  // Fixed-energy health recovery / context-unknown effects do not get a bonus.
  const SUPPORT_CAP=Object.freeze({
+  'Cooking Power-Up S (Minus)':7,'Skillful Help S':7,
+  'Ingredient Draw S (Super Luck)':7,'Ingredient Draw S (Hyper Cutter)':7,
   'Cooking Power-Up S':7,'Tasty Chance S':6,
   'Ingredient Draw S':7,'Extra Helpful S':7,'Berry Burst':6
  });
  const SUPPORT_UNIT=Object.freeze({
+  'Cooking Power-Up S (Minus)':'POT_CAPACITY_DELTA','Skillful Help S':'EXTRA_HELPS',
+  'Ingredient Draw S (Super Luck)':'INGREDIENT_ITEMS','Ingredient Draw S (Hyper Cutter)':'INGREDIENT_ITEMS',
   'Cooking Power-Up S':'POT_CAPACITY_DELTA',
   'Tasty Chance S':'EXTRA_TASTY_CHANCE_POINTS',
   'Ingredient Draw S':'INGREDIENT_ITEMS',
   'Extra Helpful S':'EXTRA_HELPS','Berry Burst':'BERRIES'
  });
- const DIRECT=new Set(['Charge Strength S','Charge Strength M','Charge Strength S (Random)','Charge Strength M (Bad Dreams)']);
+ const DIRECT=new Set(['Berry Zone (Psystrike)','Dream Shard Magnet S (Aura Sphere)','Charge Strength S','Charge Strength M','Charge Strength S (Random)','Charge Strength M (Bad Dreams)']);
  const fail=reason=>Object.freeze({status:'BLOCKED',reason,
   weeklyEnergyCertified:false,writesSavedData:false});
  const finite=x=>typeof x==='number'&&Number.isFinite(x)&&x>=0;
@@ -77,7 +81,7 @@
    }
    const all=new Map(profiles.map(p=>[p.id,p]));
    const raw=new Map(rawProfiles.map(p=>[p.id,p]));
-   const fill=policy.fillerIds,dual=policy.secondaryHealerId!==null;
+   const fill=slot==='morning'?policy.fillerIds.filter(id=>id!==policy.secondaryHealerId):policy.fillerIds,dual=policy.secondaryHealerId!==null;
    const morningPair=slot==='morning'&&dual,need=morningPair?3:4;
    if(fill.some(id=>!all.has(id)||!raw.has(id))||
     !all.has(policy.primaryHealerId)||dual&&!all.has(policy.secondaryHealerId))
@@ -108,10 +112,10 @@
    const allies=new Set([...fill,...healers]);
    const strongestAllyBerries=rawProfiles.filter(p=>allies.has(p.id))
     .sort((a,b)=>(b.berryEnergyPerItem||0)-(a.berryEnergyPerItem||0)).slice(0,5);
-   function drawFor(own,rate,hourly){
+   function drawFor(own,rate,hourly,team){
     if(!collectible||!drawModel||!own?.ingredientDrawPool)return null;
     const stock=screenStock(own,rate,hourly);
-    const batches=stock?.parts.map(t=>drawModel.forecastDraw(own,t,skillValues)).filter(Boolean);
+    const batches=stock?.parts.map(t=>drawModel.forecastDraw(own,t,skillValues,team)).filter(Boolean);
     return batches?.length?{...batches[0],batches,mean:batches.reduce((n,t)=>n+t.mean,0)}:null;
    }
    const dayHours=slot==='morning'?4.5:6;
@@ -141,7 +145,7 @@
     const support=castsHourly*supportWeight(skill,own?.selectedMainSkillLevel);
     return {id,berry:(r.berryEnergyPerHelp||0)*hourly,
      food,draw:drawFor(own,own?.ratesByTeammateBonus?.[0],hourly),amount:sum(food),direct,
-     magnet:castsHourly*(magnetValues.get(id)||0),support,pot:skill==='Cooking Power-Up S'?support:0,tasty:skill==='Tasty Chance S'?support:0};
+     magnet:castsHourly*(magnetValues.get(id)||0),support,pot:(skill==='Cooking Power-Up S'||skill==='Cooking Power-Up S (Minus)')?support:0,tasty:skill==='Tasty Chance S'?support:0};
    };
    const helpers=collectible?fill.filter(id=>skillValues?.usesTeamHelps?.(raw.get(id))):[];
    // First occurrence per type/species, in the same order as the full scan.
@@ -179,6 +183,15 @@
     const p=unique([...mandatory,...ids]).filter(id=>byId.has(id)).slice(0,12);
     if(p.length>=need&& !pools.some(x=>x.join('|')===p.join('|')))pools.push(p);
    };
+   // Seed the existing bounded pool with a grant source and a linked pair.
+   // Their actual values are recomputed only against complete legal teams.
+   const linked=direct.filter(id=>raw.get(id).skillCode==='Ingredient Magnet S (Plus)');
+   const grant=order(x=>x.support).find(id=>skillValues?.trials?.(raw.get(id)));
+   if(grant||linked.length){
+    const partner=direct.find(id=>id!==linked[0]&&
+     ['Ingredient Magnet S (Plus)','Cooking Power-Up S (Minus)'].includes(raw.get(id).skillCode));
+    addPool([grant,linked[0],partner,...direct.slice(0,4),...berry,...fill]);
+   }
    const foundation=unique([...berry.slice(0,4),...ingredients.slice(0,4),
     ...direct.slice(0,2),...order(x=>x.tasty).filter(id=>byId.get(id).tasty>0).slice(0,1),...support.slice(0,2)]);
    addPool([...foundation,...fill]);
@@ -205,7 +218,7 @@
     const req=Object.keys(recipe.requirements).sort((a,b)=>
      recipe.requirements[b]-recipe.requirements[a]||a.localeCompare(b));
     const drawProducers=hasDraws?req.filter(k=>(inventory[k]||0)<recipe.requirements[k]).flatMap(k=>
-     order(x=>x.food[k]*6+(x.draw?.pool.includes(k)?x.draw.amount*x.draw.mean/3:0))
+     order(x=>x.food[k]*6+(x.draw?.pool.includes(k)?x.draw.amount*x.draw.mean*(x.draw.probability??1/x.draw.pool.length)*(1+(x.draw.double||0)):0))
       .slice(0,2).filter(id=>byId.get(id).draw?.pool.includes(k))):[];
     const producers=req.flatMap(k=>byFood.get(k).slice(0,2));
     if(independent)addPool([...tastyUsers.slice(0,3),...potUsers.slice(0,1),
@@ -213,6 +226,13 @@
     if(supportActors.length)addPool([...supportActors.slice(0,2),...producers.slice(0,7),...berry,...fill]);
     addPool([...drawProducers,...producers,...berry.slice(0,3),...direct.slice(0,2),
      ...support.slice(0,2),...ingredients.slice(0,2),...fill]);
+   }
+   // Two seeds at most, each exactly the required size (not two more
+   // 12-member combinations). The usual policy and duplicate checks apply.
+   const protect=independent&&singles.some(x=>x.magnet>0);
+   if(protect){
+    for(const score of [x=>x.berry+x.direct+100*x.amount,x=>x.berry+x.direct])
+     addPool(unique([...mandatory,...order(score)]).slice(0,need));
    }
    const seen=new Map();
    const required=targets.map(r=>Object.entries(r.requirements).filter(([,v])=>v>0));
@@ -222,9 +242,28 @@
    const basePot=independent?drawModel.potLimit(potCapacity,false,camp):0;
    const sundayPot=independent?drawModel.potLimit(potCapacity,true,camp):0;
    const openingCapacity=independent?drawModel.potLimit(potCapacity,false,camp,openingPot):0;
+   // Local to ONE slot, policy, inventory, event and recipe screen. After ID
+   // legality checks, this numeric proxy depends only on ordered abilities.
+   // Never reuse teams, stock, draws or paths. Keep each copy in the ranking.
+   const classes=new Map(),codes=new Map(),measures=new Map(),fixed=new Map();
+   function code(id){
+    if(!codes.has(id)){
+     const signature=JSON.stringify([{...raw.get(id),id:null},{...all.get(id),id:null}]);
+     if(!classes.has(signature))classes.set(signature,classes.size);
+     codes.set(id,classes.get(signature));
+    }
+    return codes.get(id);
+   }
    function metrics(team){
+    const key=team.map(code).join(',');
+    if(measures.has(key))return measures.get(key);
+    const value=measureTeam(team);
+    measures.set(key,value);
+    return value;
+   }
+   function measureTeam(team){
     let berry=0,direct=0,magnet=0,support=0,tasty=0,pot=0,tastyCount=0,tastyPoints=0,potOdds=null,food={...zeroFood};
-    const draws=[],teamCasts=[];
+    const draws=[],teamCasts=[],sources=[],members=team.map(id=>raw.get(id));
     const hb=team.reduce((s,k)=>all.get(k).helpingBonus?s+1:s,0);const berryUnits=team.reduce((total,id)=>total+(raw.get(id)?.berryEnergyPerItem||0),0);
     for(const id of team){
      const p=all.get(id),own=raw.get(id);
@@ -243,31 +282,36 @@
      const stock=screenStock(own,baseRate,hourly);
      const castsHourly=(stock?.mean??0)*.45/dayHours;
      magnet+=castsHourly*(magnetValues.get(id)||0);
-     const draw=drawFor(own,baseRate,hourly);
+     const draw=drawFor(own,baseRate,hourly,members);
      if(draw)draws.push(...draw.batches);
      if(stock){
       const skill=own.skillCode;
+      const k=skillValues?.trials?.(own);
+      if(k)sources.push({k,parts:stock.parts});
       if(helpers.length&&skillValues.usesTeamHelps(own))
        teamCasts.push({actor:own,parts:stock.parts});
       const burst=skillValues?.isBurst?.(own)?skillValues.berryBurstEnergy(own,
-       berryUnits-(own.berryEnergyPerItem||0),team.map(id=>raw.get(id))):0;
+       berryUnits-(own.berryEnergyPerItem||0),members):0;
       direct+=castsHourly*((directValues.get(id)||0)+burst);
       const weight=castsHourly*supportWeight(skill,own.selectedMainSkillLevel);
       support+=weight;
       if(skill==='Tasty Chance S')tasty+=weight;
-      if(skill==='Cooking Power-Up S')pot+=weight;
-      if(independent&&(skill==='Tasty Chance S'||skill==='Cooking Power-Up S')){
+      if((skill==='Cooking Power-Up S'||skill==='Cooking Power-Up S (Minus)'))pot+=weight;
+      if(independent&&(skill==='Tasty Chance S'||(skill==='Cooking Power-Up S'||skill==='Cooking Power-Up S (Minus)'))){
        const effect=skillValues.skillValue(skill,own.selectedMainSkillLevel);
        if(effect.status==='BASE_VALUE_ONLY'&&effect.value>0){
         if(skill==='Tasty Chance S'&&stock.mean>0){tastyCount++;tastyPoints+=stock.mean*effect.value;}
-        if(skill==='Cooking Power-Up S')potOdds=stock.parts.reduce((o,t)=>drawModel.potCast(o,effect.value,t,t.cap),potOdds??new Map([[0,1]]));
+        if((skill==='Cooking Power-Up S'||skill==='Cooking Power-Up S (Minus)'))potOdds=stock.parts.reduce((o,t)=>drawModel.potCast(o,effect.value,t,t.cap),potOdds??new Map([[0,1]]));
        }
       }
      }
     }
+    if(sources.length)for(let j=0;j<sources[0].parts.length;j++)
+     direct+=skillValues.bonusReference(members,sources.map(x=>({k:x.k,mass:x.parts[j].mass})),
+      fieldBonus,magnetMean,teamCasts.map(x=>({actor:x.actor,count:x.parts[j].mean})),fixed)*.45/dayHours;
     const extra=teamCasts.length?{berry:0,food:{}}:null;
     if(extra)for(let j=0;j<teamCasts[0].parts.length;j++){
-     const part=skillValues.teamHelpYield(team.map(id=>raw.get(id)),
+     const part=skillValues.teamHelpYield(members,
       teamCasts.map(({actor,parts})=>({actor,count:parts[j].mean})));
      if(part){extra.berry+=part.berry;collection.add(extra.food,part.food);}
     }
@@ -379,6 +423,16 @@
      skill:top(m=>(m.direct+m.magnet+m.supportBerry)*dayHours/.45+m.tastyGain,3).map(x=>x.team),
      balanced:top(cookingRank,3).map(x=>x.team)
     };
+    // One narrow path through legal, already screened formations. The
+    // ordinary food weight is the same one used by the overnight screen.
+    if(protect){
+     const ranked=top(m=>m.berry+m.direct+100*m.throughput,morningPair?2:1);
+     if(!morningPair){
+      const [power]=top(m=>m.berry+m.direct,1);
+      if(power.key!==ranked[0].key)ranked.push(power);
+     }
+     strategies.production=ranked.map(x=>x.team);
+    }
     supplement(strategies.balanced);
     return {status:'CANDIDATES_READY',strategies,screenedCombinations:seen.size,
      selected:new Set(Object.values(strategies).flat()).size};
@@ -490,7 +544,7 @@
  // These scores only prune each independent search. The returned paths are
  // compared using realized forecast energy from the normal evaluator.
  function strategyFrontier(states,strategy,preferredCount){
-  const comparison=s=>s.energy+(s.magnetReference||0);
+  const comparison=s=>s.energy+(s.magnetReference||0)+(s.bonusReference||0);
   const value=s=>comparison(s)+(s.pendingCredit||0)+(strategy==='cooking'?s.futureCooking||0:
    strategy==='balanced'?(s.futureCooking||0)*.45:
    strategy==='skill'?(s.skillTotal||0)*.65+(s.futureTasty||0):

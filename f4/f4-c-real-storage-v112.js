@@ -102,6 +102,72 @@
   }catch(_){}
   return defaults;
  }
+ // Independent from meal expiry and legacy actual-skills writers.
+ const zoneKey=c=>key('mago-v1',c.weekStart,c.eventId);
+ function parseZone(text){
+  if(typeof text!=='string'||!/^\d{1,2}(\.\d)?$/.test(text))return null;
+  const [i,d='0']=text.split('.'),x=10*Number(i)+Number(d);
+  return x<=240?x:null;
+ }
+ function validZone(v,k){
+  if(!isObj(v)||Object.keys(v).length!==9||v.value===null&&v.inventoryRevision!==null||v.version!==1||!weekOK(v.weekStart)||!v.eventId||typeof v.eventId!=='string'||
+    k!==zoneKey(v)||typeof v.field!=='string'||typeof v.revision!=='string'||!v.revision||
+    typeof v.at!=='string'||!(v.value===null||skillNumber(v.value,240)&&v.field&&
+     typeof v.inventoryRevision==='string'&&v.inventoryRevision))return false;
+  const t=Date.parse(v.at)-Date.parse(v.weekStart+'T04:00:00+09:00');
+  const {check,...body}=v;
+  return t>=0&&t<604800000&&globalThis.PokeCollection.checksum(body)===check;
+ }
+ function zoneRecord(c,at,field,value){
+  const body={version:1,weekStart:c.weekStart,eventId:c.eventId,revision:depsRevision(),
+   at,field,value,inventoryRevision:value===null?null:c.inventoryRevision};
+  return {...body,check:globalThis.PokeCollection.checksum(body)};
+ }
+ function readZone(storage,c){
+  const k=zoneKey(c),raw=storage.getItem(k);
+  if(raw===null)return null;
+  const v=JSON.parse(raw);
+  if(!validZone(v,k))throw Error('ZONE_INVALID');
+  return v;
+ }
+ function zoneMove(storage,c,previous,field,at){
+  if(!previous||!field||previous===field||Date.parse(at)<Date.parse(c.weekStart+'T04:00:00+09:00'))return [];
+  const k=zoneKey(c),old=storage.getItem(k);
+  if(old===null&&![key('plan',c.weekStart,c.eventId),PARTIAL+c.weekStart+':'+encodeURIComponent(c.eventId)]
+    .some(id=>storage.getItem(id)?.includes('"timeline":')))return [];
+  if(old!==null&&!validZone(JSON.parse(old),k))throw Error('ZONE_INVALID');
+  return [[k,old,JSON.stringify(zoneRecord(c,at,field,null))]];
+ }
+ function saveZone(storage,c,text,expected,clear=false){
+  try{
+   const value=clear?null:parseZone(text),at=Date.parse(c.inventorySavedAt),now=Date.parse(c.clock.asOf);
+   const k=zoneKey(c),old=storage.getItem(k),prev=readZone(storage,c);
+   if(!ownerOK(c)||undoPending(storage)||c.clock.phase!=='DURING'||(!clear&&value===null)||
+    !(at<=now&&now-at<=1800000)||!c.clock.windows.some(w=>Date.parse(w.startsAt)<=at&&now<Date.parse(w.endsAt))||
+    (prev?.revision??null)!==expected||prev&&Date.parse(prev.at)>at)return fail('ZONE_STALE');
+   const v=zoneRecord(c,c.inventorySavedAt,c.fields.field,value);
+   if(!validZone(v,k))return fail('ZONE_INVALID');
+   // The receipt belongs to this edit only. Restore the original observation
+   // verbatim (including absence), never stamp it with the current inventory.
+   const written=JSON.stringify(v),partial=PARTIAL+c.weekStart+':'+encodeURIComponent(c.eventId);
+   const parent=key('plan',c.weekStart,c.eventId);
+   const plans=[parent,partial].map(id=>[id,storage.getItem(id)]);
+   commitLocal(storage,[[k,old,written]],null,plans);
+   let active=true;
+   function undo(current){
+    try{
+     if(!active||!ownerOK(current)||undoPending(storage)||current.clock.phase!=='DURING'||
+       zoneKey(current)!==k||current.fields.field!==v.field||current.conditionRevision!==c.conditionRevision||
+       current.inventoryRevision!==c.inventoryRevision||current.inventorySavedAt!==v.at||
+       prev&&prev.field!==v.field)return fail('ZONE_STALE');
+     commitLocal(storage,[[k,written,old]],null,plans);
+     active=false;
+     return {status:'SAVED',zone:old===null?null:JSON.parse(old)};
+    }catch{return fail('ZONE_WRITE_FAILED');}
+   }
+   return {status:'SAVED',zone:v,undo};
+  }catch{return fail('ZONE_WRITE_FAILED');}
+ }
  function saveSkills(storage,c,values,keys=Object.keys(skillLimits),discard=false){
   if(undoPending(storage))return fail('UNDO_PENDING');
   const phase=skillPhase(c);
@@ -692,6 +758,7 @@
   const groups=new Map();
   const bad=()=>{throw Error('保存された作戦の形式または所有者を確認できません。');};
   for(const r of records){
+   if(strict&&r.key.startsWith(PREFIX+'mago-v1:')&&!validZone(JSON.parse(r.value),r.key))bad();
    if(!isPlanKey(r.key))continue;
    const partial=r.key.startsWith(PARTIAL);
    const suffix=r.key.slice((partial?PARTIAL:PREFIX+'plan:').length);
@@ -873,12 +940,12 @@
   const nights=p.slots.filter(w=>w.slot==='sleep'&&w.day>=0);
   if(mornings.length!==7||others.length!==14||nights.length!==7||
      mornings.some(w=>w.teamIds[4]!==p.primaryId||p.secondaryId!==null&&w.teamIds[3]!==p.secondaryId)||
-     others.some(w=>w.teamIds.includes(p.secondaryId)||w.teamIds[4]!==p.primaryId))
+     others.some(w=>globalThis.PokeCollection.secondaryConflict(p,w)||w.teamIds[4]!==p.primaryId))
    return 'SAVED_HEALER_POSITIONS_CHANGED';
   return null;
  }
  function createRecord(ctx,proposal,identity){
-  if(!ownerOK(ctx)||proposal?.status!=='PROVISIONAL'||proposal.generation!=='v212/2'||
+  if(!ownerOK(ctx)||proposal?.status!=='PROVISIONAL'||proposal.generation!=='v213/2'||
    proposal.eventId!==ctx.eventId||proposal.weekStart!==ctx.weekStart||
    proposal.conditionRevision!==ctx.conditionRevision||
    proposal.inventoryRevision!==ctx.inventoryRevision||
@@ -919,6 +986,7 @@
     ...(s.potChance!==undefined?{potChance:s.potChance}:{}),
     ...(s.foodChance!==undefined?{foodChance:s.foodChance}:{}),
     ...(s.energyForecast?{energyForecast:s.energyForecast}:{})}))};
+  globalThis.PokeCollection.bindActors(out.slots);
   out.collectionCheck=globalThis.PokeCollection.planCheck(out);
   return planShape(out)?{status:'PLAN_READY',plan:out}:fail('PLAN_SHAPE_INVALID');
  }
@@ -956,7 +1024,7 @@
  }
  // Called only on writes, after the Box and ledger revisions were checked.
  // Rebuild from the bound Box, never from proposal/display attributes.
- function adoptionTeamIssue(ctx,identity,slots,first,storage,inherited=false){
+ function adoptionTeamIssue(ctx,identity,slots,first,storage,inherited=false,plan=null){
   const invalid='ADOPTION_TEAM_UNVERIFIED',model=ctx.teamModel;
   const fresh=slots.slice(first-Number(inherited));
   if(!fresh.length)return null;
@@ -968,6 +1036,26 @@
   if(roster.status!=='READY')return invalid;
   const profiles=new Map(roster.profiles.map(p=>[p.id,p]));
   const excluded=box?exclusions(box,identity.ids).excludedIndices:new Set();
+  // Rebuild effective roles from the bound rows for new qualifications.
+  // Never re-qualify historical lineups, or trust Worker-provided skill data.
+  if(plan&&fresh.slice(Number(inherited)).some(w=>w.slot!=='sleep')){
+   const ids=[plan.primaryId,plan.secondaryId].filter(Boolean).map(id=>'p'+identity.byId.get(id));
+   const actors=ids.map(id=>profiles.get(id));
+   if(actors.some(p=>!p||p.sleepOnly||!p.healerRole&&!model.skillValues.dualRole?.(p.skillCode)))return invalid;
+   if(actors.some(p=>!p.healerRole||p.selectedMainSkillLevel<5)){
+    const auto=globalThis.PokeF4CAutoV112,event=model.m1Lite?.event(ctx,model.master);
+    if(!auto||event?.status!=='EVENT_READY')return invalid;
+    const roster=model.roster.adapt({items,camp:ctx.fields.camp,fieldBonus:ctx.player.bonuses[ctx.fields.field],
+     favoriteTypes:event.favoriteTypes??auto.favorites(ctx,model.master)},model);
+    if(roster.status!=='READY')return invalid;
+    const active=roster.profiles.filter(p=>ids.includes(p.id));
+    const result=model.m1Lite.withEvent(active,event,model.skillValues);
+    if(result.status!=='ROSTER_READY'||result.profiles.length!==ids.length)return invalid;
+    const ready=auto.prepareHealers(result.profiles,model.skillValues);
+    if(ids.length===2&&!auto.healerPairQuality(ids,new Map(ready.map(p=>[p.id,p])),model.skillValues).qualified)return invalid;
+    if(ids.length===1&&(!ready[0].healerRole||!ready[0].eventAddsSkillChance||ready[0].selectedMainSkillLevel<5))return invalid;
+   }
+  }
   const manual=excluded.size&&ctx.autoSleep===false?readSleep(storage,ctx,identity):null;
   for(const slot of fresh){
    if(slot.teamIds.length!==5||new Set(slot.teamIds).size!==5)return invalid;
@@ -981,6 +1069,13 @@
     return identity.ids[index]===id&&profiles.get('p'+index);
    });
    if(team.some(p=>!p))return invalid;
+   if(plan&&!(inherited&&slot===fresh[0])&&slot.slot!=='sleep'){
+    const pair=slot.slot==='morning'&&plan.secondaryId!==null;
+    const fillers=team.slice(0,pair?3:4);
+    if(fillers.some(p=>p.healerRole)||slot.teamIds[4]!==plan.primaryId||
+     pair&&slot.teamIds[3]!==plan.secondaryId)return invalid;
+    if(plan.secondaryId===null&&model.skillValues.dualRole?.(team[4].skillCode))return invalid;
+   }
    if(!model.skillValues.legalSpecialTeam(team))return 'ADOPTION_SPECIAL_TEAM_LIMIT';
   }
   return null;
@@ -1018,7 +1113,7 @@
    if(check.raw!==null&&(!sameLedger(check.value,identity)||planSourcesReason(check.value,clock,recipes)||check.value.weekStart!==ctx.weekStart||
     check.value.eventId!==ctx.eventId))return fail('FOREIGN_OR_CORRUPT_OLD_PLAN');
    if(made.plan.autoSleep!==ctx.autoSleep)return fail('PROPOSAL_CONTEXT_MISMATCH');
-   const teamIssue=adoptionTeamIssue(ctx,identity,made.plan.slots,1,storage);
+   const teamIssue=adoptionTeamIssue(ctx,identity,made.plan.slots,1,storage,false,made.plan);
    if(teamIssue)return fail(teamIssue);
    const partial=PARTIAL+ctx.weekStart+':'+encodeURIComponent(ctx.eventId);
    if(storage.getItem(partial)!==null)return fail('F5_ADOPTION_EXISTS');
@@ -1211,7 +1306,7 @@
     fail('PREVIOUS_SUNDAY_WRITE_FAILED');
   }catch(_){return fail('PREVIOUS_SUNDAY_SAVE_FAILED');}
  }
- return Object.freeze({generation:'v212/2',samePlanningBasis,checkedPlans,resetOldPlans,identityPlans,sameLedger,PREFIX,LEDGER,SLEEP_GLOBAL,PREPARATION_SKILLS,readSkills,readSkillOrigins,saveSkills,skillMealPeriod,preparationSkillBasis,key,identities,verifyExistingIdentities,createRecord,
+ return Object.freeze({generation:'v213/2',samePlanningBasis,checkedPlans,resetOldPlans,identityPlans,sameLedger,PREFIX,LEDGER,SLEEP_GLOBAL,PREPARATION_SKILLS,zoneKey,zoneMove,parseZone,validZone,readZone,saveZone,readSkills,readSkillOrigins,saveSkills,skillMealPeriod,preparationSkillBasis,key,identities,verifyExistingIdentities,createRecord,
   readPlan,adopt,adoptionUndo,adoptionTeamIssue,readPot,savePot,readSleep,saveSleep,migrateSleep,readCarry,saveCarry,planShape,
   planSourcesReason,displaySnapshot,displayAt,historicalIdentity,replaceBox,setExcluded,hasExclusions,commitLocal,boxLock,
   SHARED_UNDO,boxBasis,ability,sharedUndoGuard,recoverBox,BOX_PENDING,

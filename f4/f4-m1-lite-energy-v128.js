@@ -367,6 +367,7 @@
     carry=Math.min(2000,adjustedCarry(base,add,affected?event.carryLimitMul:1,p.goodCamp));
    }
    list.push({...p,selectedMainSkillLevel:nextLevel,
+    ...(p.magoBase&&berryMultiplier!==2?{magoMultiplier:berryMultiplier}:{}),
     berryEnergyPerItem:unit,carryLimit:carry,ratesByTeammateBonus:rates,
     ...(p.healerRole==='TEAM_WIDE_HEALER'?{eventAddsSkillChance}:{})});
   }
@@ -460,16 +461,74 @@
   }
   return next;
  }
- function forecastDraw(profile,stock,skillValues){
+ // Versioned compound grants share K. Keep only the latest joint draw
+ // until the next meal, then marginalize. Each branch is local to this path.
+ function grant(potOdds,tasty,delta,points,stock){
+  const powers=castMass(stock,stock.cap);
+  function shift(pot,state,mass){
+   const next=Array(71).fill(0);
+   if(points)state.tastyDistribution.forEach((p,i)=>{
+    if(p)mass.forEach((q,k)=>{next[Math.min(70,i+points*k)]+=p*q;});
+   });
+   return {potOdds:delta?potCast(pot,delta,{mass},stock.cap):pot,
+    tasty:points?{...state,tastyDistribution:next}:state};
+  }
+  const out=shift(potOdds,tasty,powers);
+  if(delta&&points){
+   if(!potOdds.has(200)||potOdds.size>1){
+    const branches=[];
+    powers.forEach((weight,i)=>{
+     if(weight)branches.push({weight,...shift(potOdds,tasty,powers.map((_,j)=>Number(i===j)))});
+    });
+    if(branches.length>1)out.potOdds.link=branches;
+   }
+  }else if(potOdds.link){
+   if(!delta)out.potOdds=new Map(potOdds);
+   out.potOdds.link=potOdds.link.map(b=>({weight:b.weight,...shift(b.potOdds,b.tasty,powers)}));
+  }
+  return out;
+ }
+ function conditionalMeal(pot,size,base,day,camp,food,price){
+  const next=Array(71).fill(0);
+  let meal=0,extra=0;
+  for(const {weight,potOdds,tasty} of pot.link){
+   const chance=food*potProbability(potOdds,size,base,day===6,camp);
+   const outcome=price(tasty);
+   meal+=weight*chance*outcome.energyExpected;
+   extra+=weight*chance*outcome.criticalIncrementExpected;
+   const state=mixTasty(tasty,outcome.state,chance);
+   state.tastyDistribution.forEach((p,i)=>{next[i]+=weight*p;});
+  }
+  return {meal,extra,tasty:{...pot.link[0].tasty,tastyDistribution:next}};
+ }
+ function packLink(pot){
+  return pot.link?.map(b=>[b.weight,[...b.potOdds],b.tasty.tastyDistribution]);
+ }
+ function restoreLink(pot,tasty,link){
+  if(link)pot.link=link.map(([weight,entries,dist])=>({weight,potOdds:new Map(entries),
+   tasty:{...tasty,tastyDistribution:dist}}));
+  return pot;
+ }
+ function forecastDraw(profile,stock,skillValues,team){
   const pool=profile?.ingredientDrawPool;
-  if(profile?.skillCode!=='Ingredient Draw S'||!Array.isArray(pool)||pool.length!==3||stock==null)return null;
+  const code=profile?.skillCode,plus=code==='Ingredient Magnet S (Plus)';
+  const luck=code==='Ingredient Draw S (Super Luck)',double=code==='Ingredient Draw S (Hyper Cutter)';
+  if(!Array.isArray(pool)||stock==null||pool.length!==(plus?1:luck||double?4:3))return null;
+  if(plus){
+   if(team?.length!==5||!team.some(p=>p.id===profile.id)||
+    !team.some(p=>p.id!==profile.id&&(p.skillCode===code||p.skillCode==='Cooking Power-Up S (Minus)')))return null;
+  }else if(!luck&&!double&&code!=='Ingredient Draw S')return null;
   const cap=['Skills','All'].includes(profile.skillSpecialty)?2:1;
   const mass=typeof stock==='number'?null:castMass(stock,cap);
   const mean=mass?mass[1]+2*(mass[2]??0):stock;
   if(!valid(mean,0,Infinity)||mean===0)return null;
   const value=skillValues.skillValue(profile.skillCode,profile.selectedMainSkillLevel);
   if(value.unit!=='INGREDIENT_ITEMS'||!Number.isSafeInteger(value.value)||value.value<=0)return null;
-  return {id:profile.id,pool,amount:value.value,cap,mean:Math.min(cap,mean),...(stock?.mass?{stock}:{})};
+  const level=profile.selectedMainSkillLevel;
+  const amount=plus?(profile.speciesId===311?[6,7,8,9,10,11,12]:[6,7,9,10,12,13,14])[level-1]:value.value;
+  // Plus shares K with the random food. Reserve one basic lot per opportunity.
+  const rule=plus?{reserve:value.value}:luck?{probability:.215}:double?{double:.1668}:{};
+  return {id:profile.id,pool,amount,...rule,cap,mean:Math.min(cap,mean),...(stock?.mass?{stock}:{})};
  }
  function drawMean(profile,rate,helps,skillValues){
   if(!profile?.ingredientDrawPool)return 0;
@@ -512,12 +571,13 @@
  function collectDraws(previous,batches,room){
   if(!previous.length&&!batches.length)return previous;
   const latest=[...previous];
-  for(const {pool,amount,cap,mean,stock} of batches){
+  for(const {pool,amount,cap,mean,stock,probability,double,reserve} of batches){
+   const rule=probability?{probability}:double?{double}:reserve?{reserve}:{};
    if(stock===null)continue;
    if(stock===undefined){
     if(!valid(mean,0,cap))throw RangeError('INVALID_DRAW_MEAN');
     if(!mean)continue;
-    for(let i=0;i<cap;i++)latest.push({pool,amount,chance:mean/cap});
+    for(let i=0;i<cap;i++)latest.push({pool,amount,...rule,chance:mean/cap});
     continue;
    }
    // One group per tap. If room or the three-slot limit truncates a pair,
@@ -527,13 +587,18 @@
    if(mean!==undefined&&(!valid(mean,0,cap+1e-12)||Math.abs(mean-expected)>1e-12))
     throw RangeError('INVALID_DRAW_MEAN');
    if(!expected)continue;
-   for(let i=0;i<cap;i++)latest.push({pool,amount,group,chance:mass[1]+(mass[2]??0)});
+   for(let i=0;i<cap;i++)latest.push({pool,amount,...rule,group,chance:mass[1]+(mass[2]??0)});
   }
   const kept=[];
   for(const draw of latest.slice(-3)){
-   if(draw.amount>room+1e-8)continue;
-   kept.push(draw);
-   room-=draw.amount;
+   const cost=draw.amount+(draw.reserve||0);
+   if(cost>room+1e-8)continue;
+   room-=cost;
+   if(draw.double&&room+1e-8<draw.amount)kept.push({...draw,double:0});
+   else{
+    if(draw.double)room-=draw.amount;
+    kept.push(draw);
+   }
   }
   return kept;
  }
@@ -543,16 +608,21 @@
   for(const key in requirements){
    const deficit=requirements[key]-(stock[key]||0);
    if(deficit<=1e-8)continue;
-   if(!draws.length)return 0;
+   if(draws.length<=kinds)return 0;
+   // Upper bound only. Never turn a fractional or mutually exclusive
+   // opportunity into inventory. Most candidate recipes fail here.
+   let maximum=0;
+   for(const d of draws)if(d.pool.includes(key))maximum+=d.amount*(d.double?2:1);
+   if(maximum+1e-8<deficit)return 0;
    missing[key]=deficit;
    kinds++;
   }
   function success(index,left,forced=false){
    if(left===0)return 1;
    if(draws.length-index<left)return 0;
-   const {pool,amount,chance,group}=draws[index];
+   const {pool,amount,chance,group,probability,double}=draws[index];
    const pair=!forced&&group&&draws[index+1]?.group===group;
-   const odds=(forced?1:chance)/pool.length;
+   const odds=(forced?1:chance)*(probability??1/pool.length);
    // For two slots branch on the stock count before rolling food types.
    if(pair){
     const [zero,one,two]=group.mass;
@@ -566,7 +636,11 @@
     if(!(deficit>1e-8))continue;
     unchanged-=odds;
     missing[key]=deficit-amount;
-    result+=odds*success(index+1,left-Number(missing[key]<=1e-8),nextForced);
+    result+=odds*(1-(double||0))*success(index+1,left-Number(missing[key]<=1e-8),nextForced);
+    if(double){
+     missing[key]=deficit-2*amount;
+     result+=odds*double*success(index+1,left-Number(missing[key]<=1e-8),nextForced);
+    }
     missing[key]=deficit;
    }
    return result+(unchanged>1e-12?unchanged*success(index+1,left,nextForced):0);
@@ -728,5 +802,5 @@
    successEnergy:day===6?level.sundaySuccess:level.weekdaySuccess,
    day,useCritical:true});
  }
- return Object.freeze({generation:'v212/2',event,inspectEvent,pendingPrepPot,eventIssue,omissionNames,favoriteTypes,needsBerrySetup,verifiedScope,HOLIDAY_ID,HOLIDAY_EFFECTS:holiday.effects,exField,applies,skillLevelBonus,withEvent,recipeEnergy,expectedTastyCast,extraFoodPolicy,keepsMeal,nextMealCredit,strategyMealCredit,potLimit,potCast,potProbability,spendPot,mixTasty,cook,forecastDraw,drawMean,windowDraw,mergeHeldDraws,collectDraws,mealFoodChance});
+ return Object.freeze({generation:'v213/2',event,inspectEvent,pendingPrepPot,eventIssue,omissionNames,favoriteTypes,needsBerrySetup,verifiedScope,HOLIDAY_ID,HOLIDAY_EFFECTS:holiday.effects,exField,applies,skillLevelBonus,withEvent,recipeEnergy,grant,conditionalMeal,packLink,restoreLink,expectedTastyCast,extraFoodPolicy,keepsMeal,nextMealCredit,strategyMealCredit,potLimit,potCast,potProbability,spendPot,mixTasty,cook,forecastDraw,drawMean,windowDraw,mergeHeldDraws,collectDraws,mealFoodChance});
 });

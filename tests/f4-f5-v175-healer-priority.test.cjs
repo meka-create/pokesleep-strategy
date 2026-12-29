@@ -132,10 +132,23 @@ test('v175 bounded candidate screen keeps recovery and energy leaders independen
  assert(selected.some(x=>x.priority===34));assert(selected.some(x=>x.rough===100));
 });
 test('v175 fewer than two qualified healers still fail closed (F4/F5)',()=>{
- for(const items of [[{...A[0],skillLevel:4},A[1],...fillers],
-  [{...A[0],skillLevel:4},{...A[1],skillLevel:4},...fillers]]){
+ for(const items of [[{...A[0],skillLevel:1},A[1],...fillers],
+  [{...A[0],skillLevel:1},{...A[1],skillLevel:1},...fillers]]){
   assert.equal(full(context(items)).result.reason,'TWO_QUALIFIED_HEALERS_REQUIRED');
   assert.equal(remaining(context(items,MID)).reason,'F5_TWO_QUALIFIED_HEALERS_REQUIRED');
+ }
+});
+test('M39 original v175 SL4 cases: secondary-only vs missing primary',()=>{
+ const low={...A[0],skillLevel:4};
+ for(const second of [A[1],{...A[1],skillLevel:4}]){
+  const items=[low,second,...fillers];
+  for(const plan of [full(context(items)).result,remaining(context(items,MID))]){
+   if(second.skillLevel===4)assert.match(plan.reason,/HEALER_PAIR_RECOVERY_INSUFFICIENT$/);
+   else{
+    assert.equal(plan.status,'PROVISIONAL',plan.reason);
+    assert.equal(plan.selectedPrimary,'p1');assert.equal(plan.selectedSecondary,'p0');
+   }
+  }
  }
 });
 test('v175 event and both EX effects reach the common recovery gate and priority',()=>{
@@ -148,7 +161,9 @@ test('v175 event and both EX effects reach the common recovery gate and priority
  assert.equal(event.status,'EVENT_READY');
  const adjusted=deps.m1Lite.withEvent([...p.values()],event,deps.skillValues);
  const pp=new Map(adjusted.profiles.map(x=>[x.id,x]));
- assert.equal(deps.auto.assessHealer(p.get('p0'),deps.skillValues).qualified,false);
+ const lowRole=deps.auto.assessHealer(p.get('p0'),deps.skillValues);
+ assert.equal(lowRole.legacy,false);
+ assert.equal(lowRole.secondary,true);
  assert.equal(deps.auto.assessHealer(pp.get('p0'),deps.skillValues).level,5);
  close(pp.get('p0').ratesByTeammateBonus[0].skillProbabilityPerEligibleHelp,.063);
  assert(q(['p0','p1'],pp).qualified);
@@ -302,7 +317,7 @@ const v177Context=(items,at=PRE,{f=field,food='curry',source=null,stock=flatStoc
 const mealCount=p=>p.slots.filter(w=>w.energyForecast?.instant?.meal>0).length;
 const dayTeams=p=>p.slots.filter(w=>w.slot!=='sleep'&&w.windowPhase!=='PAST_FORECAST_ONLY').map(w=>w.team);
 const countTasty=(team,rows)=>team.filter(id=>rows[Number(id.slice(1))].mainSkill==='料理チャンスS').length;
-function compareV177(before,after,energyKey){
+function compareV177(before,after,energyKey,production=false){
  for(const result of [before,after]){
   assert.equal(result.status,'PROVISIONAL',result.reason);
   assert.equal(result.slots.length,29);
@@ -311,7 +326,10 @@ function compareV177(before,after,energyKey){
  assert(after[energyKey]>=before[energyKey]);
  assert.equal(after.selectedPrimary,before.selectedPrimary);
  assert.equal(after.selectedSecondary,before.selectedSecondary);
- assert.deepEqual({...after.strategyComparison.finalists},{berry:2,cooking:2,skill:2,balanced:2});
+ // Keep all four original quotas. Only the two magnet fixtures also
+ // exercise the bounded production route. EX without it stays exact.
+ assert.deepEqual({...after.strategyComparison.finalists},
+  {berry:2,cooking:2,skill:2,balanced:2,...(production?{production:2}:{})});
  assert(after.strategyComparison.addedCandidates>0);
 }
 
@@ -321,7 +339,7 @@ test('v177 F4 preserves the v176 floor and finds additional feasible meals with 
  const stock=Object.fromEntries(Object.keys(flatStock).map(k=>[k,20]));
  const c=v177Context(v177Box,PRE,{stock});
  const before=full(c).result,after=full(c,true).result;
- compareV177(before,after,'expectedEnergy');
+ compareV177(before,after,'expectedEnergy',true);
  assertProposal(after);
  assert(dayTeams(after).every(team=>team.length===5&&new Set(team).size===5));
  assert(mealCount(after)>mealCount(before));
@@ -335,7 +353,7 @@ test('v177 F5 compares single and multiple Tasty Chance users and window switche
  const settings={food:'salad',tasty:70,source:v177Event({dish:3,skillTrigger:1})};
  const c=v177Context(v177Box,sunday,settings);
  const before=remaining(c),after=remaining(c,null,undefined,true);
- compareV177(before,after,'expectedRemainingEnergy');
+ compareV177(before,after,'expectedRemainingEnergy',true);
  assert.equal(after.strategyComparison.selected,'cooking');
  assert(after.expectedRemainingEnergy>before.expectedRemainingEnergy);
  assert.equal(mealCount(after),3);
@@ -1151,7 +1169,9 @@ test('19B2-I03 partial and total loss of interval evidence blocks read and adopt
 const mewChoices=[
  ['Charge Strength S (Random)',.064,7],['Charge Energy S',.064,6],
  ['Energizing Cheer S',.0439,6],['Energy for Everyone S',.0337,6],
- ['Berry Burst',.0284,6],['Dream Shard Magnet S (Random)',null,8]
+ ['Berry Burst',.0284,6],['Dream Shard Magnet S (Random)',null,8],
+ ['Charge Strength M',.04,7],['Ingredient Magnet S',.04,7],['Tasty Chance S',.04,6],
+ ['Cooking Power-Up S',.04,7],['Extra Helpful S',.04,7],['Metronome',null,7]
 ];
 const mewRow=(i,overrides={})=>({...row('ミュウ',50,8,'Hardy',[]),
  mainSkill:d.mainSkills[mewChoices[i][0]],
@@ -1162,8 +1182,7 @@ test('F13-02 explicit selections, validity, unlock boundaries and F3 recommendat
  const prep={module:{exports:{}}};
  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../f3/f3-b-production-scenario-v1.js'),'utf8'),prep);
  const choices=mewChoices.map((_,i)=>mewRow(i));
- const rejected=['Charge Strength M','Ingredient Magnet S','Tasty Chance S','Cooking Power-Up S',
-  'Extra Helpful S','Metronome','Versatile','Charge Strength S'].map(k=>d.mainSkills[k])
+ const rejected=['Versatile','Charge Strength S'].map(k=>d.mainSkills[k])
   .concat([null,{},1,'','不明']).map(mainSkill=>mewRow(0,{mainSkill}));
  const bad=[{ing1:null},{level:29,ing2:null},{level:59,ing3:'不正'},{level:60},
   {lv25:d.subskills['Helping Bonus']},{lv10:'不正'},{lv10:'きのみの数S',lv25:'きのみの数S'},
@@ -1174,9 +1193,9 @@ test('F13-02 explicit selections, validity, unlock boundaries and F3 recommendat
   mewRow(4,{level:60,ing3:d.ingredients.tail})];
  const items=[...choices,...valid,...rejected,...bad],before=JSON.stringify(items);
  const result=adaptMew(items);
- assert.deepEqual(Array.from(result.profiles,p=>p.id),Array.from({length:9},(_,i)=>'p'+i));
- assert.equal(result.profiles[6].ratesByTeammateBonus[0].ingredientCountsPerHelp.oil,undefined);
- assert(result.profiles[8].ratesByTeammateBonus[0].ingredientCountsPerHelp.tail>0);
+ assert.deepEqual(Array.from(result.profiles,p=>p.id),Array.from({length:15},(_,i)=>'p'+i));
+ assert.equal(result.profiles[12].ratesByTeammateBonus[0].ingredientCountsPerHelp.oil,undefined);
+ assert(result.profiles[14].ratesByTeammateBonus[0].ingredientCountsPerHelp.tail>0);
  for(const [i,item] of choices.entries()){
   const f3=prep.module.exports.recommend({items:[...rejected,...bad,item],camp:false,targetIngredients:{egg:10}},deps);
   assert.deepEqual([...f3.byIngredient.egg],[rejected.length+bad.length]);

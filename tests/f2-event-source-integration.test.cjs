@@ -121,7 +121,7 @@ test('F2: E7 selection is read-only until Save; service worker offline asset and
  assert.match(u3,/const confirmed=E1\.confirmEventConditions\(edited,\{userConfirmed:true\}\)/);
  const save=u3.slice(u3.indexOf('function saveEventConditions'),u3.indexOf('// Share the save lock'));
  assert.match(save,/pointer=JSON\.stringify\(selection\)/);
- assert.match(save,/commitLocal\(localStorage,\[\.\.\.departing,\[planKey,oldPlan,raw\],\s*\[ledgerKey,oldLedger,ledger\],\[E3_SELECTED_KEY,selectedRaw,pointer\]\]/);
+ assert.match(save,/commitLocal\(localStorage,\[\.\.\.departing,\s*\.\.\.PokeF4CRealStoreV112\.zoneMove\(localStorage,confirmed,prev\.confirmed\?\.fields\.field,fields\.field,nowInJapan\(\)\+':00\+09:00'\),\s*\[planKey,oldPlan,raw\],\s*\[ledgerKey,oldLedger,ledger\],\[E3_SELECTED_KEY,selectedRaw,pointer\]\]/);
  assert.match(sw,/e7-f2-event-catalog-v1\.js/);
  assert.match(sw,/const CACHE='pokesleep-strategy-root-v[0-9]+'/ );
  assert(!read('index.html').includes('e7-f2-event-catalog-v1.js'));

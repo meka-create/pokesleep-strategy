@@ -325,7 +325,8 @@ html{scroll-padding-bottom:90px}
 #alt-dialog input[inputmode]{background:#17293b;border:1px solid #91a4b7;border-radius:7px;color:#fff;padding:0 1px;text-align:center;font-size:12px;font-weight:800;height:25px;width:100%;scroll-margin:64px}
 #alt-dialog input[inputmode]:focus{outline:none;background:#102133;border-color:#f0ca78}
 #alt-dialog .alt-pot-row{display:flex;align-items:center;gap:9px;font-weight:700}
-#alt-dialog #alt-pot{width:74px;height:32px;font-size:16px}
+#alt-dialog #alt-pot{box-sizing:border-box;font-size:12px;width:50px;height:25px;min-height:25px;padding:0 1px;line-height:1.2}
+@media(max-width:370px){#alt-dialog #alt-pot{height:23px;min-height:23px}}
 #alt-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;max-width:370px;margin:8px auto 7px}
 #alt-grid label{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(29px,1fr) 25px;place-items:center;min-width:0;width:100%;aspect-ratio:5/4;background:#263b4e;border:1px solid #516980;border-radius:13px;padding:2px 3px 3px;cursor:text}
 #alt-grid label:focus-within,#alt-dialog #alt-pot:focus{outline:2px solid #e8c478;outline-offset:1px;background:#334c62}
@@ -1356,7 +1357,9 @@ function saveEventConditions(request,target){
   const confirmed=E1.confirmEventConditions(edited,{userConfirmed:true});
   const raw=serializeStrategyState(),ledger=JSON.stringify(confirmed),pointer=JSON.stringify(selection);
   if(E1.phaseForEvent(selection,nowInJapan()+':00+09:00')==='ENDED')throw Error('STORAGE_CHANGED');
-  PokeF4CRealStoreV112.commitLocal(localStorage,[...departing,[planKey,oldPlan,raw],
+  PokeF4CRealStoreV112.commitLocal(localStorage,[...departing,
+   ...PokeF4CRealStoreV112.zoneMove(localStorage,confirmed,prev.confirmed?.fields.field,fields.field,nowInJapan()+':00+09:00'),
+   [planKey,oldPlan,raw],
    [ledgerKey,oldLedger,ledger],[E3_SELECTED_KEY,selectedRaw,pointer]],null,
    switching&&before.selected?[[e3ConditionKey(before.selected),ledgerRaw]]:[]);
   storedStateKey=planKey;storedStateRaw=raw;ledgerRaw=ledger;selectedRaw=pointer;

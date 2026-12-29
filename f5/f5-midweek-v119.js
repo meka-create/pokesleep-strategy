@@ -20,7 +20,7 @@
  const oldKey=(store,c)=>store.key('plan',c.weekStart,c.eventId);
  const key=c=>PREFIX+c.weekStart+':'+encodeURIComponent(c.eventId);
  const productionBasis=c=>[c.fields,c.player,c.savedBerrySetup??null,c.autoSleep,null];
- const basis=c=>JSON.stringify([...productionBasis(c),
+ const basis=c=>JSON.stringify([...productionBasis(c),...(c.zone?[['MAGO1',c.zone]]:[]),
   ...(Object.keys(c.actualSkillOrigins??{}).length?[[
    'ACTUAL_PREP_ORIGINS',c.actualSkillOrigins.potExtra??null,c.actualSkillOrigins.tastyExtra??null]]:[]),
   ...(c.openingPotExtra!=null||c.openingTastyExtra!=null?
@@ -152,7 +152,7 @@
  function validForecast(w){
   if(typeof w?.energyForecast?.from!=='string')return false;
   const e=w.energyForecast,start=Date.parse(w?.startsAt),end=Date.parse(w?.endsAt),from=Date.parse(e?.from);
-  return e?.version===1&&Number.isFinite(start)&&Number.isFinite(end)&&
+  return [1,2,3].includes(e?.version)&&Number.isFinite(start)&&Number.isFinite(end)&&
    from>=start&&from<end&&(e.before===null||validEnergy(e.before))&&
    (e.knownBefore===undefined||e.before===null&&validEnergy(e.knownBefore))&&
    validEnergy(e.instant)&&validEnergy(e.spread)&&collection.valid(w);
@@ -189,14 +189,35 @@
  function lostOrigin(plan,index){
   return plan?.slots.slice(0,index).some((w,i)=>validForecast(w)&&!verifiedForecast(w,plan,i));
  }
- function elapsedPart(w,anchor,allowPartial=false){
+ // Only the unreleased C2 prototype omitted the pre-reset snapshot.
+ // Its weekly/partial parent is a sufficient source for the active night.
+ function nightInput(w,prior){
+  if(w.slot!=='sleep'||w.energyForecast.version!==2||
+    !w.energyForecast.timeline.some(r=>r[2]===778))return w;
+  const start=prior.anchorIndex??0,flow=prior.anchorEffects?.flow;
+  let fallback=(flow?.unknown??(Number.isInteger(prior.firstAnchorIndex)&&
+   !prior.slots.slice(prior.firstAnchorIndex,start).some(s=>s.slot==='sleep'&&s.day>=0)))?0:1;
+  const miss=new Map(Object.entries(flow?.miss??{}));
+  for(const row of prior.slots.slice(start)){
+   if(row.startsAt===w.startsAt){
+    const preReset=w.energyForecast.timeline.filter(r=>r[2]===778)
+     .map(r=>miss.get(row.teamIds[r[1]])??fallback);
+    return {...w,energyForecast:{...w.energyForecast,preReset}};
+   }
+   if(row.slot==='sleep'&&row.day>=0){miss.clear();fallback=1;}
+   for(const [,seat,dex,,q,p,cap,n,V,S] of row.energyForecast?.timeline??[])
+    if(dex===778)miss.set(row.teamIds[seat],collection.disguise(collection.exposure([q,p,cap,n],1),S,V).S);
+  }
+  throw Error('F5_SKILL_HISTORY_UNVERIFIED');
+ }
+ function elapsedPart(w,anchor,allowPartial=false,priorPlan=null){
   if(!validForecast(w))return null;
   const e=w.energyForecast,from=Date.parse(e.from),end=Date.parse(w.endsAt);
   if((e.before===null&&!allowPartial)||anchor<from)return null;
   const prior=e.before??e.knownBefore??zero();
   // Replanning freezes the current meal and elapsed production even when
   // the first estimate for this slot started after the start of the slot.
-  return plus(plus(prior,e.instant),collection.elapsed(w,anchor));
+  return plus(plus(prior,e.instant),collection.elapsed(priorPlan?nightInput(w,priorPlan):w,anchor));
  }
  const elapsedForecast=(w,anchor)=>elapsedPart(w,anchor);
  function emptyOpening(w,plan){
@@ -230,8 +251,9 @@
  }
  // Replay the adopted forecast from each supported observation. The
  // observation itself is scoped to the stock snapshot where it was entered.
- function effectSnapshot(ctx,pot,tasty){
-  return {pot:[...pot],tasty:tasty.tastyDistribution,inputs:[
+ function effectSnapshot(ctx,pot,tasty,flow){
+  const carry=flow&&(flow.zone||flow.revision||Object.keys(flow.miss).length);
+  return {...(carry?{flow}:{}),pot:[...pot],...(pot.link?{link:globalThis.PokeM1LiteEnergyV128.packLink(pot)}:{}),tasty:tasty.tastyDistribution,inputs:[
    ctx.openingPotExtra??ctx.actualSkillOrigins?.potExtra?.value??null,
    ctx.openingTastyExtra??ctx.actualSkillOrigins?.tastyExtra?.value??null]};
  }
@@ -265,6 +287,7 @@
   const state=prior?.anchorEffects;
   let potOdds=new Map(state?.pot??[[openingSeed[0],1]]);
   let tasty=state?{...init(0),tastyDistribution:state.tasty}:init(openingSeed[1]);
+  if(state?.link)m1Lite.restoreLink(potOdds,tasty,state.link);
   if(transition){
    // No casts or uncertain production before 07:30. Use the adopted
    // distribution and the kernel's weekday reset, never today's pot/price.
@@ -286,9 +309,22 @@
   const pot=observed(potManual,potSeed,'openingPotExtra',0);
   const previousField=prior?.planningBasis?.startsWith('[')?JSON.parse(prior.planningBasis)?.[0]?.field:null;
   const moved=previousField&&previousField!==ctx.fields.field;
+  const unseen=initial||Number.isInteger(prior?.firstAnchorIndex)&&
+   !prior.slots.slice(prior.firstAnchorIndex,prior.anchorIndex).some(w=>w.slot==='sleep'&&w.day>=0);
+  const flow={unknown:unseen,revision:'',...state?.flow,miss:{...state?.flow?.miss}};
+  let zoneFrom=from;
+  if(moved){delete flow.zone;flow.revision='';zoneFrom=anchor;}
+  if(ctx.zone&&ctx.zone.revision!==flow.revision){
+   const at=Date.parse(ctx.zone.at);
+   if(at>anchor||!Number.isFinite(at)||!boundedInput(ctx.zone.value,240))throw Error('ZONE_ORIGIN_INVALID');
+   flow.revision=ctx.zone.revision;
+   zoneFrom=Math.max(from,at);
+   if(ctx.zone.value===null)delete flow.zone;
+   else flow.zone=collection.zoneSeed(ctx.zone.value);
+  }
   const chance=observed(tastyManual,tastySeed,'openingTastyExtra',1)??(moved?0:null);
   if(pot!==null)potOdds=new Map([[pot,1]]);
-  if(chance!==null)tasty=init(chance);
+  if(chance!==null){tasty=init(chance);potOdds=new Map(potOdds);}
   const potFrom=pot===null?from:potManual?anchor:potSeed.at;
   const tastyFrom=chance===null?from:tastyManual||!tastySeed?anchor:tastySeed.at;
   if(!initial&&anchorIndex>0)for(let i=prior.anchorIndex??1;i<=anchorIndex;i++){
@@ -302,7 +338,9 @@
     const food=w.foodChance??1,prob=w.potChance??1;
     if(repeat?chance!==null:start>tastyFrom||start===tastyFrom&&chance===null){
      const result=m1Lite.cook(tasty,dish,fieldBonus,event.dish,w.day,kernel);
-     tasty=m1Lite.mixTasty(tasty,result.state,food*prob);
+      const size=Object.values(dish.requirements).reduce((n,v)=>n+v,0);
+      tasty=potOdds.link&&prob<1?m1Lite.conditionalMeal(potOdds,size,effectivePot,w.day,ctx.fields.camp,food,
+       t=>m1Lite.cook(t,dish,fieldBonus,event.dish,w.day,kernel)).tasty:m1Lite.mixTasty(tasty,result.state,food*prob);
     }
     if(repeat?pot!==null:start>potFrom||start===potFrom&&pot===null){
      const size=Object.values(dish.requirements).reduce((n,v)=>n+v,0);
@@ -312,14 +350,33 @@
    }
    collection.visit(w,anchor,(j,t,f)=>{
     const end=Math.min(anchor,start+t[0]*HOUR);
-    for(const row of collection.rows(w.energyForecast.effects,j)){
-     if(end<=(row[4]?potFrom:tastyFrom))continue;
-     const left=j?w.energyForecast.taps[j-1][0]:(Date.parse(w.energyForecast.from)-start)/HOUR;
-     const observed=((row[4]?potFrom:tastyFrom)-start)/HOUR;
-     const priorFraction=observed>left?collection.duration(w,left,observed)/collection.duration(w,left,t[0]):0;
-     const stock=collection.exposure(row,Math.max(0,f-priorFraction));
-     if(row[4])potOdds=m1Lite.potCast(potOdds,row[4],stock,stock.cap);
-     else tasty=m1Lite.expectedTastyCast(tasty,row[5],stock,stock.cap,globalThis.PokeF1SkillValues,kernel);
+    const e=w.energyForecast,left=j?e.taps[j-1][0]:(Date.parse(e.from)-start)/HOUR;
+    const after=at=>end<=at?0:Math.max(0,f-(at>start+left*HOUR?
+     collection.duration(w,left,(at-start)/HOUR)/collection.duration(w,left,t[0]):0));
+    if(w.slot==='sleep'&&t[0]===7.5&&f===1){flow.miss={};flow.unknown=false;}
+    for(const [tap,seat,dex,,q,p,cap,n,V,x] of e.timeline??[]){
+     if(tap!==j)continue;
+     const id=prior.slots[i].teamIds[seat];
+     if(dex===150){
+      const part=after(zoneFrom);
+      if(part)flow.zone=collection.advanceZone(flow.zone,x,collection.exposure([q,p,cap,n],part),true);
+     }else{
+      const startS=w.slot==='sleep'&&f<1?(flow.miss[id]??(flow.unknown?0:1)):x;
+      flow.miss[id]=collection.disguise(collection.exposure([q,p,cap,n],f),startS,V).S;
+     }
+    }
+    for(const row of collection.rows(e.effects,j)){
+     if(row.length===6){
+      const part=after(row[4]?potFrom:tastyFrom);
+      if(part)({potOdds,tasty}=collection.applyCast(m1Lite,kernel,globalThis.PokeF1SkillValues,
+       potOdds,tasty,row,collection.exposure(row,part)));
+      continue;
+     }
+     // Observing one side cuts the joint draw at that temporary collection.
+     const a=row[4]?after(potFrom):0,b=after(tastyFrom),common=Math.min(a,b);
+     if(a!==b)({potOdds,tasty}=m1Lite.grant(potOdds,tasty,a>b?row[4]:0,b>a?row[6]:0,
+      collection.exposure(row,Math.abs(a-b))));
+     if(common)({potOdds,tasty}=m1Lite.grant(potOdds,tasty,row[4],row[6],collection.exposure(row,common)));
     }
    });
   }
@@ -327,7 +384,7 @@
   const expectedPot=[...potOdds].reduce((n,[value,mass])=>n+value*mass,0);
   const expectedTasty=tasty.tastyDistribution.reduce((n,mass,value)=>n+value*mass,0);
   const mode=(manual,origin)=>manual?'MANUAL':origin||from<anchor?'AUTO_PROJECTED':'AUTO_BASELINE';
-  return {tasty,potOdds,openingSeed,expectedPot,expectedTasty,from:new Date(Math.min(anchor,from)).toISOString(),
+  return {flow,tasty,potOdds,openingSeed,expectedPot,expectedTasty,from:new Date(Math.min(anchor,from)).toISOString(),
    summary:{pot:{mode:mode(potManual,potSeed),expected:expectedPot},
     tasty:{mode:mode(tastyManual,tastySeed),expected:expectedTasty}}};
  }
@@ -422,8 +479,11 @@
     {status:'ROSTER_READY',profiles:roster.profiles};
    if(adjusted.status!=='ROSTER_READY')
     return fail(adjusted.reason||'F5_M1_ROSTER_UNVERIFIED');
+   const anchorIndex=clock.windows.findIndex(w=>Date.parse(w.endsAt)>anchor);
+   const periods=deps.auto.remainingPeriods?.(clock.windows.slice(anchorIndex+Number(!initial)),anchor);
+   const prepared=deps.auto.prepareHealers?.(adjusted.profiles,deps.skillValues,identity.excludedIndices,periods)??adjusted.profiles;
    const automatic=identity.excludedIndices?.size?
-    deps.roster.automatic(adjusted.profiles,identity.excludedIndices):adjusted.profiles;
+    deps.roster.automatic(prepared,identity.excludedIndices):prepared;
    const automaticIds=new Set(automatic.map(p=>p.id));
    // Validate all prior slots (including future slots before replacement)
    // and explicit sleep references without admitting them to new selections.
@@ -436,19 +496,18 @@
    if(!ctx.autoSleep&&Array.isArray(deps.manualNights))
     for(const team of deps.manualNights.slice(0,7))if(team!=null)retain(team);
    const fixedIds=new Set(fixedTeams.flat());
-   const liveProfiles=adjusted.profiles.filter(p=>automaticIds.has(p.id)||fixedIds.has(p.id));
+   const liveProfiles=prepared.filter(p=>automaticIds.has(p.id)||fixedIds.has(p.id));
    const magnetMean=m1?(deps.skillValues.averageIngredientEnergy?.(deps.master,fieldBonus)??null):null;
    const magnetValues=new Map(liveProfiles.map(p=>[p.id,
     m1?(deps.skillValues.ingredientMagnetReference?.(p,1,magnetMean)??null):null]));
    if(typeof deps.weekClock.hasCurrentWeekCollection!=='function')
     return fail('MAGNET_COLLECTION_BOUNDARY_MISSING');
-   const comparison=s=>s.energy+(s.magnetReference||0);
+   const comparison=s=>s.energy+(s.magnetReference||0)+(s.bonusReference||0);
    const rawById=new Map(liveProfiles.map(p=>[p.id,p]));
    const legalSpecialTeam=ids=>deps.skillValues.legalSpecialTeam?.(ids.map(id=>rawById.get(id)))!==false;
    const profiles=deps.base.normalizeProfiles(liveProfiles);
    const people=new Map(profiles.map(p=>[p.id,p]));
    const eligible=new Set(profiles.map(p=>p.id));
-   const anchorIndex=clock.windows.findIndex(w=>Date.parse(w.endsAt)>anchor);
    if(anchorIndex<0)return fail('F5_NO_REMAINING_WINDOWS');
    const savedPlan=initial?null:partialRaw?JSON.parse(partialRaw):rootPlan;
    if(!initial&&(partialRaw!==null?shape(savedPlan,clock,deps.recipes,false,rootPlan):
@@ -479,7 +538,7 @@
    if(cookedEarly&&savedPlan&&!savedPlan.earlyBreakfast&&!confirmsSave(ctx,savedPlan))
     return fail('F5_BREAKFAST_SAVE_REQUIRED');
    if(cookedEarly&&!m1)return fail('F5_SKILL_HISTORY_UNVERIFIED');
-   const nightTeams=new Map(),linkedNights=new Map();
+   const nightTeams=new Map(),linkedNights=new Map(),productionNights=new Map();
    const refreshNights=initial||(!ctx.autoSleep&&Array.isArray(deps.manualNights))||
     (ctx.autoSleep&&(ctx.boxUpdated||previous?.plan?.autoSleep===false));
    for(const w of clock.windows.slice(anchorIndex+Number(!initial))){
@@ -487,16 +546,23 @@
     const i=clock.windows.indexOf(w);
     if(!refreshNights&&(!ctx.autoSleep||old[i].team.every(id=>automaticIds.has(id)))&&legalSpecialTeam(old[i].team))continue;
     // The last night uses ordinary overnight potential only for display.
-    const reserve=[];
+    const reserve=[],steady=[];
     const indices=ctx.autoSleep?deps.auto.selectNight?.(automatic,deps.skillValues,
-     w.day===6?7.5:Math.min(w.hours,(Date.parse(w.endsAt)-anchor)/HOUR),fieldBonus,magnetMean,7.5,i>anchorIndex?reserve:null):deps.manualNights?.[w.day];
+     w.day===6?7.5:Math.min(w.hours,(Date.parse(w.endsAt)-anchor)/HOUR),fieldBonus,magnetMean,7.5,i>anchorIndex?reserve:null,i>anchorIndex?steady:null):deps.manualNights?.[w.day];
     if(reserve.length)linkedNights.set(w.day,reserve);
     if(!five(indices)||indices.some(i=>!eligible.has('p'+i)))
      return fail('SLEEP_PARTIES_NOT_CONFIGURED');
     const ids=indices.map(i=>'p'+i);
     if(!legalSpecialTeam(ids))return fail('F5_SPECIAL_TEAM_LIMIT');
+    if(steady.length&&legalSpecialTeam(steady))productionNights.set(w.day,steady);
     nightTeams.set(w.day,ids);
    }
+   // Resolve only the actual eligible later night choices, including
+   // unchanged inherited manual nights. Do not create extra search lanes.
+   const futureNights=new Map(nightTeams);
+   for(const w of old)if(w.slot==='sleep'&&w.day>=0&&!futureNights.has(w.day)&&w.team.length)
+    futureNights.set(w.day,w.team);
+   const steadyNights=new Map([...futureNights,...productionNights]);
    const recipes=deps.base.normalizeRecipes(deps.recipes)
     .filter(r=>ctx.fields.food==='all'||r.type===ctx.fields.food);
    const level70ById=new Map(deps.recipes.map(r=>[r.id,r]));
@@ -514,7 +580,7 @@
     recipe.sundaySuccess=energy.sundaySuccess;
    }
    if(!recipes.length)return fail('F5_NO_ALLOWED_RECIPES');
-   const allHealers=automatic.filter(p=>p.healerRole==='TEAM_WIDE_HEALER');
+   const allHealers=automatic.filter(p=>p.healerRole==='TEAM_WIDE_HEALER'||p.recovery);
    const healerIds=allHealers.filter(p=>
     deps.auto.assessHealer(p,deps.skillValues).qualified).map(p=>p.id);
    if(automatic.filter(p=>!p.sleepOnly&&!p.healerRole).length<4)
@@ -536,7 +602,7 @@
    function directPerCast(id,team){
     const own=rawById.get(id);
     const burst=m1&&deps.skillValues.isBurst(own);
-    if(!burst&&!['Charge Strength S','Charge Strength M',
+    if(!burst&&!['Berry Zone (Psystrike)','Dream Shard Magnet S (Aura Sphere)','Charge Strength S','Charge Strength M',
      'Charge Strength S (Random)','Charge Strength M (Bad Dreams)'].includes(own?.skillCode))return 0;
     if(burst){
      const allies=team.reduce((total,other)=>total+(other===id?0:
@@ -569,11 +635,15 @@
    const guard=collection.guard(foods,recipes);
    const offset=(anchor-Date.parse(active.startsAt))/HOUR;
    const lookahead=m1?deps.m1Lite.nextMealCredit(recipes,effectivePot,ctx.fields.camp,clock.windows,optimize):null;
-   const rank=state=>comparison(state)+(state.nextMealCredit||0)+Object.values(state.stock).reduce((a,b)=>a+b,0)*8;
+   const rank=state=>comparison(state)+(state.zoneCredit||0)+(state.nextMealCredit||0)+Object.values(state.stock).reduce((a,b)=>a+b,0)*8;
    const cap=healerIds.length<=5?20:18;
    const pairs=[],profileMap=rawById;
    const primaryEnergy=new Map(healerIds.map(id=>[id,6*(teamValue([id],100,'noon')+teamValue([id],100,'evening'))]));
-   for(const primary of healerIds)for(const secondary of healerIds){
+   const roleCandidates=healerIds.map(id=>profileMap.get(id));
+   const pool=main=>deps.auto.rolePool?.(roleCandidates,main,p=>main?primaryEnergy.get(p.id):
+    teamValue([p.id],100,'morning')).map(p=>p.id)??healerIds;
+   const mains=pool(true),seconds=pool(false);
+   for(const primary of mains)for(const secondary of seconds){
     if(primary===secondary||!deps.auto.healerPairQuality(
      [primary,secondary],profileMap,deps.skillValues).qualified||
      screen&&!screen(profileMap.get(primary),profileMap.get(secondary)))continue;
@@ -603,13 +673,14 @@
    // Fixed paths bypass candidate selection and reuse the exact same anchor,
    // pending skills and ledger as the original finalists.
    function search(strategy,path=null,without=false,choices=null){
+    const specialized=strategy&&strategy!=='production';
     const ledger=path?collection.ledger():null;
     const reserves=path?collection.reserves(foods,path.slots,dishes):null;
     const dayTeams=slot=>strategy?choices[slot][strategy]:choices[slot];
     // A missing opening trace means forecast only the remaining exposure.
     // No observed zero count is inferred or written into the adopted plan.
     const start=opening?.pending??opening;
-    let beam=[{stock:{...inventory},draws:[],energy:0,magnetReference:0,magnetUnpriced:0,slots:[],signature:'',
+    let beam=[{flow:opening?.flow,stock:{...inventory},draws:[],energy:0,magnetReference:0,magnetUnpriced:0,slots:[],signature:'',
      held:{},tasty:start?.tasty??null,potOdds:start?.potOdds??new Map([[0,1]])}];
     for(let i=anchorIndex;i<29;i++){
      const w=clock.windows[i],future=i>anchorIndex;
@@ -617,8 +688,9 @@
       Math.max(Date.parse(w.startsAt),anchor))/HOUR);
      const fixed=path?.slots[i-anchorIndex];
      const candidateKey=w.slot;
-     const teams=fixed?[fixed.team]:initial?(w.slot==='sleep'?[nightTeams.get(w.day)??[]]:dayTeams(candidateKey)):
-      !future?[old[i].team]:w.slot==='sleep'?[nightTeams.get(w.day)??old[i].team]:dayTeams(candidateKey);
+     const night=(strategy==='production'&&productionNights.get(w.day))||nightTeams.get(w.day);
+     const teams=fixed?[fixed.team]:initial?(w.slot==='sleep'?[night??[]]:dayTeams(candidateKey)):
+      !future?[old[i].team]:w.slot==='sleep'?[night??old[i].team]:dayTeams(candidateKey);
      const mondayBreakfast=w.day===0&&w.slot==='morning';
      const canCook=!(cookedEarly&&mondayBreakfast)&&w.slot!=='sleep'&&(future||initial&&
       (mondayBreakfast?breakfast==='UNCOOKED':anchor===Date.parse(w.startsAt)));
@@ -655,6 +727,7 @@
        const reserve=protection??guard
        const eaten={...(alt?.stock??stock)};
        const chanceFood=dish&&!alt?foodChance(dish):1;
+       const usesDraw=dish&&!alt&&availableDraws.length&&foods.some(k=>stock[k]+1e-8<dish.requirements[k]);
        const extraEnergy=fillers&&path&&!without&&dish&&chanceFood===1&&chanceOf(dish.size)===1?
         fillers.consume(eaten,reserves[i-anchorIndex],dish,state.potOdds,effectivePot,w.day===6,ctx.fields.camp):0;
        if(dish)for(const f of foods)eaten[f]=Math.max(0,eaten[f]-dish.requirements[f]);
@@ -672,18 +745,23 @@
         }
         meal=outcome.energyExpected*chanceMeal;
         afterMeal=optimize?deps.m1Lite.mixTasty(state.tasty,outcome.state,chanceMeal):outcome.state;
+        if(state.potOdds.link&&potChance<1){
+         const v=deps.m1Lite.conditionalMeal(state.potOdds,dish.size,effectivePot,w.day,ctx.fields.camp,chanceFood,
+          t=>deps.m1Lite.cook(t,level70ById.get(dish.id),fieldBonus,event.dish,w.day,deps.cookingSkills,extraEnergy));
+         meal=v.meal;afterMeal=v.tasty;
+        }
        }
        const held0=collection.clone(alt?.held??hold)
        if(ledger){collection.add(ledger.eaten,stock);collection.add(ledger.eaten,eaten,-1);}
        collection.post(eaten,held0,last,player.bag,reserve,deps.master.strength,ledger)
        for(const team of teams){
-        const estimated=step(team,w,future?0:offset,eaten,held0,afterMeal,afterPot,chanceFood<1?[]:availableDraws,reserve,ledger,odds=>{
+        const estimated=step(team,w,future?0:offset,eaten,held0,afterMeal,afterPot,usesDraw?[]:availableDraws,reserve,ledger,odds=>{
          const r=dishes.get(path?.slots[i+1-anchorIndex]?.recipeId);
          if(!r)return null;
          const sunday=clock.windows[i+1].day===6;
          return (optimize?deps.m1Lite.potProbability(odds,r.size,effectivePot,sunday,ctx.fields.camp)>0:
           r.size<=Math.round(effectivePot*(sunday?2:1)*(ctx.fields.camp?1.5:1)))?r:null;
-        });
+        },state.flow,!!path,identity.ids);
         const held=estimated.held;
 
         const row=future||initial?{...old[i],team:[...team],recipeId:dish?.id||null}:
@@ -698,25 +776,30 @@
         }
         row.windowPhase=future?'FUTURE_FORECAST':'ACTIVE_REMAINDER';
         row.remainingHours=remaining;
-        const before=future?zero():unknownPrefix?null:elapsedForecast(old[i],anchor);
-        const knownBefore=before===null?elapsedPart(old[i],anchor,true):null;
+        const before=future?zero():unknownPrefix?null:elapsedPart(old[i],anchor,false,savedPlan);
+        const knownBefore=before===null?elapsedPart(old[i],anchor,true,savedPlan):null;
         row.energyForecast={version:1,from:future?w.startsAt:clock.asOf,before,
          ...(knownBefore?{knownBefore}:{}),...estimated.detail,
          instant:{berry:0,meal,skill:0},
          spread:{berry:estimated.berry,meal:0,skill:estimated.skillEnergy}};
+        if(!future&&row.energyForecast.version===1&&(opening?.flow?.revision||opening?.flow?.zone||afterPot?.link||
+          Object.keys(opening?.flow?.miss??{}).length))
+         Object.assign(row.energyForecast,{version:2,timeline:[],prices:[],bonus:fieldBonus});
         const retainedDraws=estimated.draws;
-        expanded.push({stock:estimated.stock,pressure:state.pressure||!!alt||estimated.pressure,anchorEffects:future?state.anchorEffects:
-         afterMeal?effectSnapshot(ctx,afterPot,afterMeal):null,held,draws:retainedDraws,
+        expanded.push({flow:estimated.flow,zoneCredit:!path&&estimated.flow?.zone?collection.nightCredit(rawById,
+          strategy==='production'?steadyNights:futureNights,fieldBonus,w.day+Number(w.slot==='sleep'),estimated.flow.zone):0,
+         stock:estimated.stock,pressure:state.pressure||!!alt||estimated.pressure,anchorEffects:future?state.anchorEffects:
+         afterMeal?effectSnapshot(ctx,afterPot,afterMeal,opening?.flow):null,held,draws:retainedDraws,
 
-         ...(strategy&&strategy!=='berry'?{...futureCredit[i](estimated.stock,estimated.tasty,estimated.potOdds,
+         ...(specialized&&strategy!=='berry'?{...futureCredit[i](estimated.stock,estimated.tasty,estimated.potOdds,
           retainedDraws),
           }:{}),
          berryTotal:(state.berryTotal||0)+estimated.berry,
          skillTotal:(state.skillTotal||0)+estimated.skillEnergy,
-         nextMealCredit:!path&&!strategy&&lookahead?lookahead[i](estimated.stock,estimated.tasty,
+         nextMealCredit:!path&&!specialized&&lookahead?lookahead[i](estimated.stock,estimated.tasty,
            retainedDraws):0,
          energy:state.energy+meal+estimated.berry+estimated.skillEnergy,
-         magnetReference:state.magnetReference+estimated.magnetReference,
+         bonusReference:(state.bonusReference||0)+estimated.bonusReference,magnetReference:state.magnetReference+estimated.magnetReference,
          magnetUnpriced:state.magnetUnpriced+estimated.magnetUnpriced,
          slots:[...state.slots,row],tasty:estimated.tasty,potOdds:estimated.potOdds,
          signature:state.signature+(dish?.id||'-')+':'+team.join(',')+';'});
@@ -724,7 +807,7 @@
       }
      }
      if(path)beam=expanded;
-     else if(strategy){
+     else if(specialized){
       beam=deps.diversity.strategyFrontier(expanded,strategy,()=>0);
      }else if(typeof deps.diversity?.selectStates==='function'){
       const frontier=deps.diversity.selectStates({states:expanded,count:8,
@@ -739,7 +822,8 @@
      if(!beam.length)break;
     }
     if(ledger&&beam.length)collection.balance(ledger,inventory,beam[0].stock,beam[0].held)
-    return beam;
+    return strategy==='production'?beam.sort((a,b)=>comparison(b)-comparison(a)||
+     a.signature.localeCompare(b.signature)).slice(0,2):beam;
    }
    function searchPair(ids,enhanced=false,soloOption=null){
     const [primary,secondary]=ids;
@@ -780,7 +864,9 @@
      if(!choices[key].length){bad=true;break;}
     }
     if(bad)return null;
-    const paths=enhanced?deps.diversity.strategies.map(name=>search(name,null,false,choices)
+    const lanes=enhanced?[...deps.diversity.strategies]:[];
+    if(enhanced&&Object.values(choices).every(s=>s.production?.length))lanes.push('production');
+    const paths=enhanced?lanes.map(name=>search(name,null,false,choices)
      .map(path=>({...path,strategy:name}))):[search(null,null,false,choices)];
     const finalists=[...new Map(paths.flat().map(path=>[path.signature,path])).values()];
     if(!finalists.length)return null;
@@ -789,10 +875,10 @@
     const original=fillers?[...finalists].sort(comparePath)[0]:null;
     let withoutExtras=null;
     const beam=finalists.map(path=>{
-     if(!fillers&&!path.pressure)return path;
+     if(!fillers&&!path.pressure&&!path.flow?.zone)return path;
      const [replay]=search(null,path);
-     if(path.pressure){
-      const [plain]=fillers?search(null,path,true):[]
+     if(path.pressure||path.flow?.zone){
+      const [plain]=fillers&&(path.pressure||!replay||path.slots.some((w,j)=>!deps.m1Lite.keepsMeal(w,replay.slots[j])))?search(null,path,true):[]
       const valid=[replay,plain].filter(Boolean).sort(comparePath)[0]
       if(valid&&path===original)withoutExtras={score:comparison(path),repricedEnergy:valid.energy};
       return valid?{...valid,strategy:path.strategy}:null
@@ -810,11 +896,11 @@
      newlyPlannedHours,deps.skillValues,soloOption):null;
     if(soloOption&&soloRecovery===null)return null;
     const ranked=soloOption?{score:comparison(winner),recoveryProxyPoints:soloRecovery,recoveryPriority:99}:
-     deps.auto.rankingScore({energyExpected:winner.energy,ingredientMagnetReferenceExpected:winner.magnetReference},ids,profileMap,deps.skillValues);
+     deps.auto.rankingScore({energyExpected:winner.energy,bonusReference:winner.bonusReference,ingredientMagnetReferenceExpected:winner.magnetReference},ids,profileMap,deps.skillValues);
     if(!finite(ranked?.score))return null;
     return {primary,secondary,winner,soloOption,score:ranked.score,finalists:beam.length,
      ...(withoutExtras?{withoutExtras}:{}),
-     ...(enhanced?{strategyFinalists:Object.fromEntries(deps.diversity.strategies.map(
+     ...(enhanced?{strategyFinalists:Object.fromEntries(lanes.map(
       (name,i)=>[name,paths[i].length]))}:{}),
      recoveryProxyPoints:ranked.recoveryProxyPoints,
      recoveryPriority:ranked.recoveryPriority??0};
@@ -849,7 +935,10 @@
     return {...winner,strategyComparison};
    }
    let one=choose(soloPossibilities,compareEnergy);
-   let two=choose(possibilities,(a,b)=>b.recoveryPriority-a.recoveryPriority||compareEnergy(a,b));
+   const alternativePair=deps.auto.selectHealerAlternative?.(
+    possibilities,soloPossibilities,profileMap,original,compareEnergy);
+   let two=choose(alternativePair?[alternativePair.winner]:possibilities,
+    (a,b)=>b.recoveryPriority-a.recoveryPriority||compareEnergy(a,b));
    if(one&&two&&possibilities.length>1){
     const leader=[...possibilities].sort((a,b)=>compareEnergy(original(a),original(b)))[0];
     if((leader.primary!==two.primary||leader.secondary!==two.secondary)&&
@@ -863,7 +952,7 @@
    let best=two&&one?(compareEnergy(one,two)<0&&one.score>=two.score?one:two):one||two;
    if(independent&&fillers){
     const change=deps.auto.improve({path:best.winner,pair:[best.primary,best.secondary],
-     pairs:possibilities.map(x=>[x.primary,x.secondary]),solo:best.soloOption,
+     pairs:alternativePair?.pairs??possibilities.map(x=>[x.primary,x.secondary]),solo:best.soloOption,
      profiles:profileMap,automatic,windows:clock.windows.slice(anchorIndex),initial,
      hoursFor:newlyPlannedHours,fieldBonus,policy:deps.policy,skillValues:deps.skillValues,
      m1Lite:deps.m1Lite,cookingSkills:deps.cookingSkills,step,
@@ -871,7 +960,7 @@
     if(change){
      const {path:winner,pair:[primary,secondary]}=change;
      const ranked=best.soloOption?{score:comparison(winner),recoveryProxyPoints:change.recovery}:
-      deps.auto.rankingScore({energyExpected:winner.energy,ingredientMagnetReferenceExpected:winner.magnetReference},
+      deps.auto.rankingScore({energyExpected:winner.energy,bonusReference:winner.bonusReference,ingredientMagnetReferenceExpected:winner.magnetReference},
        change.pair,profileMap,deps.skillValues);
      best={...best,primary,secondary,winner,...ranked};
      if(best.soloOption)one=best;else two=best;
@@ -880,7 +969,7 @@
    const {strategyComparison}=best;
    const modeSummary=x=>x?{energy:Math.round(x.winner.energy*1000)/1000,
     recovery:deps.auto.plannedDaytimeRecovery(x.winner.slots,profileMap,newlyPlannedHours,
-     deps.skillValues,x.soloOption)}:null;
+     deps.skillValues,x.soloOption,[x.primary,x.secondary])}:null;
    const healerComparison=solo.length?{one:modeSummary(one),two:modeSummary(two)}:null;
    const prefix=old.slice(0,anchorIndex).map((w,i)=>({...w,...forecastField(savedPlan?.slots[i]),
     windowPhase:'PAST_FORECAST_ONLY',remainingHours:0}));
@@ -904,7 +993,7 @@
    const priorEventOmissions=[...new Set([
     ...(previous?.plan?.priorEventOmissions??[]),...(previous?.plan?.eventOmissions??[])])];
    return Object.freeze({
-    status:'PROVISIONAL',generation:'v212/2',stage:'F5_REMAINING_V119',weekStart:ctx.weekStart,
+    status:'PROVISIONAL',generation:'v213/2',stage:'F5_REMAINING_V119',weekStart:ctx.weekStart,
     eventId:ctx.eventId,sourceCommit:roster.sourceCommit,
     conditionRevision:ctx.conditionRevision,inventoryRevision:ctx.inventoryRevision,
     inventorySavedAt:ctx.inventorySavedAt,planningBasis:basis(ctx),
@@ -925,7 +1014,7 @@
     expectedRemainingEnergy:Math.round(best.winner.energy*1000)/1000,
     ingredientMagnetReferenceExpected:Math.round(best.winner.magnetReference*1000)/1000,
     ingredientMagnetUnpricedExpected:Math.round(best.winner.magnetUnpriced*1000)/1000,
-    candidatePairsChecked:possibilities.length+soloPossibilities.length,
+    candidatePairsChecked:short.length+solo.length,
     ...(healerComparison?{healerComparison}:{}),
     ...(strategyComparison?{strategyComparison}:{}),
     candidateStrategy:typeof deps.diversity?.selectTeams==='function'?
@@ -999,7 +1088,7 @@
     (w.teamIds[4]!==p.primaryId||p.secondaryId!==null&&w.teamIds[3]!==p.secondaryId))
     return 'F5_FUTURE_HEALER_INVALID';
    if(i>=firstActive&&['noon','evening'].includes(ref.slot)&&
-    (w.teamIds[4]!==p.primaryId||w.teamIds.includes(p.secondaryId)))
+    (w.teamIds[4]!==p.primaryId||collection.secondaryConflict(p,w,parent)))
     return 'F5_FUTURE_HEALER_INVALID';
   }
   if(p.slots.findIndex(w=>w.windowPhase!=='PAST_FORECAST_ONLY')!==p.anchorIndex)
@@ -1054,7 +1143,7 @@
     return fail('F5_PROPOSAL_CONTEXT_CHANGED');
    const freshness=anchorIssue(clock,Date.parse(proposal.inventorySavedAt));
    if(freshness)return fail(freshness.reason,freshness.inventoryIssue);
-   if(proposal.generation!=='v212/2'||store.generation!==proposal.generation)return fail('RELEASE_MISMATCH');
+   if(proposal.generation!=='v213/2'||store.generation!==proposal.generation)return fail('RELEASE_MISMATCH');
    if(proposal.initial===true&&breakfastStatus(ctx)!==proposal.breakfastStatus)
     return fail('F5_PROPOSAL_CONTEXT_CHANGED');
    const currentRoot=storage.getItem(oldKey(store,ctx));
@@ -1077,7 +1166,7 @@
     const expected=openingSkillState({ctx,prior:baseline,initial:!baseline,old:clock.windows,
      anchor:Date.parse(ctx.inventorySavedAt),anchorIndex:0,store,kernel:ctx.teamModel.cookingSkills});
     if(JSON.stringify(expected.openingSeed)!==JSON.stringify(proposal.openingSeed)||
-       JSON.stringify(effectSnapshot(ctx,expected.potOdds,expected.tasty))!==JSON.stringify(proposal.anchorEffects))
+       JSON.stringify(effectSnapshot(ctx,expected.potOdds,expected.tasty,expected.flow))!==JSON.stringify(proposal.anchorEffects))
      return fail('F5_SKILL_HISTORY_UNVERIFIED');
    }
    if(baseline&&!baseline.earlyBreakfast&&proposal.earlyBreakfast){
@@ -1132,6 +1221,7 @@
     weeklyEnergyCertified:false,slots,revision:rev(),
     ...(ctx.inputBasis?{inputBasis:{...ctx.inputBasis,ledger:identity.ledgerBasis}}:{}),
     ...(identity.rows?store.displaySnapshot(slots,identity,baseline,proposal.anchorIndex,old):{})};
+   collection.bindActors(slots,record.anchorIndex);
    record.collectionCheck=collection.planCheck(record);
    const issue=shape(record,clock,recipes,currentPartial===null&&currentRoot===null,old);
    if(issue)return fail('PROPOSED_'+issue);
@@ -1161,8 +1251,8 @@
     }
     const active=record.slots[record.anchorIndex];
     const prior=baseline?.slots[record.anchorIndex];
-    const before=lostOrigin(baseline,record.anchorIndex)?null:elapsedForecast(prior,at);
-    const known=before===null?elapsedPart(prior,at,true):null;
+    const before=lostOrigin(baseline,record.anchorIndex)?null:elapsedPart(prior,at,false,baseline);
+    const known=before===null?elapsedPart(prior,at,true,baseline):null;
     if(Date.parse(active.energyForecast?.from)!==at||
      JSON.stringify(active.energyForecast?.before)!==JSON.stringify(before)||
      JSON.stringify(active.energyForecast?.knownBefore??null)!==JSON.stringify(known))
@@ -1177,7 +1267,7 @@
    const activeIndex=clock.windows.findIndex(w=>Date.parse(w.endsAt)>anchor);
    if(record.anchorIndex!==activeIndex||Date.parse(record.anchorAt)!==anchor||
     (!baseline&&record.firstAnchorIndex!==activeIndex))return fail('F5_PROPOSAL_CONTEXT_CHANGED');
-   const teamIssue=store.adoptionTeamIssue(ctx,identity,slots,Math.max(1,activeIndex+Number(!!baseline)),storage,!!baseline&&activeIndex>0);
+   const teamIssue=store.adoptionTeamIssue(ctx,identity,slots,Math.max(1,activeIndex+Number(!!baseline)),storage,!!baseline&&activeIndex>0,record);
    if(teamIssue)return fail(teamIssue);
    if(storage.getItem(key(ctx))!==currentPartial||
     storage.getItem(oldKey(store,ctx))!==currentRoot)
@@ -1199,5 +1289,5 @@
    return checked;
   }catch(_){return fail('F5_ADOPTION_FAILED_WITHOUT_CONFIRMED_SAVE');}
  }
- return Object.freeze({generation:'v212/2',key,reference,read,adopt,shape,energySummary,elapsedForecast,canConfirmBreakfast,anchorIssue,breakfastProof,matchesBreakfast});
+ return Object.freeze({generation:'v213/2',key,reference,read,adopt,shape,energySummary,elapsedForecast,canConfirmBreakfast,anchorIssue,breakfastProof,matchesBreakfast});
 });
