@@ -1197,7 +1197,7 @@ test('C13-03-01 F5: remaining reference changes rank, not forecast or saved past
  }
  const future=result=>result.slots.slice(result.anchorIndex+1,27).filter(w=>w.slot!=='sleep'&&w.team.includes('p6')).length;
  assert(future(priced)>future(old));
- assert(priced.slots[27].team.includes('p6'));
+ assert(!priced.slots[27].team.includes('p6'));
  const improved=mid.reference(ctx,f.previous,identity,d);
  assert.equal(improved.status,'PROVISIONAL',improved.reason);
  assert(improved.expectedRemainingEnergy>priced.expectedRemainingEnergy);
@@ -1243,8 +1243,8 @@ test('I01: F5 last tap and terminal remainder exclude priced/unpriced magnet, pr
   roster:{adapt:()=>({status:'READY',sourceCommit:COMMIT,profiles:raw})}};
  const before=JSON.stringify([...f.storage.raw]);
  const cases=[
-  ['2026-11-22T18:00:00+09:00',27,3*oracle(2/.45,.5).mean],
-  ['2026-11-22T23:00:00+09:00',27,oracle(1/.45,.5).mean],
+  ['2026-11-22T18:00:00+09:00',27,0],
+  ['2026-11-22T23:00:00+09:00',27,0],
   ['2026-11-23T00:30:00+09:00',28,0],
   ['2026-11-22T17:30:00+09:00',26,5/9],
   ['2026-11-22T12:00:00+09:00',26,2*oracle(3/.45,.5).mean],

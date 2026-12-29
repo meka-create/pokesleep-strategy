@@ -227,7 +227,7 @@ with sync_playwright() as pw:
  total=p.locator('#alt-total')
  assert total.inner_text()=='0個' and '食材在庫を入力' in name.inner_text()
  assert not p.locator('#alt-images').evaluate('e=>e.open')
- assert pot.evaluate("e=>e.offsetWidth===74&&e.offsetHeight===32&&getComputedStyle(e.parentElement).gap==='9px'")
+ assert pot.evaluate("e=>e.offsetWidth===50&&e.offsetHeight===(innerWidth<=370?23:25)&&getComputedStyle(e).fontSize==='12px'&&getComputedStyle(e.parentElement).gap==='9px'")
  for width in [412,360]:
   p.set_viewport_size({'width':width,'height':915})
   assert cells.evaluate_all("""es=>new Set(es.map(e=>e.offsetLeft)).size===4&&

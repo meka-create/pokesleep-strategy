@@ -3,6 +3,8 @@
  // Use verified local IDs; never guess special-form artwork from a national Pokédex number.
  const SPRITES='https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/';
  const VARIANTS=new Map([
+  ['ガーディ (ヒスイ)',10229],['ウインディ (ヒスイ)',10230],
+  ['ストリンダー (ハイ)',849],['ストリンダー (ロー)',10184],
   ['ロコン (アローラ)',10103],['キュウコン (アローラ)',10104],['ウパー (パルデア)',10253],
   // PokeAPI: small, large, super forms; average uses base national dex sprite.
   ['バケッチャ (こだましゅ)',10027],['バケッチャ (ちゅうだましゅ)',710],
@@ -13,6 +15,7 @@
  // Pokémon Sleep-only costumes have no dedicated PokéAPI art. Use the plain
  // species sprite exclusively for these verified costumes, never regional forms.
  const COSTUME_BASE=new Map([
+  ['リオル (ホリデー)','リオル'],
   ['ピカチュウ (ホリデー)','ピカチュウ'],['ピカチュウ (ハロウィン)','ピカチュウ'],
   ['ピカチュウ (キャプテン)','ピカチュウ'],['イーブイ (ホリデー)','イーブイ'],
   ['イーブイ (ハロウィン)','イーブイ'],['タマザラシ (ホリデー)','タマザラシ']

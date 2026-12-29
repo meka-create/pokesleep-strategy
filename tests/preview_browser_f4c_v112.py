@@ -949,7 +949,7 @@ def main():
         mew=dict(items[0],pokemon='ミュウ',ing1=chosen_food(targets['ミュウ'],1),nickname='テストミュウ',level=60,skillLevel=8,
                  mainSkill=snapshot['dictionaries']['mainSkills']['Charge Strength S (Random)'],
                  ing2=ingredient_map['oil'],ing3=ingredient_map['tail'])
-        picker_items.extend([mew,dict(mew,nickname='未対応',mainSkill='エナジーチャージM',level=48)])
+        picker_items.extend([dict(mew,mainSkill='エナジーチャージM'),dict(mew,nickname='未対応',mainSkill='エナジーチャージS',level=48)])
         picker_seed={**seed,key('plan'):json.dumps({**plan(event,None),'autoSleep':False}),
                      'pokesleep-strategy-e7-box-v1':json.dumps({**box,'items':picker_items})}
         picker.evaluate('(entries)=>Object.entries(entries).forEach(([k,v])=>localStorage.setItem(k,v))',picker_seed)

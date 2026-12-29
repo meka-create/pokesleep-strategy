@@ -21,7 +21,7 @@ test('shard Mew enters the real roster with item production and no direct energy
   {...mew,mainSkill:'料理チャンスS'}];
  const result=browser.PokeF4F1RosterAdapter.adapt({items,camp:false,fieldBonus:0,favoriteTypes:[]},deps);
  assert.equal(result.status,'READY',result.reason);
- assert.deepEqual(Array.from(result.profiles,p=>p.id),['p0','p1','p2','p3','p4']);
+ assert.deepEqual(Array.from(result.profiles,p=>p.id),['p0','p1','p2','p3','p4','p7']);
  const p=result.profiles[0],rate=p.ratesByTeammateBonus[0];
  assert.equal(p.skillCode,'Dream Shard Magnet S (Random)');
  assert.equal(p.selectedMainSkillLevel,4);

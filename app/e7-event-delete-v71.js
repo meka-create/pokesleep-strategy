@@ -53,12 +53,14 @@ function snapshot(storage,selection,{requireSelected=false}={}){
  const keys=[base+'conditions',base+'plan',PREP+week+':'+encoded];
  // New real-box adopted and manual sleep state belong to this exact owner.
  // Include them in the same comparison/rollback transaction as E7 deletion.
- const sidecars=[F4C+'plan:'+week+':'+encoded,F4C+'sleep:'+week+':'+encoded,F4C+'carry:'+week+':'+encoded,F4C+'pot:'+week+':'+encoded,F4C+'prep-skills:'+week+':'+encoded,F4C+'actual-skills:'+week+':'+encoded,F5+week+':'+encoded,PREP120+week+':'+encoded];
+ const sidecars=[F4C+'mago-v1:'+week+':'+encoded,F4C+'plan:'+week+':'+encoded,F4C+'sleep:'+week+':'+encoded,F4C+'carry:'+week+':'+encoded,F4C+'pot:'+week+':'+encoded,F4C+'prep-skills:'+week+':'+encoded,F4C+'actual-skills:'+week+':'+encoded,F5+week+':'+encoded,PREP120+week+':'+encoded];
  const values={};
  for(const key of keys)values[key]=storage.getItem(key);
  for(const key of sidecars){
   const raw=storage.getItem(key);
   if(raw===null)continue;
+  if(key.startsWith(F4C+'mago-v1:')&&!globalThis.PokeF4CRealStoreV112.validZone(readJSON(raw),key))
+   throw Error('きのみゾーンの記録を確認できないため削除を中止しました。');
   if(key.startsWith(F4C+'actual-skills:')){
    if(!validActualSkills(raw,week,id))
     throw Error('準備スキルの実績データを確認できません。データ保護のため削除を中止しました。');

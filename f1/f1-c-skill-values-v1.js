@@ -10,7 +10,28 @@
  else if(root)root.PokeF1SkillValues=api;
 })(typeof globalThis!=='undefined'?globalThis:null,function(){
  'use strict';
+ // M39: nitoyon/pokesleep-tool MainSkill.ts @ b5ef00fd. Only priced components.
+ const LUNAR='Energy for Everyone S (Lunar Blessing)',COVER='Skillful Help S';
+ const AURA='Dream Shard Magnet S (Aura Sphere)',PLUS='Ingredient Magnet S (Plus)';
+ const MOON='Charge Energy S (Moonlight)',NUZZLE='Energizing Cheer S (Nuzzle)';
+ // M39-C2. The second component always uses the same capped cast count.
+ const ZONE='Berry Zone (Psystrike)',DISGUISE='Berry Burst (Disguise)';
+ const BULK='Cooking Assist S (Bulk Up)',FIRE='Cooking Advance S (Mystical Fire)';
+ const compoundPoints=level=>[1,2,2,3,3,4,5][level-1];
+ const zoneStep=level=>[6,8,10,12,16,20][level-1];
  const TABLES=Object.freeze({
+  [ZONE]:[1408,2002,2762,3813,5264,7274],
+  [BULK]:[6,8,11,14,17,21,24],
+  [FIRE]:[7,10,12,17,22,27,31],
+  [DISGUISE]:[8,10,15,17,19,21],
+  [LUNAR]:[3,4,5,7,9,11],
+  [COVER]:[3,3,4,4,5,6,7],
+  [NUZZLE]:[9,12,16,20,27,35],
+  [AURA]:[200,285,393,542,748,1033,1501,2042],
+  [PLUS]:[5,7,9,11,13,16,18],
+  'Cooking Power-Up S (Minus)':[5,7,9,12,16,20,24],
+  'Ingredient Draw S (Super Luck)':[5,6,8,11,13,16,18],
+  'Ingredient Draw S (Hyper Cutter)':[5,6,8,11,13,16,18],
   'Charge Strength S':[400,569,785,1083,1496,2066,3212],
   'Charge Strength M':[880,1251,1726,2383,3290,4546,6858],
   'Charge Strength M (Bad Dreams)':[2640,3753,5178,7149,9870,13638,18515],
@@ -37,9 +58,15 @@
   [1033,4132],[1606,6424]
  ]);
  const METEOR='Berry Burst (Draco Meteor)';
- const CONTEXTUAL=new Set([METEOR,'Charge Strength S (Stockpile)','Metronome',
+ const CONTEXTUAL=new Set([MOON,METEOR,'Charge Strength S (Stockpile)','Metronome',
   'Skill Copy (Transform)','Skill Copy (Mimic)','Versatile']);
  const SPECIFIC_UNIT=Object.freeze({
+  [BULK]:'INGREDIENT_ITEMS',[FIRE]:'POT_CAPACITY_DELTA',[DISGUISE]:'BERRIES',
+  [LUNAR]:'TEAM_ENERGY_POINTS_EACH',[COVER]:'EXTRA_HELPS',
+  [NUZZLE]:'TARGET_ENERGY_POINTS',[PLUS]:'INGREDIENT_ITEMS',
+  'Cooking Power-Up S (Minus)':'POT_CAPACITY_DELTA',
+  'Ingredient Draw S (Super Luck)':'INGREDIENT_ITEMS',
+  'Ingredient Draw S (Hyper Cutter)':'INGREDIENT_ITEMS',
   'Charge Energy S':'SELF_ENERGY_POINTS',
   'Energizing Cheer S':'TARGET_ENERGY_POINTS',
   'Energizing Cheer S (Heal Pulse)':'TARGET_ENERGY_POINTS',
@@ -57,6 +84,8 @@
  });
  const fail=code=>Object.assign(new Error('F1-C skill values: '+code),{code});
  const maxLevel=skill=>{
+  if(skill===MOON)return 6;
+  if(Object.hasOwn(TABLES,skill))return TABLES[skill].length;
   if(CONTEXTUAL.has(skill)&&skill==='Versatile')return 8;
   if(skill==='Dream Shard Magnet S'||skill==='Dream Shard Magnet S (Random)')return 8;
   if(skill==='Helper Boost'||['Charge Energy S','Energizing Cheer S',
@@ -72,18 +101,25 @@
   // Never pretend a per-proc figure equals expected energy.
   weeklyEnergy:null
  });
+ // Seven scalar entries at most. A change of FB (including fractional FB)
+ // or either endpoint evicts the old result for that level.
+ const lastRolls=[];
  function randomStrength(level,fieldBonusPercent=0){
   if(!Number.isInteger(level)||level<1||level>7||
      !Number.isFinite(fieldBonusPercent)||fieldBonusPercent<0||fieldBonusPercent>100)
    throw fail('RANDOM_ARGUMENT');
   const [lo,hi]=RANDOM_CHARGE[level-1];
+  const prior=lastRolls[level];
+  if(prior?.fb===fieldBonusPercent&&prior.lo===lo&&prior.hi===hi)return prior.value;
   let result=0;
   for(let i=0;i<=150;i++)
    // Largest integer numerator is 150 * 6424 * 200. Round each roll.
    result+=Number.isInteger(fieldBonusPercent)?
     Math.ceil(((150-i)*lo+i*hi)*(100+fieldBonusPercent)/15000):
     Math.ceil((lo+(hi-lo)*i/150)*(1+fieldBonusPercent/100));
-  return result/151;
+  const value=result/151;
+  lastRolls[level]={lo,hi,fb:fieldBonusPercent,value};
+  return value;
  }
  function skillValue(skill,level,options={}){
   const cap=maxLevel(skill);
@@ -111,7 +147,7 @@
   const series=TABLES[skill];
   if(!series)return output(skill,level,'UNSUPPORTED_SKILL',null,null,['MISSING_SOURCE_TABLE']);
   const raw=series[level-1];
-  if(skill.startsWith('Charge Strength ')){
+  if(skill===ZONE||skill===AURA||skill.startsWith('Charge Strength ')){
    const notes=skill.includes('Bad Dreams')?['PARTIAL_NIGHTMARE_TEAM_ENERGY_COST_UNMODELED']:[];
    return output(skill,level,notes.length?'PARTIAL_SIDE_EFFECT_UNMODELED':'BASE_VALUE_ONLY',
     'ENERGY_PER_ACTIVATION',Number.isInteger(bonus)?
@@ -140,7 +176,12 @@
   [43,2,44,3,48,4,49,5,53,5,9],
   [48,3,50,4,55,4,55,5,58,5,10]
  ];
- const isBurst=p=>p?.skillCode==='Berry Burst'||p?.skillCode===METEOR&&p.speciesId===381;
+ const LUNAR_COUNTS=[
+  [5,1,7,1,9,1,12,1,14,2],[9,1,12,1,15,1,16,2,19,3],
+  [13,1,17,1,18,2,20,3,24,4],[17,1,19,2,25,2,28,3,29,5],
+  [21,1,24,2,27,3,28,5,30,7],[25,1,29,2,30,4,31,6,32,9]
+ ];
+ const isBurst=p=>p?.skillCode===DISGUISE&&p.speciesId===778||p?.skillCode===LUNAR&&p.speciesId===488||p?.skillCode==='Berry Burst'||p?.skillCode===METEOR&&p.speciesId===381;
  function meteorCounts(level,team){
   const row=METEOR_COUNTS[level];
   if(team?.length!==5)return [row[0],row[1]]; // solo screening only
@@ -202,16 +243,22 @@
   const own=actor.berryEnergyPerItem;
   if(!Number.isInteger(level)||level<0||level>=ALLY_BURST_COUNTS.length||
    !Number.isFinite(own)||own<=0||!Number.isFinite(allyBerryEnergy)||allyBerryEnergy<0)return 0;
+  if(actor.skillCode===LUNAR){
+   if(team&&!team.some(p=>p.id===actor.id))return 0;
+   const types=new Set(team?.filter(p=>p.pokemonType==='psychic').map(p=>p.speciesId));
+   const i=2*(Math.max(1,types.size)-1),row=LUNAR_COUNTS[level];
+   return row[i]*own+row[i+1]*allyBerryEnergy;
+  }
   if(actor.skillCode===METEOR){
    const [count,each]=meteorCounts(level,team);
    return count*own+each*allyBerryEnergy;
   }
-  return TABLES['Berry Burst'][level]*own+ALLY_BURST_COUNTS[level]*allyBerryEnergy;
+  return TABLES[actor.skillCode][level]*own+ALLY_BURST_COUNTS[level]*allyBerryEnergy;
  }
  // Match the pinned help tables. The team's adjusted per-help yields
  // already contain its berry, ingredient and field effects.
  const HEAL_PULSE_HELPS=Object.freeze([1,2,2,3,4,4]);
- const TEAM_HELPS=new Set(['Helper Boost','Extra Helpful S','Energizing Cheer S (Heal Pulse)']);
+ const TEAM_HELPS=new Set([COVER,'Helper Boost','Extra Helpful S','Energizing Cheer S (Heal Pulse)']);
  const usesTeamHelps=p=>TEAM_HELPS.has(p?.skillCode);
  // The roster adapter derives membership solely from the pinned Pokedex ID.
  // Only the exact Latias/Latios pair is exempt.
@@ -225,6 +272,7 @@
   const level=actor.selectedMainSkillLevel;
   if(actor.skillCode==='Energizing Cheer S (Heal Pulse)')return (team?.length===5&&
    team.some(p=>p.speciesId===381)?[2,3,4,5,6,7]:HEAL_PULSE_HELPS)[level-1]||0;
+  if(actor.skillCode===COVER)return TABLES[COVER][level-1]||0;
   if(actor.skillCode==='Extra Helpful S')return TABLES['Extra Helpful S'][level-1]||0;
   if(!actor.pokemonType||!Number.isSafeInteger(actor.speciesId))return 0;
   const distinct=new Set(team.filter(p=>p.pokemonType===actor.pokemonType&&
@@ -334,7 +382,7 @@
    count+(prior?.find(p=>p.actor.id===actor.id)?.count||0))})).filter(p=>p.count>0);
   return stocks.length?{team,stocks}:null;
  }
- function teamHelpYield(team,stocks,detail=null){
+ function teamHelpYield(team,stocks,detail=null,berryOnly=false){
   if(!stocks?.some(s=>s.count>0)||team.length!==5||!legalSpecialTeam(team))return null;
   let everyone=0,totalPulse=0;
   const excluded=new Map();
@@ -347,7 +395,7 @@
     // likely among the other four (reference optimizer).
     totalPulse+=helps/2;
     excluded.set(actor.id,(excluded.get(actor.id)||0)+helps/2);
-   }else everyone+=actor.skillCode==='Extra Helpful S'?helps/team.length:helps;
+   }else everyone+=actor.skillCode===COVER||actor.skillCode==='Extra Helpful S'?helps/team.length:helps;
   }
   if(!everyone&&!totalPulse)return null;
   const helpers=team.filter(p=>p.helpingBonus).length;
@@ -358,6 +406,7 @@
   }
   function add(rate,count){
    berry+=count*rate.berryEnergyPerHelp;
+   if(berryOnly)return;
    for(const [key,n] of Object.entries(rate.ingredientCountsPerHelp))
     if(n>0)food[key]=(food[key]||0)+count*n;
   }
@@ -391,7 +440,7 @@
    {inventory,berry:0,overflow:0};
  }
  // C13-03-01: reference valuation only; never grant items or Snorlax energy.
- const isIngredientMagnet=skill=>skill==='Ingredient Magnet S'||skill==='Ingredient Magnet S (Present)';
+ const isIngredientMagnet=skill=>skill===BULK||skill===PLUS||skill==='Ingredient Magnet S'||skill==='Ingredient Magnet S (Present)';
  // One price per proposal. Callers that omit the bonus get the raw food mean.
  function averageIngredientEnergy(master,fieldBonus=0){
   if(!Number.isSafeInteger(fieldBonus)||fieldBonus<0||fieldBonus>100||fieldBonus%5!==0)return null;
@@ -414,7 +463,48 @@
   const reference=casts*effect.value*mean;
   return Number.isFinite(reference)?reference:null;
  }
- return Object.freeze({TABLES,HELP_BOOST,RANDOM_CHARGE,CONTEXTUAL,maxLevel,
+ // TEAM_ENERGY_POINTS_EACH denotes unconditional, deterministic coverage,
+ // including the actor. Targeted and conditional effects use different units.
+ const teamRecovery=code=>Object.hasOwn(TABLES,code)&&SPECIFIC_UNIT[code]==='TEAM_ENERGY_POINTS_EACH';
+ const dualRole=code=>teamRecovery(code)&&code!=='Energy for Everyone S'&&
+  code!=='Energy for Everyone S (Berry Juice)';
+ const trials=p=>(p.skillCode===COVER?[1,2,2,3,4,5,6]:
+  p.skillCode===NUZZLE?[2,3,4,5,6,7]:[])[p.selectedMainSkillLevel-1]||0;
+ // One opportunity per recipient per collection, outside ordinary stock.
+ // Base individual probability precedes event/EX multipliers. No recursive grants.
+ function bonusReference(team,sources,fieldBonusPercent,mean,stocks=[],fixed=null){
+  if(!sources.length||team.length!==5||!legalSpecialTeam(team))return 0;
+  let total=0,before;
+  for(const p of team){
+   const prob=p.skillProbabilityPerEligibleHelp;
+   if(!(prob>0&&prob<=1)||p.bonusHeld||p.skillBlocked)continue;
+   // Only the static target price is reusable within one fixed screen.
+   let value=fixed?.get(p);
+   if(value===undefined){
+    const effect=skillValue(p.skillCode,p.selectedMainSkillLevel,{fieldBonusPercent});
+    value=effect.unit?.startsWith('ENERGY_PER_ACTIVATION')?effect.value:
+     isIngredientMagnet(p.skillCode)?ingredientMagnetReference(p,1,mean)||0:0;
+    fixed?.set(p,value);
+   }
+   if(p.skillCode==='Berry Burst')value=berryBurstEnergy(p,
+    team.reduce((s,x)=>s+(x.id===p.id?0:x.berryEnergyPerItem),0),team);
+   else if(p.skillCode==='Extra Helpful S'||p.skillCode===COVER){
+    before??=teamHelpYield(team,stocks,null,true)?.berry||0;
+    const after=teamHelpYield(team,[...stocks,{actor:p,count:1}],null,true)?.berry||0;
+    value=Math.max(0,after-before);
+   }
+   if(!value)continue;
+   let none=1;
+   for(const {k,mass} of sources){
+    const miss=1-(1-(1-prob)**k)/5;
+    none*=mass[0]+miss*(mass[1]+miss*(mass[2]||0));
+   }
+   total+=Math.max(0,1-none)*value;
+  }
+  return total;
+ }
+ return Object.freeze({dualRole,teamRecovery,trials,bonusReference,TABLES,HELP_BOOST,RANDOM_CHARGE,CONTEXTUAL,maxLevel,
+  ZONE,DISGUISE,FIRE,BULK,zoneStep,compoundPoints,
   isIngredientMagnet,averageIngredientEnergy,ingredientMagnetReference,
   randomStrength,skillValue,isBurst,berryBurstEnergy,linkPairs,linkTeams,usesTeamHelps,legalSpecialTeam,teamHelpQuantity,
   stockDistribution,combineStock,appendStock,windowStock,teamHelpCastCount,teamHelpPending,teamHelpYield,takeTeamHelpFood,settleTeamHelp});

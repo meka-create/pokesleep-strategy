@@ -278,11 +278,12 @@ test('C13-03-01 F4: collected magnet reference is separate from forecast, bag an
   assert.deepEqual(adjusted.slots,priced.slots);
   assert.equal(adjusted.energyExpected,priced.energyExpected);
   assert.equal(adjusted.endingBagExpected,priced.endingBagExpected);
-  assert.equal(adjusted.ingredientMagnetReferenceExpected,amount===24?139588.75:98875.365);
+  // The last three collections still occur after Sunday's final meal.
   for(const result of [unpriced,priced])assert.equal(result.status,'PROVISIONAL',result.reason);
   // Each stock saturates independently. Six full nights are collected.
   const casts=7*[2.5,2,3,3,2,2,2].reduce((n,h)=>n+oracle(h/.45,.1,1).mean,0)+
-   6*oracle((200/.45+200/.52+50/.58)/60,.1,1).mean;
+   6*oracle((200/.45+200/.52+50/.58)/60,.1,1).mean-3*oracle(2/.45,.1,1).mean;
+  assert.equal(adjusted.ingredientMagnetReferenceExpected,Math.round(casts*amount*143.15*1.6*1000)/1000);
   assert(Math.abs(priced.ingredientMagnetReferenceExpected-casts*amount*143.15)<.001);
   assert(Math.abs(unpriced.ingredientMagnetUnpricedExpected-casts)<.001);
   assert.equal(priced.ingredientMagnetUnpricedExpected,0);
@@ -313,7 +314,7 @@ test('C13-03-01 F4: real search, withoutExtras and auto sleep use magnet referen
  for(const result of [old,priced])assert.equal(result.status,'PROVISIONAL',result.reason);
  const count=result=>result.slots.filter(w=>w.slot!=='sleep'&&w.team.includes('p7')).length;
  assert(count(priced)>count(old));
- assert(priced.slots[27].team.includes('p7'),'Sunday evening is collected through midnight');
+ assert(!priced.slots[27].team.includes('p7'),'no Sunday evening price for the weaker berry actor');
  assert(priced.slots.slice(1,27).some(w=>w.slot!=='sleep'&&w.team.includes('p7')));
  assert(priced.ingredientMagnetReferenceExpected>0);
  assert(priced.withoutExtras.ingredientMagnetReferenceExpected>0);

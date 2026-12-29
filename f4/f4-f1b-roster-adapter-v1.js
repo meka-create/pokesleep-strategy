@@ -9,7 +9,7 @@
  else if(root)root.PokeF4F1RosterAdapter=api;
 })(typeof globalThis!=='undefined'?globalThis:null,function(){
  'use strict';
- const SPECIAL_TEAM_SPECIES=new Set([151,243,244,245,380,381,491]);
+ const SPECIAL_TEAM_SPECIES=new Set([150,151,243,244,245,380,381,488,491]);
  const FOOD=new Set(['leek','mushroom','egg','potato','apple','herb','sausage','milk',
   'honey','oil','ginger','tomato','cacao','tail','soy','corn','coffee','pumpkin','avocado','nuts']);
  const FAV=new Set(['normal','fire','water','electric','grass','ice','fighting','poison','ground',
@@ -107,11 +107,16 @@
     // Only pinned source main skills that heal the whole party qualify.
     // A self-heal, random cheer or targeted heal is not substituted for
     // the user's team-wide main/secondary healer by speculation.
-    const drawPool=skill==='Ingredient Draw S'?
+    const drawPool=skill==='Ingredient Draw S (Super Luck)'?['mushroom','sausage','soy','coffee']:
+     skill==='Ingredient Draw S (Hyper Cutter)'?['potato','oil','tomato','corn']:
+     skill==='Ingredient Magnet S (Plus)'?(target.pokedexId===311?['coffee']:['milk']):
+     skill==='Ingredient Draw S'?
      ['ing1','ing2','ing3'].map(key=>target.sourceProfile[key]?.name):null;
     const healerRole=skill==='Energy for Everyone S'||
      skill==='Energy for Everyone S (Berry Juice)'?'TEAM_WIDE_HEALER':null;
     results.push({id:'p'+idx,source:'F1_B_PINNED_66_SPECIES',
+     ...(target.type==='psychic'?{magoBase:berryUnit(target.type,row.level,[],0,master),
+      magoMultiplier:input.favoriteTypes.includes(target.type)?2:1}:{}),
      pokemonType:target.type,speciesId:target.pokedexId,berryEnergyPerItem,
      ...(SPECIAL_TEAM_SPECIES.has(target.pokedexId)?{specialTeamMember:true}:{}),
      // The daytime model assumes sustained high energy and cannot price Nightmare.
@@ -119,7 +124,7 @@
      helpingBonus:rate.helpingBonus,ratesByTeammateBonus,healerRole,
      // Fixed F1 source classification, not CSV-controlled arbitrary effects.
      skillCode:skill,skillSpecialty:target.specialty,
-     ...(drawPool?.every(key=>FOOD.has(key))&&new Set(drawPool).size===3?
+     ...(drawPool?.every(key=>FOOD.has(key))&&new Set(drawPool).size===drawPool.length?
       {ingredientDrawPool:drawPool}:{}),
      carryLimit:ratesByTeammateBonus[0].carryLimit,
      baseCarryLimit:ratesByTeammateBonus[0].baseCarryLimit,goodCamp:input.camp,

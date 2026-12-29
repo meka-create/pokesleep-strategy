@@ -32,6 +32,9 @@
  // getMewSkillRate @ 072c27ba. Estimates per eligible help. Null means
  // production only. Missing keys have no approved proposal path.
  const MEW_RATES=Object.freeze({
+  // Shared estimate from getMewSkillRate (91a8afe0), only for these five choices.
+  'Charge Strength M':.04,'Ingredient Magnet S':.04,'Tasty Chance S':.04,
+  'Cooking Power-Up S':.04,'Extra Helpful S':.04,'Metronome':null,
   'Charge Strength S (Random)':.064,'Charge Energy S':.064,
   'Energizing Cheer S':.0439,'Energy for Everyone S':.0337,
   'Berry Burst':.0284,'Dream Shard Magnet S (Random)':null
@@ -58,12 +61,19 @@
  const norm=s=>typeof s==='string'?s.normalize('NFKC').trim().replace(/\s+/gu,' '):'';
  // Lookup only. Keep CSV, saved rows, identity digests and non-species dictionaries intact.
  const costumes=new Map([
+  "ガーディ (ヒスイ)","ウインディ (ヒスイ)","リオル (ホリデー)","ストリンダー (ハイ)","ストリンダー (ロー)",
   'ピカチュウ (ホリデー)','ピカチュウ (ハロウィン)','ピカチュウ (キャプテン)',
   'イーブイ (ホリデー)','イーブイ (ハロウィン)','タマザラシ (ホリデー)'
  ].map(name=>[name.replace(' (','('),name]));
  function speciesName(value){
   const key=norm(value);
   return costumes.get(key)||key;
+ }
+ // Nature decides the evolution, never override an explicitly caught form.
+ const amped=new Set('Hardy Docile Quirky Lax Impish Hasty Naive Jolly Brave Naughty Adamant Sassy Rash'.split(' '));
+ function evolutionVariant(nature,dictionary){
+  const key=Object.keys(dictionary).find(k=>norm(dictionary[k])===norm(nature));
+  return key?(amped.has(key)?'Amped':'Low Key'):null;
  }
  const empty=v=>v===null||v===undefined||norm(v)===''||norm(v)==='-';
  const error=(code)=>Object.assign(new Error('F1-B source snapshot validation failed: '+code),{code});
@@ -602,6 +612,62 @@
  // 133 Halloween
  family("normal","Skills","Ingredient Magnet S","食材ゲットS",[{"name":"pumpkin","c1":1,"c2":2,"c3":4},{"name":"cacao","c2":4,"c3":6},{"name":"milk","c3":9}],[
    ["イーブイ (ハロウィン)","Eevee (Halloween)",133,-1,0,3200,12,4.6,18]
+ ]),
+ // M39-C1: nitoyon/pokesleep-tool @ b5ef00fd, pokemon.json da9ddc01 (MIT).
+ family("rock","Skills","Skillful Help S","おてつだいカバーS",[{"name":"herb","c1":1,"c2":2,"c3":4},{"name":"mushroom","c2":2,"c3":3},{"name":"ginger","c3":4}],[
+   ["ガーディ (ヒスイ)","Growlithe (Hisui)",58,0,1,4400,14.1,4.9,9]
+ ]),
+ family("rock","Skills","Skillful Help S","おてつだいカバーS",[{"name":"herb","c1":1,"c2":2,"c3":4},{"name":"mushroom","c2":2,"c3":3},{"name":"ginger","c3":4}],[
+   ["ウインディ (ヒスイ)","Arcanine (Hisui)",59,1,0,2600,13.9,5.1,17]
+ ]),
+ family("dark","Skills","Charge Energy S (Moonlight)","つきのひかり (げんきチャージS)",[{"name":"milk","c1":1,"c2":2,"c3":4},{"name":"cacao","c2":1,"c3":2},{"name":"sausage","c3":3}],[
+   ["ブラッキー","Umbreon",197,1,0,3200,21.9,10.1,14]
+ ]),
+ family("dark","Skills","Ingredient Draw S (Super Luck)","きょううん (食材セレクトS)",[{"name":"coffee","c1":1,"c2":2,"c3":4},{"name":"soy","c2":3,"c3":6},{"name":"herb","c3":4}],[
+   ["ヤミカラス","Murkrow",198,0,1,3600,14.1,6.2,13]
+ ]),
+ family("steel","Ingredients","Ingredient Draw S (Hyper Cutter)","かいりきバサミ (食材セレクトS)",[{"name":"oil","c1":2,"c2":5,"c3":7},{"name":"corn","c2":4,"c3":6},{"name":"tomato","c3":8}],[
+   ["クチート","Mawile",303,-1,0,3200,20.4,3.8,17]
+ ]),
+ family("electric","Skills","Ingredient Magnet S (Plus)","プラス (食材ゲットS)",[{"name":"coffee","c1":1,"c2":2,"c3":4},{"name":"leek","c2":2,"c3":3},{"name":"milk","c3":6}],[
+   ["プラスル","Plusle",311,-1,0,2400,10.3,4.9,16]
+ ]),
+ family("electric","Skills","Cooking Power-Up S (Minus)","マイナス (料理パワーアップS)",[{"name":"honey","c1":1,"c2":2,"c3":4},{"name":"egg","c2":2,"c3":3},{"name":"milk","c3":4}],[
+   ["マイナン","Minun",312,-1,0,2400,17.4,4.9,16]
+ ]),
+ family("dark","Skills","Ingredient Draw S (Super Luck)","きょううん (食材セレクトS)",[{"name":"coffee","c1":1,"c2":2,"c3":4},{"name":"soy","c2":3,"c3":6},{"name":"herb","c3":4}],[
+   ["ドンカラス","Honchkrow",430,1,0,3200,14.3,6.7,18]
+ ]),
+ family("fighting","Skills","Skillful Help S","おてつだいカバーS",[{"name":"nuts","c1":1,"c2":2,"c3":4},{"name":"potato","c2":2,"c3":3},{"name":"egg","c3":4}],[
+   ["リオル (ホリデー)","Riolu (Holiday)",447,-1,0,2900,25.8,4.5,18]
+ ]),
+ family("fighting","Skills","Dream Shard Magnet S (Aura Sphere)","はどうだん (ゆめのかけらゲットS)",[{"name":"oil","c1":1,"c2":2,"c3":4},{"name":"potato","c2":2,"c3":4},{"name":"egg","c3":4}],[
+   ["ルカリオ","Lucario",448,1,0,2600,15,5.1,14]
+ ]),
+ family("psychic","Skills","Energy for Everyone S (Lunar Blessing)","みかづきのいのり (げんきオールS)",[{"name":"ginger","c1":1,"c2":2,"c3":4},{"name":"cacao","c2":2,"c3":3},{"name":"tomato","c3":4}],[
+   ["クレセリア","Cresselia",488,-1,0,2300,23.9,4.1,22]
+ ]),
+ family("steel","Skills","Energizing Cheer S (Nuzzle)","ほっぺすりすり (げんきエールS)",[{"name":"milk","c1":1,"c2":2,"c3":4},{"name":"avocado","c2":1,"c3":2},{"name":"cacao","c3":2}],[
+   ["トゲデマル","Togedemaru",777,-1,0,2700,16.9,5.5,18]
+ ]),
+ family("poison","Skills","Ingredient Magnet S (Plus)","プラス (食材ゲットS)",[{"name":"milk","c1":1,"c2":2,"c3":4},{"name":"apple","c2":2,"c3":4},{"name":"leek","c3":2}],[
+   ["ストリンダー (ハイ)","Toxtricity (Amped)",849,1,0,3100,23.9,6.4,18]
+ ]),
+ family("poison","Skills","Cooking Power-Up S (Minus)","マイナス (料理パワーアップS)",[{"name":"milk","c1":1,"c2":2,"c3":4},{"name":"apple","c2":2,"c3":4},{"name":"leek","c3":2}],[
+   ["ストリンダー (ロー)","Toxtricity (Low Key)",849,1,0,3100,23.9,6.4,18]
+ ]),
+ // M39-C2: nitoyon/pokesleep-tool b5ef00fd, pokemon.json da9ddc01 (MIT).
+ family("psychic","Skills","Berry Zone (Psystrike)","サイコブレイク (きのみゾーン)",[{"name":"soy","c1":1,"c2":2,"c3":4},{"name":"corn","c2":2,"c3":3},{"name":"potato","c3":3}],[
+   ["ミュウツー","Mewtwo",150,-1,0,2300,16,2.9,24]
+ ]),
+ family("bug","Skills","Cooking Assist S (Bulk Up)","ビルドアップ (料理アシストS)",[{"name":"honey","c1":1,"c2":2,"c3":4},{"name":"mushroom","c2":1,"c3":2},{"name":"sausage","c3":4}],[
+   ["ヘラクロス","Heracross",214,-1,0,2300,15.8,4.7,20]
+ ]),
+ family("ghost","Skills","Cooking Advance S (Mystical Fire)","マジカルフレイム (料理アドバンスS)",[{"name":"potato","c1":1,"c2":2,"c3":4},{"name":"coffee","c2":2,"c3":3},{"name":"tomato","c3":4}],[
+   ["ムウマージ","Mismagius",429,1,0,2400,14.2,3.6,17]
+ ]),
+ family("ghost","Skills","Berry Burst (Disguise)","ばけのかわ (きのみバースト)",[{"name":"apple","c1":1,"c2":2,"c3":4},{"name":"coffee","c2":1,"c3":2},{"name":"mushroom","c3":2}],[
+   ["ミミッキュ","Mimikyu",778,-1,0,2500,15.3,3.5,19]
  ])
  ]);
  // Private, built once per realm. Keep validating every snapshot against it.
@@ -614,6 +680,37 @@
  function additionalForm(name){
   const key=speciesName(name);
   return additionalByName.get(key)||null;
+ }
+ // Generated from f1-b-target-source-v1.json targets (name, sourceProfile.mainSkill).
+ // Synchronous startup and backup validation run before the proposal JSON load.
+ const pinnedSkills=new Map();
+ for(const [code,names] of [
+  ["Berry Burst",["ジュカイン"]],
+  ["Charge Energy S",["ウツボット","カイリュー","チルタリス","ドオー","バシャーモ","バンギラス","ボスゴドラ","ラッタ"]],
+  ["Charge Strength M",["エーフィ","オンバーン","デンリュウ","ヘルガー"]],
+  ["Charge Strength M (Bad Dreams)",["ダークライ"]],
+  ["Charge Strength S",["クワガノン","ダグトリオ","ドクロッグ","パンプジン (ギガだましゅ)","フライゴン","ライチュウ"]],
+  ["Charge Strength S (Random)",["オーダイル","オコリザル","キテルグマ","ゲンガー","ゴローニャ","ジュペッタ","バクフーン","ヒノアラシ","メガニウム","ユキノオー"]],
+  ["Charge Strength S (Stockpile)",["フワライド"]],
+  ["Cooking Power-Up S",["グレイシア","ジバコイル","タツベイ","ボーマンダ","マスカーニャ","レントラー"]],
+  ["Dream Shard Magnet S (Random)",["マルノーム"]],
+  ["Energizing Cheer S",["キュウコン","キュワワー","リーフィア","ロコン"]],
+  ["Energizing Cheer S (Heal Pulse)",["ラティアス"]],
+  ["Energy for Everyone S",["サーナイト","ニンフィア","パーモット"]],
+  ["Energy for Everyone S (Berry Juice)",["ツボツボ"]],
+  ["Extra Helpful S",["ミカルゲ"]],
+  ["Helper Boost",["エンテイ","スイクン","ライコウ"]],
+  ["Ingredient Draw S",["サンドパン"]],
+  ["Ingredient Magnet S",["カメックス","ガルーラ","トドゼルガ","バタフリー","フシギバナ","リザードン"]],
+  ["Ingredient Magnet S (Present)",["デリバード"]],
+  ["Metronome",["トゲキッス"]],
+  ["Skill Copy (Transform)",["メタモン"]],
+  ["Tasty Chance S",["タマザラシ (ホリデー)","デデンネ","ミズゴロウ","ラグラージ"]],
+  ["Versatile",["ミュウ"]],
+ ])for(const name of names)pinnedSkills.set(speciesName(name),code);
+ function formSkill(name){
+  const key=speciesName(name);
+  return pinnedSkills.get(key)??additionalByName.get(key)?.sourceProfile.mainSkill;
  }
  function validateSource(snapshot){
   if(snapshot?.schema!==PIN.schema||
@@ -706,6 +803,11 @@
   const knownNatures=new Set(Object.values(dict.natures).map(norm));
   const nature=knownNatures.has(norm(row.nature))?'SOURCE_MATCH':'INVALID_NATURE';
   add('nature',nature);
+  // Keep the explicit form for direct catches. Flag a conflicting evolution
+  // path for review without modifying the original nature or saved individual.
+  const evolutionMismatch=t.pokedexId===849&&nature==='SOURCE_MATCH'&&
+    t.upstreamName!=='Toxtricity ('+evolutionVariant(row.nature,dict.natures)+')';
+  if(evolutionMismatch)add('nature','DIRECT_CATCH_ORIGIN_UNVERIFIED');
   const allowedSubs=new Set(SUBSKILL_KEYS.map(key=>norm(dict.subskills[key])));
   const observed=new Set();
   for(let i=0;i<SLOTS.length;i++){
@@ -743,6 +845,7 @@
   const status=hasInvalid?'INVALID':needsReview?'REVIEW_REQUIRED':'SOURCE_COMPATIBLE';
   return Object.freeze({
    speciesForm:name,inScope:true,status,
+   ...(evolutionMismatch?{evolutionMismatch:true}:{}),
    checks:Object.freeze({ingredients:freezeArray(foods),nature,
     subskills:freezeArray(subs),mainSkill}),
    reasons:freezeArray(reasons),
@@ -771,5 +874,5 @@
   });
  }
  return Object.freeze({PIN,norm,speciesName,SUBSKILL_KEYS,MEW_SKILL_KEYS,MEW_RATES,mewSelection,SPECIAL_FOODS,
-  ADDITIONAL_FAMILIES,additionalForm,validateSource,auditBuild,auditRoster});
+  ADDITIONAL_FAMILIES,evolutionVariant,additionalForm,formSkill,validateSource,auditBuild,auditRoster});
 });

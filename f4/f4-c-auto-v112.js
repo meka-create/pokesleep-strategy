@@ -44,15 +44,19 @@
  const HEALER_MIN_SECONDARY=5; // 4.5h reference
  const DAYTIME_RECOVERY_PER_HOUR=6;
  const HEALER_MIN_PAIR=30; // each member's expected recovery over 21h combined
+ const DAY_TAPS=[2.5,2,3,3,2,2,2];
  const HEALER_SKILLS=new Set(['Energy for Everyone S',
   'Energy for Everyone S (Berry Juice)']);
  // Preserve inclusive thresholds across the rounding of rates and durations.
  const reaches=(value,limit)=>value>=limit||limit-value<=2*Number.EPSILON*limit;
- function assessHealer(p,skillValues,teammateBonuses=0){
+ const probability=n=>Number.isFinite(n)&&n>=0&&n<=1;
+ function assessHealer(p,skillValues,teammateBonuses=0,detail=false){
+  if(!teammateBonuses&&p?.recovery)return p.recovery;
   const invalid=(reason)=>Object.freeze({qualified:false,reason,
    expectedDaily:0,expectedPrimary:0,expectedSecondary:0,
    level:p?.selectedMainSkillLevel??null,healPerCast:0});
-  if(p?.healerRole!=='TEAM_WIDE_HEALER'||!HEALER_SKILLS.has(p.skillCode))
+  const legacy=p?.healerRole==='TEAM_WIDE_HEALER'&&HEALER_SKILLS.has(p.skillCode);
+  if(!legacy&&(!p||p.healerRole!==null||!skillValues?.teamRecovery?.(p.skillCode)))
    return invalid('NOT_VERIFIED_TEAM_HEALER');
   const rate=p.ratesByTeammateBonus?.[teammateBonuses];
   if(!rate||!Number.isFinite(rate.helpSeconds)||rate.helpSeconds<=0||
@@ -67,31 +71,217 @@
    skill.value<=0)return invalid('HEALER_SKILL_LEVEL_UNVERIFIED');
   const expectedPerDay=24*3600/(rate.helpSeconds*.45)*
    rate.skillProbabilityPerEligibleHelp*skill.value;
-  const qualified=skill.value>=HEALER_MIN_EFFECT_PER_CAST&&
+  const qualified=legacy&&skill.value>=HEALER_MIN_EFFECT_PER_CAST&&
    reaches(expectedPerDay,HEALER_MIN_RECOVERY_PER_DAY);
-  return Object.freeze({qualified,
-   reason:qualified?null:'HEALER_RECOVERY_TOO_LOW',
-   expectedDaily:expectedPerDay,
-   expectedPrimary:expectedPerDay*16.5/24,
-   expectedSecondary:expectedPerDay*4.5/24,
-   level:p.selectedMainSkillLevel,healPerCast:skill.value});
+  const base={qualified,legacy:qualified,primary:qualified,secondary:qualified,
+   reason:qualified?null:'HEALER_RECOVERY_TOO_LOW',expectedDaily:expectedPerDay,
+   expectedPrimary:expectedPerDay*16.5/24,expectedSecondary:expectedPerDay*4.5/24,
+   level:p.selectedMainSkillLevel,healPerCast:skill.value};
+  if(!reaches(expectedPerDay,30)||!skillValues.windowStock||!rate.ingredientCountsPerHelp||
+    !Number.isFinite(p.carryLimit)||qualified&&!detail)return Object.freeze(base);
+  const v=skill.value;
+  const windows=DAY_TAPS.map(hours=>skillValues.windowStock(p,rate,hours*8000/rate.helpSeconds));
+  // Tails above the largest deficit are immaterial. At most 15 bins even untrimmed.
+  const distribution=parts=>parts.reduce((old,{mass})=>{
+   const result=Array(old.length+mass.length-1).fill(0);
+   old.forEach((x,i)=>mass.forEach((y,j)=>result[i+j]+=x*y));
+   return result;
+  },[1]);
+  const low=(parts,limit)=>distribution(parts).reduce((s,x,i)=>s+(v*i<limit?x:0),0);
+  const gains=windows.map(t=>t.mean*v);
+  const morning=sum(gains.slice(0,2),x=>x),later=sum(gains.slice(2),x=>x);
+  const lowDay=low(windows,20),lowLater=low(windows.slice(2),20*12/16.5),lowMorning=low(windows.slice(0,2),5);
+  const primary=qualified||reaches(morning+later,20)&&reaches(Math.exp(-16.5/12)*(1+16.5/12),lowDay)&&
+   reaches(Math.exp(-1),lowLater);
+  const secondary=qualified||reaches(morning,5)&&reaches(Math.exp(-4.5/12),lowMorning);
+  return Object.freeze({...base,primary,secondary,qualified:primary||secondary,
+   reason:primary||secondary?null:base.reason,clock:{gains,morning,later,lowDay,lowLater,lowMorning,
+    zeroAM:[windows[0].mass[0],windows[1].mass[0]]}});
+ }
+ // One per-proposal comparison scale. Membership is decided before any pairs
+ // are ranked. Neither event-adjusted rates nor roles are written to Box rows.
+ function prepareHealers(profiles,values,excluded,periods){
+  const eligible=new Map();
+  let mixed=false;
+  for(const p of profiles){
+   if(p.sleepOnly||excluded?.has(Number(p.id.slice(1)))||
+    !p.healerRole&&!values.teamRecovery?.(p.skillCode))continue;
+   const q=assessHealer(p,values);
+   if(!q.qualified)continue;
+   eligible.set(p,q);
+   if(!q.legacy)mixed=true;
+  }
+  if(!mixed)return profiles;
+  // The only selectable morning without a complete day can be the final one.
+  // Accumulate P(0) alongside the mean, once per actor, never per pair.
+  const lastMorning=periods?.length===1&&periods[0][0].length>0;
+  return profiles.map(p=>{
+   let q=eligible.get(p);
+   if(!q)return p;
+   if(!q.clock)q=assessHealer(p,values,0,true);
+   const zero=lastMorning?{mass:1}:null;
+   const remaining=periods&&q.clock?periods.map(([am,late])=>[
+    partialRecovery(p,q,values,am,0,zero),partialRecovery(p,q,values,late,0),am,late]):null;
+   return {...p,recovery:{...q,remaining,morningZero:zero?.mass}};
+  });
+ }
+ // The partial first collection starts empty at inventorySavedAt. Complete
+ // morning/later portions reuse the precomputed seven collection means.
+ function partialRecovery(p,q,values,hours,bonus,zero=null){
+  if(!hours)return 0;
+  const rate=p.ratesByTeammateBonus[bonus];
+  let energy=0;
+  for(const index of hours){
+   const [j,h]=index;
+   const reuse=!bonus&&h===DAY_TAPS[j];
+   const stock=reuse?null:values.windowStock(p,rate,h*8000/rate.helpSeconds);
+   energy+=reuse?q.clock.gains[j]:stock.mean*q.healPerCast;
+   if(zero){
+    const p0=reuse?q.clock.zeroAM[j]:stock.mass?.[0];
+    zero.mass=probability(p0)?zero.mass*p0:NaN;
+   }
+  }
+  return energy;
+ }
+ function remainingWindows(slot,hours){
+  const result=[],end=slot==='morning'?2:slot==='noon'?4:7;
+  const start=slot==='morning'?0:slot==='noon'?2:4;
+  for(let i=end-1;i>=start&&hours>0;i--){
+   const h=Math.min(hours,DAY_TAPS[i]);
+   result.push([i,h]);hours-=h;
+  }
+  return result;
+ }
+ function remainingPeriods(windows,anchor){
+  const days=new Map();
+  for(const w of windows){
+   if(w.slot==='sleep')continue;
+   const h=Math.min(w.hours,(Date.parse(w.endsAt)-anchor)/3600000);
+   if(!(h>0))continue;
+   if(!days.has(w.day))days.set(w.day,[[],[]]);
+   days.get(w.day)[w.slot==='morning'?0:1].push(...remainingWindows(w.slot,h));
+  }
+  return [...days.values()];
+ }
+ // C4 compares only completed two-healer initial paths, before the existing
+ // night/strategy refinement. Only prepareHealers' mixed pool has recovery.
+ function selectHealerAlternative(group,solo,profiles,original,compareEnergy){
+  if(solo.length||group.length<2)return null;
+  const pair=x=>x.pair??[x.primary,x.secondary];
+  const energy=x=>x.result?.energyExpected??x.winner?.energy;
+  const recovery=id=>profiles.get(id)?.recovery;
+  if(!recovery(pair(group[0])[0]))return null;
+  // Keep the original rounded priority and phase-specific original tie break.
+  const incumbent=group.reduce((a,b)=>{
+   const order=b.recoveryPriority-a.recoveryPriority||compareEnergy(original(a),original(b));
+   return order>0?b:a;
+  });
+  const positive=n=>Number.isFinite(n)&&n>0;
+  if(!positive(energy(incumbent))||!positive(incumbent.score))return null;
+  const days=recovery(pair(incumbent)[0])?.remaining;
+  if(days===undefined)return null;
+  const hours=windows=>Array.isArray(windows)?sum(windows,w=>w?.[1]):NaN;
+  const spans=days?days.map(d=>[hours(d?.[2]),hours(d?.[3])]):[[4.5,12]];
+  if(!spans.every(([h,j])=>h>=0&&h<=4.5&&j>=0&&j<=12))return null;
+  const full=spans.some(([h,j])=>h===4.5&&j===12);
+  if(!full&&!spans.some(([h,j])=>h>0&&h<4.5&&j===12))return null;
+  const H=sum(spans,d=>d[0]),J=sum(spans,d=>d[1]);
+  const metrics=x=>{
+   const [p,s]=pair(x).map(recovery);
+   if(!p?.clock||!s?.clock||!Number.isFinite(x.recoveryPriority))return null;
+   let morning=0,later=0;
+   for(const [i,[h,j]] of spans.entries()){
+    const a=days?p.remaining?.[i]?.[0]:p.clock.morning;
+    const b=days?s.remaining?.[i]?.[0]:s.clock.morning;
+    const l=days?p.remaining?.[i]?.[1]:p.clock.later;
+    if(![a,b,l].every(n=>Number.isFinite(n)&&n>=0))return null;
+    morning+=Math.min(6*h,a+b);
+    later+=Math.min(6*j,l);
+   }
+   return {p,s,morning,later,total:morning+later};
+  };
+  const base=metrics(incumbent);
+  if(!base)return null;
+  const morningLimit=Math.exp(-.75);
+  function safe({p,s,morning,later,total}){
+   const low=p.clock.lowLater,a=p.clock.lowMorning,b=s.clock.lowMorning;
+   return reaches(morning,3*H)&&reaches(later,2*J)&&reaches(total,3*(H+J))&&
+    reaches(total,.85*base.total)&&reaches(later,.80*base.later)&&
+    probability(low)&&probability(a)&&probability(b)&&
+    reaches(Math.exp(-1),low)&&reaches(morningLimit,a*b)&&
+    (full||positive(p.healPerCast)&&positive(s.healPerCast)&&p.healPerCast>=5&&s.healPerCast>=5&&
+     probability(p.morningZero)&&probability(s.morningZero)&&
+     reaches(morningLimit,p.morningZero*s.morningZero));
+  }
+  // G may replay any safe pair against the NEW priority floor, even one
+  // that did not clear both initial improvement thresholds.
+  const pairs=[];
+  let winner=null;
+  for(const x of group){
+   const m=x===incumbent?base:metrics(x);
+   if(!m||!safe(m))continue;
+   pairs.push(pair(x));
+   if(x!==incumbent&&positive(energy(x))&&positive(x.score)&&
+    reaches(energy(x),1.03*energy(incumbent))&&reaches(x.score,1.03*incumbent.score)&&
+    (!winner||compareEnergy(x,winner)<0))winner=x;
+  }
+  return winner?{winner,pairs}:null;
  }
  function healerPairQuality(pair,profiles,skillValues){
   const p=assessHealer(profiles.get(pair[0]),skillValues);
   const s=assessHealer(profiles.get(pair[1]),skillValues);
-  const expected=p.expectedPrimary+s.expectedSecondary;
-  // v175: nominal daytime depletion is 6 points/hour. Protect the
-  // main-only 12h as well as the double-healer morning (4.5h).
-  // Saturation is a selection proxy, NOT actual energy or a guarantee.
-  // Morning overflow is not credited to later hours in this conservative model.
-  const morning=p.expectedDaily*4.5/24+s.expectedSecondary;
-  const later=p.expectedDaily*12/24;
-  const recoveryPriority=Math.round((Math.min(4.5*DAYTIME_RECOVERY_PER_HOUR,morning)+Math.min(12*DAYTIME_RECOVERY_PER_HOUR,later))*10)/10;
-  return Object.freeze({qualified:p.qualified&&s.qualified&&
-   reaches(p.expectedPrimary,HEALER_MIN_PRIMARY)&&
-   reaches(s.expectedSecondary,HEALER_MIN_SECONDARY)&&
-   reaches(expected,HEALER_MIN_PAIR),
-   expected,recoveryPriority,primary:p,secondary:s});
+  const bothLegacy=p.legacy&&s.legacy;
+  const clock=p.clock&&s.clock;
+  const main=clock?p.clock.morning+p.clock.later:p.expectedPrimary;
+  const morning=clock?p.clock.morning+s.clock.morning:p.expectedDaily*4.5/24+s.expectedSecondary;
+  const later=clock?p.clock.later:p.expectedDaily*12/24;
+  const second=clock?s.clock.morning:s.expectedSecondary;
+  const x=bothLegacy?p.expectedPrimary:main,y=bothLegacy?s.expectedSecondary:second;
+  let expected=main+second,priority=Math.min(27,morning)+Math.min(72,later);
+  if(p.remaining&&s.remaining){
+   priority=expected=0;
+   p.remaining.forEach(([am,late,a,b],i)=>{
+    const early=am+s.remaining[i][0];
+    expected+=early+late;
+    priority+=Math.min(6*sum(a,t=>t[1]),early)+Math.min(6*sum(b,t=>t[1]),late);
+   });
+  }
+  return Object.freeze({qualified:!!(p.primary&&s.secondary)&&
+   reaches(x,HEALER_MIN_PRIMARY)&&reaches(y,HEALER_MIN_SECONDARY)&&reaches(x+y,HEALER_MIN_PAIR),
+   expected,recoveryPriority:Math.round(priority*10)/10,primary:p,secondary:s});
+ }
+ // For large mixed rosters bound the cross product BEFORE enumeration.
+ // Preserve distinct roles, legacy alternatives, special budget and Helping Bonus.
+ function rolePool(list,primary,score){
+  if(!list.some(p=>p.recovery))return list;
+  // Interchangeable roles only, within this proposal. No ID substitution
+  // in a chosen team, manual nights or history. Keep two seats for ordinary
+  // twins and one per special species. Do not collapse unlike abilities.
+  const seen=new Map();
+  const rows=list.filter(p=>{
+   if(!p.recovery?.[primary?'primary':'secondary'])return false;
+   if(!p.specialTeamMember&&list.length<=32)return true;
+   const key=JSON.stringify([p.speciesId,p.pokemonType,p.skillCode,p.selectedMainSkillLevel,
+    p.skillSpecialty,p.berryEnergyPerItem,p.helpingBonus,p.specialTeamMember,p.healerRole,
+    p.skillProbabilityPerEligibleHelp,p.carryLimit,p.ratesByTeammateBonus]);
+   const count=seen.get(key)||0;
+   seen.set(key,count+1);
+   return count<(p.specialTeamMember?1:2);
+  });
+  if(rows.length<=32)return rows;
+  const buckets=new Map(),keep=new Set();
+  for(const p of rows){
+   const key=[!!p.specialTeamMember,!!p.helpingBonus,p.recovery.legacy,!!p.healerRole].join();
+   if(!buckets.has(key))buckets.set(key,[]);
+   const {morning,later}=p.recovery.clock;
+   buckets.get(key).push({p,power:score(p),gain:primary?Math.min(27,morning)+Math.min(72,later):morning,
+    total:primary?morning+later:morning});
+  }
+  for(const bucket of buckets.values())for(const key of ['gain','total','power']){
+   bucket.sort((a,b)=>b[key]-a[key]||b.power-a.power||a.p.id.localeCompare(b.p.id));
+   for(const x of bucket.slice(0,4))keep.add(x.p);
+  }
+  return [...keep];
  }
  // The v175 coverage proxy saturates at 6 recovery points per daytime
  // hour. A single healer must cover that rate in every newly planned
@@ -101,11 +291,11 @@
   const reachable=Math.min(4,fillers.filter(p=>p.helpingBonus).length);
   const options=[];
   for(const p of profiles){
-   if(p.eventAddsSkillChance!==true||p.sleepOnly)continue;
+   if(p.eventAddsSkillChance!==true||p.sleepOnly||!p.healerRole)continue;
    const recoveryByBonus=Array.from({length:5},(_,count)=>
     assessHealer(p,skillValues,count));
    const eligibleBonusCounts=recoveryByBonus.flatMap((q,count)=>
-    q.qualified&&count<=reachable&&reaches(q.expectedDaily/24,DAYTIME_RECOVERY_PER_HOUR)&&
+    q.legacy&&count<=reachable&&reaches(q.expectedDaily/24,DAYTIME_RECOVERY_PER_HOUR)&&
     (!screen||screen(p,null,count))?[count]:[]);
    if(!eligibleBonusCounts.length)continue;
    options.push({ids:[p.id,null],key:p.id,eligibleBonusCounts,
@@ -116,17 +306,24 @@
   // Keep both strong recovery and strong production within a small budget.
   return shortlistHealerPairs(options,4);
  }
- function plannedDaytimeRecovery(slots,profiles,hoursFor,skillValues,solo=null){
+ function plannedDaytimeRecovery(slots,profiles,hoursFor,skillValues,solo=null,pair=null){
   let expected=0;
   for(const w of slots){
    if(w.slot==='sleep')continue;
    const hours=hoursFor(w);
    if(hours<=0)continue;
-   const healers=w.team.filter(id=>profiles.get(id)?.healerRole==='TEAM_WIDE_HEALER');
+   const roles=pair&&!solo?(w.slot==='morning'?[pair[1],pair[0]]:[pair[0]]):null;
+   if(roles&&roles.some((id,i)=>id!==w.team[5-roles.length+i]))return null;
+   const healers=roles||w.team.filter(id=>profiles.get(id)?.healerRole==='TEAM_WIDE_HEALER');
    if(solo&&(healers.length!==1||w.team.at(-1)!==solo.ids[0]))return null;
    for(const id of healers){
     const bonuses=w.team.filter(other=>other!==id&&profiles.get(other)?.helpingBonus).length;
     if(solo&&!solo.eligibleBonusCounts.includes(bonuses))return null;
+    const actor=profiles.get(id);
+    if(!solo&&actor?.recovery?.clock){
+     expected+=partialRecovery(actor,actor.recovery,skillValues,remainingWindows(w.slot,hours),bonuses);
+     continue;
+    }
     const hourly=solo?solo.hourlyRecovery[bonuses]:
      assessHealer(profiles.get(id),skillValues,bonuses).expectedDaily/24;
     expected+=hours*hourly;
@@ -135,7 +332,7 @@
   return Math.round(expected*10)/10;
  }
  function chargeValue(p,skillValues,fieldBonus){
-  if(!['Charge Strength S','Charge Strength M','Charge Strength S (Random)',
+  if(!['Berry Zone (Psystrike)','Dream Shard Magnet S (Aura Sphere)','Charge Strength S','Charge Strength M','Charge Strength S (Random)',
    'Charge Strength M (Bad Dreams)'].includes(p.skillCode))return 0;
   const effect=skillValues?.skillValue?.(p.skillCode,p.selectedMainSkillLevel,
    {fieldBonusPercent:fieldBonus});
@@ -146,7 +343,8 @@
  }
  // Zero teammate bonuses for screening only. Keep bounded lists even for a full Box.
  function improvementPool(ids,profiles,skillValues,fieldBonus){
-  const power=[],bonus=[],tasty=[];
+  // Rank once. A replacement may remove the only special member.
+  const ranked=[];
   function add(list,id,value,limit){
    if(list.length===limit&&list.at(-1).value>=value)return;
    list.push({id,value});
@@ -158,12 +356,28 @@
    const direct=skillValues.isBurst?.(p)?skillValues.berryBurstEnergy(p,0):chargeValue(p,skillValues,fieldBonus);
    const casts=r.skillProbabilityPerEligibleHelp/r.helpSeconds;
    const energy=r.berryEnergyPerHelp/r.helpSeconds+casts*direct;
-   add(power,id,energy,4);
-   if(p.helpingBonus)add(bonus,id,energy,3);
-   if(p.skillCode==='Tasty Chance S')add(tasty,id,casts*p.selectedMainSkillLevel,2);
+   ranked.push({id,p,energy,casts});
   }
-  const terminal=[...new Set([...power,...bonus].map(x=>x.id))];
-  return {terminal,day:[...new Set([...terminal,...tasty.map(x=>x.id)])]};
+  // At most four compatibility classes: open, full, Latias or Latios.
+  const cache=new Map();
+  return (team,remove)=>{
+   const kept=team.filter(id=>id!==remove).map(id=>profiles.get(id))
+    .filter(p=>p.specialTeamMember);
+   const dex=kept.length===1?kept[0].speciesId:null;
+   const key=!kept.length?'open':dex===380||dex===381?dex:'full';
+   if(cache.has(key))return cache.get(key);
+   const power=[],bonus=[],tasty=[];
+   for(const {id,p,energy,casts} of ranked){
+    if(kept.length&&p.specialTeamMember&&!skillValues.legalSpecialTeam([...kept,p]))continue;
+    add(power,id,energy,4);
+    if(p.helpingBonus)add(bonus,id,energy,3);
+    if(p.skillCode==='Tasty Chance S')add(tasty,id,casts*p.selectedMainSkillLevel,2);
+   }
+   const terminal=[...new Set([...power,...bonus].map(x=>x.id))];
+   const result={terminal,day:[...new Set([...terminal,...tasty.map(x=>x.id)])]};
+   cache.set(key,result);
+   return result;
+  };
  }
  // S0 is immutable. Each round compares siblings against one source and carries
  // forward only a strict gain in replayed energy, never the search proxy.
@@ -189,7 +403,7 @@
      (!(afterMeals||i===0)||s.energyForecast.instant.meal===n.energyForecast.instant.meal);
    }))return;
    if(initial&&JSON.stringify(path.slots[0].breakfastUsed)!==JSON.stringify(next.slots[0].breakfastUsed))return;
-   const recovery=plannedDaytimeRecovery(next.slots,profiles,hoursFor,skillValues,solo);
+   const recovery=plannedDaytimeRecovery(next.slots,profiles,hoursFor,skillValues,solo,ids);
    if(!Number.isFinite(recovery))return;
    best={path:next,pair:ids,rule,recovery};
   }
@@ -233,7 +447,7 @@
   for(const i of new Set([...weak,...day.slice(-2)])){
    if(i===terminal)continue;
    const source=best,s=source.path.slots[i],fill=s.team.slice(0,count(s));
-   for(let j=0;j<fill.length;j++)for(const id of pool.day){
+   for(let j=0;j<fill.length;j++)for(const id of pool(s.team,fill[j]).day){
     if(fill.includes(id))continue;
     const copy=fill.slice();
     copy[j]=id;
@@ -251,7 +465,7 @@
   // T. At most C(11,4) short collection runs with empty hands. Only the
   // two ordinary leaders plus at most two new links get a real replay from the original inventory and stocks.
   const source=best,last=source.path.slots[terminal],n=count(last);
-  const members=[...new Set([...last.team.slice(0,n),...pool.terminal])],leaders=[];
+  const members=[...new Set([...last.team.slice(0,n),...pool(last.team.slice(n)).terminal])],leaders=[];
   function visit(start,fill){
    if(fill.length<n){
     for(let k=start;k<=members.length-n+fill.length;k++)visit(k+1,[...fill,members[k]]);
@@ -293,7 +507,7 @@
    3600/Math.max(rate.helpSeconds,1)*hours+
    (p.helpingBonus?allyGain*hours:0);
  }
- function nightScores(profiles,skillValues,hours,fieldBonus,magnetMean=null,end=hours,reserve=null){
+ function nightScores(profiles,skillValues,hours,fieldBonus,magnetMean=null,end=hours,reserve=null,production=null){
   // Quick overnight screen still uses ingredient potential, but all known
   // direct-energy skill gains are priced at the *actual* main-skill level.
   const compare=(a,b)=>b.score-a.score||a.id.localeCompare(b.id);
@@ -303,7 +517,8 @@
    const food=sum(Object.values(rate.ingredientCountsPerHelp),x=>x);
    const items=helps*(food+rate.berryItemsPerHelp);
    const accepted=items>0&&Number.isFinite(p.carryLimit)?Math.min(1,p.carryLimit/items):1;
-   const casts=skillValues?.windowStock?.(p,rate,helps)?.mean;
+   const stock=skillValues?.windowStock?.(p,rate,helps),casts=stock?.mean;
+   const k=skillValues?.trials?.(p);
    const berryUnit=rate.berryItemsPerHelp>0?rate.berryEnergyPerHelp/rate.berryItemsPerHelp:0;
    const berries=helps*(accepted*rate.berryEnergyPerHelp+
     (accepted<1?(1-accepted)*(rate.baseYield??rate).berryCountPerBerryHelp*berryUnit:0));
@@ -311,7 +526,7 @@
    const burstCasts=skillValues?.isBurst?.(p)?(casts??0):0;
    const teamCasts=skillValues?.usesTeamHelps?.(p)?casts:0;
    const magnet=skillValues?.ingredientMagnetReference?.(p,casts,magnetMean)??0;
-   return {id:p.id,direct,magnet,burstCasts,teamCasts,score:(berries+food*helps*accepted*100+direct+magnet)/hours};
+   return {id:p.id,...(k&&stock?{grant:{k,mass:stock.mass}}:{}),direct,magnet,burstCasts,teamCasts,score:(berries+food*helps*accepted*100+direct+magnet)/hours};
   }
   const holders=profiles.filter(p=>p.helpingBonus),others=profiles.filter(p=>!p.helpingBonus);
   const size=Math.min(5,profiles.length);
@@ -329,8 +544,11 @@
    });
    const stocks=team.filter(row=>row.teamCasts>0).map(row=>({actor:byId.get(row.id),count:row.teamCasts}));
    const extra=stocks.length?skillValues.teamHelpYield(team.map(row=>byId.get(row.id)),stocks):null;
-   return base+(extra?(extra.berry+sum(Object.values(extra.food),n=>n)*100)/hours:0);
+   const bonus=team.some(row=>row.grant)?skillValues.bonusReference(team.map(row=>byId.get(row.id)),
+    team.filter(row=>row.grant).map(row=>row.grant),fieldBonus,magnetMean,stocks):0;
+   return base+bonus/hours+(extra?(extra.berry+sum(Object.values(extra.food),n=>n)*100)/hours:0);
   }
+  let steady=null,steadyScore=-Infinity;
   let best=null,bestScore=-Infinity,link=null,linkScore=-Infinity;
   // At fixed holder count each member's speed is independent of the other identities.
   for(let n=Math.max(0,size-others.length);n<=Math.min(size,holders.length);n++){
@@ -338,6 +556,17 @@
    const without=others.map(p=>value(p,Math.min(4,n))).sort(compare);
    const all=[...withBonus,...without];
    let initial=[...withBonus.slice(0,n),...without.slice(0,size-n)];
+   // Reuse the same rates and holder counts. One alternative discounts
+   // comparison-only food during screening, never in the final replay.
+   if(production&&initial.some(row=>row.magnet>0)){
+    const order=(a,b)=>(b.score-b.magnet/hours)-(a.score-a.magnet/hours)||compare(a,b);
+    const candidate=[...withBonus.slice().sort(order).slice(0,n),
+     ...without.slice().sort(order).slice(0,size-n)];
+    if(legal(candidate)){
+     const points=scoreTeam(candidate)-sum(candidate,x=>x.magnet)/hours;
+     if(points>steadyScore){steady=candidate;steadyScore=points;}
+    }
+   }
    const linked=[];
    if(pairs.length){
     const rows=new Map(all.map(x=>[x.id,x]));
@@ -376,7 +605,7 @@
    const bench=all.filter(row=>!selected.has(row.id));
    let team=initial,score=scoreTeam(team);
    // Check team-dependent gains without changing the Helping Bonus count.
-   if([...initial,...bench].some(row=>row.burstCasts>0||row.teamCasts>0)){
+   if([...initial,...bench].some(row=>row.burstCasts>0||row.teamCasts>0||row.grant)){
     for(const replacement of bench)for(const [position,member] of initial.entries()){
      if(byId.get(replacement.id).helpingBonus!==byId.get(member.id).helpingBonus)continue;
      const candidate=initial.with(position,replacement);
@@ -391,26 +620,28 @@
     best=team.sort(compare).concat([...withBonus,...without].filter(row=>!chosen.has(row.id)));
    }
   }
+  if(steady&&steady.some(x=>!best?.slice(0,size).some(y=>x.id===y.id)))
+   production.push(...steady.sort(compare).map(x=>x.id));
   if(linkScore>bestScore){
    if(!best||!reserve)return link;
    reserve.push(...link.slice(0,5).map(p=>p.id));
   }
   return best??[];
  }
- function selectNight(profiles,skillValues,hours=7.5,fieldBonus=0,magnetMean=null,end=hours,reserve=null){
-  return nightScores(profiles,skillValues,hours,fieldBonus,magnetMean,end,reserve).slice(0,5).map(p=>Number(p.id.slice(1)));
+ function selectNight(profiles,skillValues,hours=7.5,fieldBonus=0,magnetMean=null,end=hours,reserve=null,production=null){
+  return nightScores(profiles,skillValues,hours,fieldBonus,magnetMean,end,reserve,production).slice(0,5).map(p=>Number(p.id.slice(1)));
  }
  // This compares energy earned IN THE FULL DAYTIME ROSTER (berry/food/meal/
  // skill) with expected availability of sustained high-energy helping.
  // Coverage is a bounded engineering scenario, not recorded heal triggers.
- const comparisonEnergy=result=>result.energyExpected+(result.ingredientMagnetReferenceExpected||0);
+ const comparisonEnergy=result=>result.energyExpected+(result.ingredientMagnetReferenceExpected||0)+(result.bonusReference||0);
  function rankingScore(result,pair,profiles,skillValues){
   const quality=healerPairQuality(pair,profiles,skillValues);
   // The user-approved fixed-energy scenario does not convert healing into
   // additional Snorlax energy. Keep eligibility and capped recovery priority
   // separate from the reported/forecast energy.
   return {score:quality.qualified?comparisonEnergy(result):-Infinity,
-   recoveryProxyPoints:Math.round(quality.expected*7*10)/10,
+   recoveryProxyPoints:Math.round(quality.expected*(quality.primary.remaining?1:7)*10)/10,
    recoveryPriority:quality.recoveryPriority,
    coverage:quality.qualified?1:0,healerQualified:quality.qualified};
  }
@@ -452,7 +683,7 @@
   const screen=deps.healerPolicy.daytimeScreen?.(input.profiles,deps.skillValues.legalSpecialTeam);
   const solo=soloHealerCandidates(input.profiles,deps.skillValues,screen);
   const pairSet=new Set(input.profiles.filter(p=>
-   p.healerRole==='TEAM_WIDE_HEALER').map(p=>p.id));
+   p.healerRole==='TEAM_WIDE_HEALER'||p.recovery).map(p=>p.id));
   if(pairSet.size<2&&!solo.length)return {error:'TWO_VERIFIED_HEALERS_MISSING'};
   const daytimePartners=input.profiles.filter(p=>!p.sleepOnly&&!p.healerRole);
   if(daytimePartners.length<4)
@@ -474,7 +705,9 @@
   const choices=[],cap=healers.length<=5?20:18;
   const main=new Map(healers.map(p=>[p.id,quickScore(p,true,mainGain)]));
   const second=new Map(healers.map(p=>[p.id,quickScore(p,false,morningGain)]));
-  for(const a of healers)for(const b of healers){
+  const primary=rolePool(healers,true,p=>main.get(p.id));
+  const secondary=rolePool(healers,false,p=>second.get(p.id));
+  for(const a of primary)for(const b of secondary){
    if(a.id===b.id)continue;
    const q=healerPairQuality([a.id,b.id],map,deps.skillValues);
    if(!q.qualified||screen&&!screen(a,b))continue;
@@ -521,7 +754,7 @@
    const basicByIndex=new Map(basic.profiles.map(p=>[Number(p.id.slice(1)),p]));
    const legalSpecialTeam=indices=>deps.skillValues.legalSpecialTeam?.(
     indices.map(i=>basicByIndex.get(i)))!==false;
-   const linkedNights=new Map();
+   const linkedNights=new Map(),productionNights=[];
    let nights=options.manualNights,alternative=null;
    if(ctx.autoSleep===true){
     const roster=m1?deps.m1Lite.withEvent(basic.profiles,event,deps.skillValues):basic;
@@ -534,11 +767,12 @@
      const hours=day===6?7.5:w?.hours??7.5;
      // Use ordinary overnight potential for display even on the unevaluated last night.
      if(!byHours.has(hours)){
-      const reserve=[];
-      const rows=nightScores(pool,deps.skillValues,hours,player.bonuses[ctx.fields.field],magnetMean,hours,reserve);
-      byHours.set(hours,{rows,reserve});
+      const reserve=[],steady=[];
+      const rows=nightScores(pool,deps.skillValues,hours,player.bonuses[ctx.fields.field],magnetMean,hours,reserve,steady);
+      byHours.set(hours,{rows,reserve,steady});
      }
-     const {rows,reserve}=byHours.get(hours);
+     const {rows,reserve,steady}=byHours.get(hours);
+     if(steady.length)productionNights[day]=steady;
      if(reserve.length)linkedNights.set(day,reserve);
      return rows;
     });
@@ -590,6 +824,7 @@
    }
    if(![78,81].includes(input.recipes.length)||input.eventSource!==null)
     return fail('RECIPE_OR_EVENT_SOURCE_INVALID');
+   input.profiles=prepareHealers(input.profiles,deps.skillValues,ctx.excludedIndices);
    // Retain original p IDs for manual nights and carry, outside daytime selection.
    if(ctx.excludedIndices?.size){
     input.automaticProfiles=deps.roster.automatic(input.profiles,ctx.excludedIndices);
@@ -605,7 +840,7 @@
    const windowHours=w=>(Date.parse(w.endsAt)-Date.parse(w.startsAt))/3600000;
    let replayWeek;
    function evaluate(pair,nightTeams,independentStrategySearch=false,solo=null){
-    const result=deps.itemRank.rank({...input,nightTeams,
+    const result=deps.itemRank.rank({...input,nightTeams,productionNights,
      primaryHealerId:pair[0],secondaryHealerId:pair[1],
      ...(solo?{soloBonusCounts:solo.eligibleBonusCounts}:{}),
      healthScenario:'HEALER_MAINTAINS_80_PLUS_REFERENCE',
@@ -654,7 +889,11 @@
      const baseline=winner.result;
      const enhanced=evaluate(winner.pair,selectedNights.map(team=>team.map(i=>'p'+i)),true,winner.solo);
      const accepted=enhanced&&comparisonEnergy(enhanced.result)>=comparisonEnergy(baseline)&&compare(enhanced,winner)<0;
-     if(accepted)winner=enhanced;
+     if(accepted){
+      winner=enhanced;
+      if(enhanced.result.searchStrategy==='production')
+       selectedNights=selectedNights.map((team,day)=>productionNights[day]?.map(id=>Number(id.slice(1)))??team);
+     }
      strategyComparison={baselineEnergy:baseline.energyExpected,
       baselineCandidates:baseline.evaluatedCandidates,
       addedCandidates:enhanced?.result.evaluatedCandidates??0,
@@ -668,7 +907,8 @@
    const pairGroup=found.shortlist.map(pair=>evaluate(pair,input.nightTeams)).filter(Boolean);
    const soloGroup=found.solo.map(option=>evaluate(option.ids,input.nightTeams,false,option)).filter(Boolean);
    let one=choose(soloGroup,compareEnergy);
-   let two=choose(pairGroup,comparePair);
+   const alternativePair=selectHealerAlternative(pairGroup,soloGroup,profileMap,original,compareEnergy);
+   let two=choose(alternativePair?[alternativePair.winner]:pairGroup,comparePair);
    // Preserve the v177 recovery-led result, and give the best production-led
    // pair the same refinement in events where a solo alternative is feasible.
    if(one&&two&&pairGroup.length>1){
@@ -681,7 +921,7 @@
    if(!two&&!one)return fail(errors[0]||(found.shortlist.length?'NO_FEASIBLE_HEALER_PAIR':found.fallbackReason));
    let win=two&&one?(compareEnergy(one,two)<0&&one.score>=two.score?one:two):one||two;
    if(replayWeek&&win.strategyComparison){
-    const change=improve({path:win.result,pair:win.pair,pairs:pairGroup.map(x=>x.pair),
+    const change=improve({path:win.result,pair:win.pair,pairs:alternativePair?.pairs??pairGroup.map(x=>x.pair),
      solo:win.solo,profiles:profileMap,automatic:input.automaticProfiles??input.profiles,
      windows:ctx.clock.windows,hoursFor:windowHours,fieldBonus:input.fieldBonus,
      policy:deps.healerPolicy,skillValues:deps.skillValues,m1Lite:deps.m1Lite,cookingSkills:deps.cookingSkills,
@@ -706,7 +946,7 @@
    const healerComparison=found.solo.length?{
     one:one?{energy:one.result.energyExpected,recovery:one.recoveryProxyPoints}:null,
     two:two?{energy:two.result.energyExpected,recovery:plannedDaytimeRecovery(
-     two.result.slots,profileMap,windowHours,deps.skillValues)}:null}:null;
+     two.result.slots,profileMap,windowHours,deps.skillValues,null,two.pair)}:null}:null;
    const slots=win.result.slots;
    for(let i=0;i<29;i++){
     const w=slots[i],ref=ctx.clock.windows[i];
@@ -727,11 +967,12 @@
     const [morning,noon,evening,night]=slots.slice(day*4+1,day*4+5);
     if(morning.team[4]!==win.pair[0]||win.pair[1]!==null&&morning.team[3]!==win.pair[1]||
      noon.team[4]!==win.pair[0]||evening.team[4]!==win.pair[0]||
-     noon.team.includes(win.pair[1])||evening.team.includes(win.pair[1])||
+     (noon.team.includes(win.pair[1])||evening.team.includes(win.pair[1]))&&
+      !deps.skillValues.dualRole?.(profileMap.get(win.pair[1])?.skillCode)||
      night.team.join('|')!==nights[day].map(i=>'p'+i).join('|'))
      return fail('DAYTIME_HEALER_OR_SLEEP_POLICY');
    }
-   return Object.freeze({status:'PROVISIONAL',generation:'v212/2',
+   return Object.freeze({status:'PROVISIONAL',generation:'v213/2',
     stage:'F4_C_INTEGRATED_V112',eventId:ctx.eventId,weekStart:ctx.weekStart,
     sourceCommit:prepared.sourceCommit,
     conditionRevision:ctx.conditionRevision,inventoryRevision:ctx.inventoryRevision,
@@ -739,7 +980,7 @@
   ...(ctx.preparationSkillBasis?[ctx.preparationSkillBasis]:ctx.openingPotExtra?[ctx.openingPotExtra]:[])]),
     openingSeed:[input.openingPotExtra??0,input.openingTastyExtra??0],
     selectedPrimary:win.pair[0],selectedSecondary:win.pair[1],
-    candidatePairsChecked:pairGroup.length+soloGroup.length,
+    candidatePairsChecked:found.shortlist.length+found.solo.length,
     ...(strategyComparison?{strategyComparison}:{}),
     ...(healerComparison?{healerComparison}:{}),
     candidateStrategy:v125?'V125_DIVERSE_STRATEGY_SCREEN':'LEGACY_WEIGHTED',
@@ -769,6 +1010,6 @@
      '20食材/81料理の限定探索。主副ヒーラーのきのみと回復を含む参考シナリオ'});
   }catch(_){return fail('INVALID_INTEGRATED_PROPOSAL_INPUT');}
  }
- return Object.freeze({generation:'v212/2',favorites,propose,rankingScore,selectNight,
-  assessHealer,healerPairQuality,collectPair,shortlistHealerPairs,soloHealerCandidates,plannedDaytimeRecovery,improve});
+ return Object.freeze({generation:'v213/2',favorites,propose,rankingScore,selectNight,
+  prepareHealers,remainingPeriods,selectHealerAlternative,rolePool,assessHealer,healerPairQuality,collectPair,shortlistHealerPairs,soloHealerCandidates,plannedDaytimeRecovery,improve});
 });
