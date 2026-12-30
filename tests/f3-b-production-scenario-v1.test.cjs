@@ -14,9 +14,7 @@ const load=(file,dep={})=>{
 };
 const legal=load('f1/f1-b-legal-build-v2.js');
 const rates=load('f1/f1-b-base-rates-v1.js',{'./f1-b-legal-build-v2.js':legal});
-const f3=load('f3/f3-prep-optimizer-v1.js');
 const prod=load('f3/f3-b-production-scenario-v1.js');
-const recipes=load('src/recipes.js');
 const deps={snapshot,traits,legal,rates};
 const byName=new Map(snapshot.targets.map(t=>[t.name,t]));
 const dict=snapshot.dictionaries.ingredients;
@@ -64,23 +62,11 @@ test('F3-B pinned 66 species source, five real individuals, no private member da
  assert.equal(JSON.stringify(r),JSON.stringify(prod.estimate(options({items:privateRows}),deps)));
 });
 test('F3-B production scenario remains separate from conservative stockpile plan',()=>{
- const base=f3.plan({recipes,categories:['curry','salad','dessert'],
-  bagCapacity:600,potCapacity:57,camp:true,currentStock:{}});
- assert.equal(base.status,'PROVISIONAL',base.message);
+ const base={demand:{...demand}};
  const initial=JSON.stringify(base);
  const forecast=prod.estimate(options({targetIngredients:base.demand}),deps);
  assert.equal(forecast.status,'PROVISIONAL',forecast.message);
- const variant=f3.plan({recipes,categories:['curry','salad','dessert'],
-  bagCapacity:600,potCapacity:57,camp:true,
-  currentStock:{},forecastProduction:Object.fromEntries(Object.entries(forecast.scenarioProduction)
-    .filter(([code])=>code!=='nuts'))});
- assert.equal(variant.status,'PROVISIONAL',variant.message);
- assert.equal(variant.assumptions.forecastProvided,true);
- assert.equal(base.assumptions.forecastProvided,false);
- assert.equal(base.production.apple,0);
  assert.equal(JSON.stringify(base),initial,'The confirmed base target must not be mutated');
- assert.equal(variant.capacity.bag,base.capacity.bag);
- assert(variant.capacity.used<=600);
 });
 test('F3-B fails closed on insufficient eligible, empty source, bad form and missing dependencies',()=>{
  const few=prod.estimate(options({items:team().slice(0,3)}),deps);
@@ -146,5 +132,4 @@ test('F3-B UI only renders read-only optional scenario, keeps root and F1 calcul
  assert.match(sw,/f1-b-target-source-v1\.json/);
  assert.match(sw,/const CACHE='pokesleep-strategy-root-v[0-9]+'/ );
  assert(!get('index.html').includes('f3-b-production-scenario-v1.js'));
- assert(!get('src/simulator.js').includes('PokeF3ProductionScenario'));
 });

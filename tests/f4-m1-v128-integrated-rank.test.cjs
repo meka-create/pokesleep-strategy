@@ -553,3 +553,20 @@ test('19E2-I03 genuine conditional dinner, expected energy and remaining effects
  assert(Math.abs(next.openingSkills.pot.expected-3.5)<1e-8);
  assert(Math.abs(next.openingSkills.tasty.expected-16.25)<1e-8);
 });
+
+test('R5 F4 M1 catalog validation after a real finalist, separate from search refusal',()=>{
+ const input=fixture(1);
+ const candidate=search.plan({...input,maxFinalists:4},deps);
+ assert.equal(candidate.status,'PROVISIONAL');
+ const accepted={...deps,search:{plan:()=>candidate}};
+ for(const [size,n,missing] of [[20,81,false],[19,78,false],[19,81,false],[20,78,false],[20,77,false],[20,82,false],[20,81,true]]){
+  const rows=recipes.slice(0,n);
+  if(n===82)rows.push({...rows[0],id:'extra'});
+  if(missing)rows[0]={...rows[0],strength70:undefined};
+  const bag=Object.fromEntries(base.FOOD.slice(0,size).map(k=>[k,k==='apple'?100:0]));
+  const result=ranker.rank({...input,recipes:rows,initialInventory:bag},accepted);
+  assert.equal(result.reason??result.status,n===81&&!missing?'PROVISIONAL':'M1_LV70_RECIPE_CATALOG_UNVERIFIED');
+ }
+ const stopped=ranker.rank({...input,recipes:[]},{...deps,search:{plan:()=>({reason:'EARLY_STOP'})}});
+ assert.equal(stopped.reason,'EARLY_STOP');
+});

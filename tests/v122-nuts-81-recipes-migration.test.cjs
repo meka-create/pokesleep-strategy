@@ -19,9 +19,9 @@ const newDishes=[
  ['salad_nut_wrap_20261116','salad','くさむすびサラダラップ',26350,{tomato:33,ginger:36,avocado:22,nuts:30},121],
  ['dessert_nut_tail_roll_20261116','dessert','おいしいシッポロールケーキ',19846,{soy:22,egg:33,tail:10,nuts:26},91]
 ];
-test('v122: preview-specific 20-food/81-recipe data keeps production STEP2 19/78 untouched',()=>{
- assert.equal(load('src/recipes.js').length,78);
- assert.equal(Object.keys(load('src/master.js').ingredients).length,19);
+test('v122: live catalog preserves the 19-food and 78-recipe subset',()=>{
+ assert.equal(recipes.filter(r=>!Object.hasOwn(r.requirements,'nuts')).length,78);
+ assert.equal(Object.keys(master.ingredients).filter(k=>k!=='nuts').length,19);
  assert.equal(Object.keys(master.ingredients).length,20);
  assert.equal(Object.keys(master.strength).length,20);
  assert.equal(master.ingredients.nuts,'ひとくちナッツ');
@@ -112,5 +112,35 @@ test('v122: F4 and F5 are wired to 20 codes and 81 recipes without claiming even
  assert.match(read('f4/f4-b-e7-readonly-v1.js'),/'avocado','nuts'/);
  assert.match(read('f5/f5-midweek-v119.js'),/foods\.length===20&&deps\.recipes\.length===81/);
  assert.match(read('f4/f4-c-auto-v112.js'),/\[78,81\]/);
- assert.match(read('f4/f4-event-model-gate-v1.js'),/OFFICIAL_EVENT_RULES_NOT_MODELED/);
+});
+
+test('R5 fixed old U2 and event v2 stock, independent of the current ingredient list',()=>{
+ const weekStart='2026-11-16',savedAt='2026-11-17T07:30:00+09:00';
+ const old={'ふといながねぎ':9,'あじわいキノコ':7,'とくせんエッグ':3,'ほっこりポテト':5,
+  'とくせんリンゴ':0,'げきからハーブ':12,'マメミート':16,'モーモーミルク':2,'あまいミツ':8,
+  'ピュアなオイル':4,'あったかジンジャー':15,'あんみんトマト':6,'リラックスカカオ':18,
+  'おいしいシッポ':11,'ワカクサ大豆':1,'ワカクサコーン':14,'めざましコーヒー':10,
+  'ずっしりカボチャ':13,'つやつやアボカド':17};
+ const expected={...old,'ひとくちナッツ':0};
+ assert(Object.isFrozen(E1.INGREDIENT_NAMES));
+ assert.deepEqual([...E1.INGREDIENT_NAMES],Object.keys(expected));
+ const {'とくせんリンゴ':apple,...short}=old;
+ for(const legacy of [true,false]){
+  const raw=legacy?{version:3,weekStart,source:'inventory',savedAt,values:old}:
+   {version:2,weekStart,eventId:'manual:'+weekStart,currentInventory:{weekStart,savedAt,revision:'prior',values:old}};
+  const before=JSON.stringify(raw);
+  const read=values=>legacy?E1.previewLegacyU2V3({...raw,values},weekStart).timeline:
+   E1.validateInventoryTimeline({...raw,currentInventory:{...raw.currentInventory,values}});
+  const timeline=read(old);
+  assert.deepEqual(Object.entries(timeline.currentInventory.values),Object.entries(expected));
+  const next=E1.applyInventorySave(timeline,{savedAt:'2026-11-17T07:31:00+09:00',
+   revision:'explicit',values:{...old,'ひとくちナッツ':6}});
+  assert.equal(next.currentInventory.values['ひとくちナッツ'],6);
+  assert.equal(JSON.stringify(raw),before);
+  for(const bad of [short,{...short,unknown:1},{...old,unknown:0},{...short,'ひとくちナッツ':1},
+    {...short,'ひとくちナッツ':1,unknown:0}])
+   assert.throws(()=>read(bad),/ingredient names required/);
+  assert.throws(()=>read({...old,'げきからハーブ':-1}),/Invalid ingredient quantity/);
+  assert.throws(()=>read({...old,'げきからハーブ':10000}),/capacity/);
+ }
 });

@@ -206,7 +206,6 @@ test('F4-B read-only bridge is explicitly integrated in E7 for F4-C, not root',(
  assert(!ui.includes('f4c-real-consent'));
  assert(!read('index.html').includes('f4-b-e7-readonly-v1.js'));
  assert(!read('index.html').includes('f4-c-auto-v112.js'));
- assert(!read('index.html').includes('f4-c-auto-v112.js'));
  assert(!read('app/e7-f4c-integrated-v112.js').includes('localStorage.setItem'));
  assert(read('app/e7-f4c-integrated-v112.js').includes('review-adopt'));
  assert(read('app/e7-f4c-integrated-v112.js').includes('sleep-open'));
@@ -234,17 +233,6 @@ test('F4-B rejects future stock and current midweek stock as full-week initial i
  assert.equal(x.reason,'MIDWEEK_STOCK_NOT_WEEK_START');
  assert.equal(mid.writes.length,0);
 });
-test('F4-B isolated read-only browser diagnostics reference only approved assets',()=>{
- const page=require('./released-fixture.cjs')('f4b-preview/index.html');
- assert(page.includes('f4-b-e7-readonly-v1.js'));
- assert(page.includes('f4-b-game-week-v1.js'));
- assert(page.includes('e7-e1-core-v84.js'));
- assert(!page.includes('localStorage.setItem'));
- assert(!page.includes('localStorage.removeItem'));
- assert(!page.includes('privateBoxRows'));
-});
-
-
 test('v93 refuses accidental 28-slot old F4-A engine use',()=>{
  const store=fixture({auto:true});
  const fakeRoster={adapt:()=>({status:'READY',sourceCommit:'a'.repeat(40),

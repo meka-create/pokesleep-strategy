@@ -19,13 +19,16 @@ const PRIMARY_ACTION = Object.freeze({
   NONE:'NONE', SELECT_EVENT:'SELECT_EVENT', SET_EVENT:'SET_EVENT',
   SET_INVENTORY:'SET_INVENTORY', PROPOSE:'PROPOSE', REPROPOSE:'REPROPOSE'
 });
-const INGREDIENT_NAMES = Object.freeze([
+// This is a storage generation. Further additions need an explicit
+// decision about which intermediate inventories may be migrated.
+const LEGACY_INGREDIENT_NAMES = Object.freeze([
   'ふといながねぎ','あじわいキノコ','とくせんエッグ','ほっこりポテト',
   'とくせんリンゴ','げきからハーブ','マメミート','モーモーミルク',
   'あまいミツ','ピュアなオイル','あったかジンジャー','あんみんトマト',
   'リラックスカカオ','おいしいシッポ','ワカクサ大豆','ワカクサコーン',
-  'めざましコーヒー','ずっしりカボチャ','つやつやアボカド','ひとくちナッツ'
+  'めざましコーヒー','ずっしりカボチャ','つやつやアボカド'
 ]);
+const INGREDIENT_NAMES = Object.freeze([...LEGACY_INGREDIENT_NAMES,'ひとくちナッツ']);
 const INGREDIENT_SET = new Set(INGREDIENT_NAMES);
 const MS_DAY = 86_400_000;
 const INSTANT_RE = /^\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d{1,3})?)?(?:Z|[+-](?:0\d|1\d|2[0-3]):[0-5]\d)$/;
@@ -92,11 +95,11 @@ function cleanInventoryValues(values) {
   // Old event-owned v2 snapshots are strict 19-food records, not corrupt.
   // Only the newly introduced nuts ingredient may be absent; never silently default any
   // of the other original 19 foods. Return a normalized 20-food READ view.
-  const oldNames=INGREDIENT_NAMES.slice(0,-1),hasNut=
-   Object.prototype.hasOwnProperty.call(values,'ひとくちナッツ');
-  if(keys.length!==(hasNut?20:19)||
+  const hasNut=Object.prototype.hasOwnProperty.call(values,'ひとくちナッツ');
+  const required=hasNut?INGREDIENT_NAMES:LEGACY_INGREDIENT_NAMES;
+  if(keys.length!==required.length||
    keys.some(k=>!INGREDIENT_SET.has(k))||
-   oldNames.some(k=>!Object.prototype.hasOwnProperty.call(values,k)))
+   required.some(k=>!Object.prototype.hasOwnProperty.call(values,k)))
    throw Error('20 known ingredient names required (19-food saved records permitted).');
   const next=Object.create(null);
   let total=0;

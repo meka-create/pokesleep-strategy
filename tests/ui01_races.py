@@ -77,8 +77,16 @@ def check(browser):
     v.locator('#e3-next').click()
     expect(v.locator('#e3-warning')).to_contain_text('作戦を計算できません')
     refused(saved)
+    # Release checks precede result and job checks. Exercise both gates.
+    for code in ["this.onmessage({data:{id:d.id}})",
+                 "this.onmessage({data:{id:d.id-1,result:{status:'BLOCKED',reason:'old'}}})"]:
+        v.evaluate('()=>{window.Worker=class {terminate(){} postMessage(d){'+code+'}}}')
+        v.locator('#e3-next').click()
+        expect(v.locator('#e3-warning')).to_have_text('更新を確認できません。すべての作戦室を閉じてから開き直してください。')
+        refused(saved)
+        assert v.evaluate('document.activeElement.id')=='e3-next'
     for code in ["throw Error('post')","this.onerror()","this.onmessageerror()",
-                 "this.onmessage({data:{id:d.id}})","this.onmessage({data:{id:d.id-1,result:{status:'BLOCKED',reason:'old'}}})"]:
+                 "this.onmessage({data:{generation:d.generation,id:d.id}})","this.onmessage({data:{generation:d.generation,id:d.id-1,result:{status:'BLOCKED',reason:'old'}}})"]:
         v.evaluate('()=>{window.Worker=class {terminate(){} postMessage(d){'+code+'}}}')
         v.locator('#e3-next').click()
         expect(v.locator('#e3-warning')).to_contain_text('作戦を計算できません')

@@ -15,10 +15,11 @@ const legal=load('f1/f1-b-legal-build-v2.js');
 const rates=load('f1/f1-b-base-rates-v1.js',{'./f1-b-legal-build-v2.js':legal});
 const snapshot=JSON.parse(read('f1/f1-b-target-source-v1.json'));
 const traits=JSON.parse(read('f1/f1-b-help-traits-v1.json'));
-const master=load('src/master.js');
-const recipes=load('src/recipes.js');
+const master=load('app/e7-master-v122.js');
+// Same ordered 78 rows as STEP2. Preserve its independent scenario input.
+const recipes=load('app/e7-recipes-v122.js').filter(r=>!r.requirements.nuts);
+assert.equal(recipes.length,78);
 const deps={snapshot,traits,master,rates,legal};
-const clone=x=>JSON.parse(JSON.stringify(x));
 const p=(id,foods={apple:1},berry=12,bonus=false)=>({
  id,source:'F1_B_PINNED_66_SPECIES',helpingBonus:bonus,
  ratesByTeammateBonus:Array.from({length:5},(_,i)=>({
@@ -179,9 +180,12 @@ test('F4-A deterministic bounded search; no writes or F1 parent mutation',()=>{
  assert(!read('f4/f4-chronological-core-v1.js').includes('setItem('));
  assert(!read('index.html').includes('f4-chronological-core-v1.js'));
 });
-test('F4-A real F1-B 66-form eligibility, pinned source, berry-strength formula, no personal details',()=>{
- const rows=['エーフィ','リザードン','ゲンガー','ライチュウ','サーナイト','カメックス']
+function rosterRows(){
+ return ['エーフィ','リザードン','ゲンガー','ライチュウ','サーナイト','カメックス']
   .map(n=>boxRow(n));
+}
+test('F4-A real F1-B 66-form eligibility, pinned source, berry-strength formula, no personal details',()=>{
+ const rows=rosterRows();
  const input={items:rows,camp:true,fieldBonus:50,
   favoriteTypes:['water','fairy','flying']};
  const before=JSON.stringify(input);
@@ -206,8 +210,7 @@ test('F4-A real F1-B 66-form eligibility, pinned source, berry-strength formula,
  assert.equal(injected.profiles.length,5);
 });
 test('F4-A end-to-end F1-B adapter profiles run a neutral seven-day chronology only',()=>{
- const rows=['エーフィ','リザードン','ゲンガー','ライチュウ','サーナイト','カメックス']
-  .map(n=>boxRow(n));
+ const rows=rosterRows();
  const adapter=R.adapt({items:rows,camp:true,fieldBonus:50,
   favoriteTypes:['water','fairy','flying']},deps);
  assert.equal(adapter.status,'READY',adapter.message);

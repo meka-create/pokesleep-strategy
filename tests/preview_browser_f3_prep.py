@@ -73,9 +73,35 @@ def check_goals(page):
     assert page.locator('#f3-prep-status').get_attribute('data-state')=='ready'
     assert page.locator('#f3-prep-breakdown').count()==0
     return n
+def initialization_cases(browser):
+    # Run only the real initialization gate for artificial catalogue sizes.
+    # The full page below covers all rendering and persistence behavior.
+    script=(ROOT/'app/e7-f3-prep-goals-v88.js').read_text(encoding='utf8')
+    gate,sep,_=script.partition("const status=document.createElement('p')")
+    assert sep
+    page=browser.new_page()
+    page.goto(BASE+'app/e7-select.css')
+    for n,g,s,ready in [(None,20,20,False),(0,20,20,False),(20,19,20,False),
+                        (20,20,19,False),(20,19,19,False),(20,21,20,False),
+                        (20,20,21,False),(20,20,20,True),(21,21,21,True)]:
+        page.evaluate("""([n,g,s])=>{
+          window.PokeF3StockpileV120=n===null?null:{FOODS:Array(n)};
+          window.PokeF3PrepPrefsV120=window.PokeE7InventoryScope=window.PokeE7E1={};
+          window.PokeRecipes=[];window.ready=false;
+          const grid=count=>'<div class="food"></div>'.repeat(count);
+          document.body.innerHTML='<div id="goal-panel"><div class="card"><div class="goal-grid">'+
+           grid(g)+'</div><div class="row total"><strong></strong></div></div></div>'+
+           '<div id="inventory-panel"><div class="actual-grid">'+grid(s)+'</div></div>';
+        }""",[n,g,s])
+        page.add_script_tag(content=gate+'window.ready=true;})();')
+        assert page.evaluate('window.ready') is ready,(n,g,s)
+        assert page.evaluate('localStorage.length')==0
+    page.close()
+
 try:
     with sync_playwright() as pw:
         browser=pw.chromium.launch(headless=True,args=['--no-sandbox','--disable-dev-shm-usage'])
+        initialization_cases(browser)
         ctx=browser.new_context(viewport={'width':393,'height':852},timezone_id='Asia/Tokyo')
         page=ctx.new_page()
         failures=[]

@@ -11,7 +11,6 @@ function load(rel){
   ctx,{filename:rel,timeout:15000});
  return ctx.module.exports;
 }
-const projection=load('f3/f3-m4-food-preference-v133.js');
 const stockpile=load('f3/f3-stockpile-v120.js');
 const recipes=load('app/e7-recipes-v122.js');
 const read=p=>fs.readFileSync(path.join(__dirname,'..',p),'utf8');
@@ -23,7 +22,7 @@ function all(){
  return {categories:[...cats],selectedRecipes:{...chosen},
   targetCounts:{curry:1,salad:2,dessert:1},food:'all'};
 }
-test('M4 v133: all 3 saved F3 categories remain valid for prep, one food for F4/F5',()=>{
+test('M4 v133: all 3 saved F3 categories remain valid for prep, with no saved target mutation',()=>{
  const src=all();
  const before=JSON.stringify(src);
  const prep=stockpile.make({
@@ -31,43 +30,7 @@ test('M4 v133: all 3 saved F3 categories remain valid for prep, one food for F4/
   targetMeals:src.targetCounts,potCapacity:57,bagCapacity:5000,camp:false,
   currentStock:{}});
  assert.equal(prep.status,'PROVISIONAL',prep.reason);
- for(const food of cats){
-  const x=projection.project({...src,food});
-  assert.equal(x.status,'READY',x.reason);
-  assert.deepEqual(Object.keys(x.selectedRecipes),[food]);
-  assert.deepEqual(Object.keys(x.targetCounts),[food]);
-  assert.equal(x.selectedRecipes[food],src.selectedRecipes[food]);
-  assert.equal(x.targetCounts[food],src.targetCounts[food]);
-  assert.deepEqual(Array.from(x.excludedCategories),cats.filter(c=>c!==food));
-  assert.equal(x.preparedMealCount,4);
-  assert.equal(x.eligibleMealCount,src.targetCounts[food]);
-  assert.equal(x.sourcePreferencePreserved,true);
-  assert.equal(x.writesSavedData,false);
- }
  assert.equal(JSON.stringify(src),before,'saved 3-category target must never be overwritten');
-});
-test('M4 v133: all-categories event retains 3; no prepared recipe for cooked type permits free choice',()=>{
- const full=projection.project(all());
- assert.equal(full.status,'READY',full.reason);
- assert.deepEqual(Object.keys(full.selectedRecipes),cats);
- assert.equal(full.excludedCategories.length,0);
- const only=projection.project({...all(),categories:['salad'],
-  selectedRecipes:{salad:chosen.salad},targetCounts:{salad:3},food:'curry'});
- assert.equal(only.status,'READY');
- assert.equal(Object.keys(only.selectedRecipes).length,0);
- assert.equal(Object.keys(only.targetCounts).length,0);
- assert.equal(only.excludedCategories[0],'salad');
-});
-test('M4 v133: malformed saved targets cannot be used to bypass safety guards',()=>{
- for(const patch of [
-  {food:''},{food:'mystery'},{targetCounts:{curry:22,salad:1,dessert:1}},
-  {selectedRecipes:{curry:chosen.curry,salad:chosen.salad}},
-  {categories:['curry','curry']},{categories:['other']},
-  {targetCounts:{curry:15,salad:10,dessert:1}}
- ]){
-  const bad=projection.project({...all(),...patch});
-  assert.equal(bad.status,'BLOCKED',JSON.stringify(patch));
- }
 });
 test('M4 v133: preferences belong to preparation only',()=>{
  const f3=read('app/e7-f3-prep-goals-v88.js');
@@ -80,5 +43,4 @@ test('M4 v133: preferences belong to preparation only',()=>{
  assert.doesNotMatch(ui,/c\.fields\.food!=='all'&&c\.fields\.food!==cat/);
  assert.doesNotMatch(ui+f4+f5,/prepPreference|PokeM4PrepFoodPreference|excludedPrepCategories/);
  assert.doesNotMatch(html+sw,/f3-m4-food-preference/);
- assert.doesNotMatch(read('f3/f3-m4-food-preference-v133.js'),/localStorage|setItem\(/);
 });

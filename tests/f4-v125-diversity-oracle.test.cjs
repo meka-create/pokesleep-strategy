@@ -40,7 +40,6 @@ const common={policy:fillPolicy,profiles:base.normalizeProfiles(raw),
  rawProfiles:raw,recipes:base.normalizeRecipes(recipes),foods:names,
  inventory:{apple:0,tomato:0},count:12,
  potCapacity:57,camp:false,skillValues:known};
-const asText=t=>t.map(x=>x.join(',')).join('|');
 test('v125: a berry, two complementary ingredient, direct and cooking-support strategy survive',()=>{
  assert.equal(fillPolicy.status,'POLICY_READY');
  const result=diversity.selectTeams({...common,slot:'morning'});

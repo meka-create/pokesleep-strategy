@@ -1146,6 +1146,11 @@ function saveSleepMode(automatic){
 $('#auto-sleep').onclick=()=>setSleepMode(true);
 $('#manual-sleep').onclick=()=>setSleepMode(false);
 $('#sleep-change').onclick=$('#sleep-copy').onclick=()=>showToast('実ボックスの読込機能を確認できません。再読み込みしてください。',true);
+// The editor and the restored save target have separate event and EX checks.
+function appendEventBasics(info,missing){
+ if(!info.field)missing.push('フィールド');
+ if(!['curry','salad','dessert','all'].includes(info.food))missing.push('料理カテゴリ');
+}
 function eventBlockers(){
  const missing=[];
  if(!e3Selected||e3Selected.weekStart!==eventInfo.start||e3Selected.id!==(eventInfo.source?.id||'manual:'+eventInfo.start))missing.push('イベント選択');
@@ -1156,8 +1161,7 @@ function eventBlockers(){
   JSON.stringify(readBerryEntry())!==JSON.stringify(eventInfo.berrySetup||null);
  if(unsaved)missing.push('イベント条件の保存');
  if(!validWeek(eventInfo.start))missing.push('対象週');
- if(!eventInfo.field)missing.push('フィールド');
- if(!['curry','salad','dessert','all'].includes(eventInfo.food))missing.push('料理カテゴリ');
+ appendEventBasics(eventInfo,missing);
  if(eventInfo.field){
   const checked=berryRules(eventInfo).result;
   if(checked.status!=='EVENT_READY')missing.push('イベント補正');
@@ -1237,7 +1241,9 @@ function draftUnchanged(request,action){
  showToast('入力内容が変更されたため、'+action+'を中止しました。もう一度操作してください。',true);
  return false;
 }
-function saveEventConditions(request,target){
+// Re-read after acquiring the lock. A queued click cannot authorize a
+// changed draft, a different destination or an expired editor basis.
+function checkedSaveTarget(request,target){
  if(!draftUnchanged(request,'保存'))return;
  const {basis}=request;
  if(!PokeF4CRealStoreV112.guardUndoScreen(window))return;
@@ -1248,6 +1254,11 @@ function saveEventConditions(request,target){
  if(live.ended||JSON.stringify(live)!==target||!editorCurrent(basis)){
   e7RefreshEventActions();showToast(live.ended?'終了した週は変更できません。':sourceRepairConflict,true);return;
  }
+ return live;
+}
+function saveEventConditions(request,target){
+ const live=checkedSaveTarget(request,target);
+ if(!live)return;
  const {weekStart:d,id}=live,source=clone(live.source||null);
  const rules=berryRules(formEventInfo());
  if(rules.fixed.some((type,i)=>type&&$('#'+BERRY_IDS[i]).value!==berryType(type))){
@@ -1339,8 +1350,7 @@ function saveEventConditions(request,target){
  }
  // Use final, possibly restored, event values instead of stale form values.
  const info=eventInfo,missing=[];
- if(!info.field)missing.push('フィールド');
- if(!['curry','salad','dessert','all'].includes(info.food))missing.push('料理カテゴリ');
+ appendEventBasics(info,missing);
  if(info.field&&!validBerrySetup(info.berrySetup,info))
   missing.push(info.field.endsWith('EX')?'きのみ・EXの週条件':'きのみ');
  try{

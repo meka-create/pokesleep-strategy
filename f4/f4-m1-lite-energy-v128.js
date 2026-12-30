@@ -802,5 +802,5 @@
    successEnergy:day===6?level.sundaySuccess:level.weekdaySuccess,
    day,useCritical:true});
  }
- return Object.freeze({generation:'v213/2',event,inspectEvent,pendingPrepPot,eventIssue,omissionNames,favoriteTypes,needsBerrySetup,verifiedScope,HOLIDAY_ID,HOLIDAY_EFFECTS:holiday.effects,exField,applies,skillLevelBonus,withEvent,recipeEnergy,grant,conditionalMeal,packLink,restoreLink,expectedTastyCast,extraFoodPolicy,keepsMeal,nextMealCredit,strategyMealCredit,potLimit,potCast,potProbability,spendPot,mixTasty,cook,forecastDraw,drawMean,windowDraw,mergeHeldDraws,collectDraws,mealFoodChance});
+ return Object.freeze({generation:'v214/2',event,inspectEvent,pendingPrepPot,eventIssue,omissionNames,favoriteTypes,needsBerrySetup,verifiedScope,HOLIDAY_ID,HOLIDAY_EFFECTS:holiday.effects,exField,applies,skillLevelBonus,withEvent,recipeEnergy,grant,conditionalMeal,packLink,restoreLink,expectedTastyCast,extraFoodPolicy,keepsMeal,nextMealCredit,strategyMealCredit,potLimit,potCast,potProbability,spendPot,mixTasty,cook,forecastDraw,drawMean,windowDraw,mergeHeldDraws,collectDraws,mealFoodChance});
 });

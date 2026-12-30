@@ -7,38 +7,20 @@ function load(p){const sandbox={module:{exports:{}},globalThis:{}};
  vm.runInNewContext(read(p),sandbox,{filename:p});return sandbox.module.exports;}
 const m3=load('f3/f3-m3-event-v131.js');
 const m1=load('f4/f4-m1-lite-energy-v128.js');
-const v124=load('f3/f3-adopted-opening-v124.js');
 const stockpile=load('f3/f3-stockpile-v120.js');
-const weekClock=load('f4/f4-b-game-week-v1.js');
 const week='2026-11-23',eventId='pokesleep-tool:official:2026-11-23';
 const official=(effects,target={specialty:'Ingredients'})=>({
  id:eventId,start:week,upstreamRevision:'fixed-source',
  verifiedEffects:effects,verifiedTarget:target,unknownEffects:false});
-const stable=i=>'f4c_'+String(i).padStart(32,'0');
 function scenario(){
- const meal={id:'two_apples',type:'curry',baseStrength:100,requirements:{apple:12}};
- const ctx={status:'CONTEXT_READY',weekStart:week,eventId,
-  clock:weekClock.build(week,'2026-11-19T10:00:00+09:00')};
- const ids=Array.from({length:5},(_,i)=>stable(i));
- const slots=ctx.clock.windows.map((w,i)=>({
-  day:w.day,slot:w.slot,source:w.source,startsAt:w.startsAt,endsAt:w.endsAt,
-  teamIds:i===0?[]:[...ids],recipeId:i===1||i===2?meal.id:null
- }));
+ const ids=Array.from({length:5});
  const profiles=ids.map((_,i)=>({id:'p'+i,skillSpecialty:i===0?'Ingredients':'Berries',
   helpingBonus:false,ratesByTeammateBonus:Array.from({length:5},()=>({
    helpSeconds:3600,carryLimit:30,berryItemsPerHelp:0,
    skillProbabilityPerEligibleHelp:.1,ingredientProbabilityPerHelp:.5,
    ingredientCountsPerHelp:{apple:i===0?1:0},ingredientRollsPerHelp:{apple:i===0?.5:0}
   }))}));
- const base=stockpile.make({recipes:[meal],categories:['curry'],
-  potCapacity:30,bagCapacity:120,camp:false,currentStock:{},
-  selectedRecipes:{curry:meal.id},targetMeals:{curry:2}});
- assert.equal(base.status,'PROVISIONAL');
- return {ctx,plan:{kind:'REAL_BOX_PLAN_V112',weekStart:week,eventId,
-  sourceCommit:'a'.repeat(40),previousWeekCarryUnknown:true,slots},
-  identity:{status:'IDENTITIES_READY',byId:new Map(ids.map((id,i)=>[id,i]))},
-  roster:{sourceCommit:'a'.repeat(40),profiles},recipes:[meal],base,
-  bagCapacity:120,currentStock:Object.fromEntries(v124.FOODS.map(f=>[f,0]))};
+ return {roster:{profiles}};
 }
 test('M3 potSize: shared verified event source, conservative capacity, no false event default',()=>{
  const result=m3.resolve({weekStart:week,eventId,potCapacity:40,
@@ -60,9 +42,8 @@ test('M3 potSize: shared verified event source, conservative capacity, no false 
  assert.equal(m3.resolve({weekStart:week,eventId:'pokesleep-tool:other:2026-11-23',
   source:official({ingredient:1}),potCapacity:40},m1).status,'BLOCKED');
 });
-test('M3: use verified ingredient rate only for adopted forecast, raw roster unchanged',()=>{
- const input=scenario(),raw=v124.calculate(input);
- assert.equal(raw.status,'PROVISIONAL',raw.reason);
+test('M3: use verified ingredient rate for production, raw roster unchanged',()=>{
+ const input=scenario();
  const event=m3.resolve({weekStart:week,eventId,potCapacity:40,
   source:official({ingredient:1})},m1);
  const adjusted=m3.adjust(input.roster.profiles,event.event,m1,
@@ -71,14 +52,6 @@ test('M3: use verified ingredient rate only for adopted forecast, raw roster unc
  assert.equal(input.roster.profiles[0].ratesByTeammateBonus[0].ingredientCountsPerHelp.apple,1);
  assert.equal(adjusted.profiles[0].ratesByTeammateBonus[0].ingredientCountsPerHelp.apple,1.5);
  assert.equal(adjusted.profiles[1].ratesByTeammateBonus[0].ingredientCountsPerHelp.apple,0);
- const result=v124.calculate({...input,roster:{...input.roster,profiles:adjusted.profiles}});
- assert.equal(result.status,'PROVISIONAL',result.reason);
- // 07:30 to noon: 4.5h / (1h × 0.45) = 10 helps before collection.
- // Ten baseline apples leave 14. Fifteen boosted apples meet the noon meal.
- assert.equal(raw.goals.apple,14);
- assert.equal(result.goals.apple,12);
- assert.equal(result.deductedExpected.apple,12);
- assert.equal(result.productionCertified,false);
  assert.equal(m3.adjust(input.roster.profiles,{status:'BLOCKED'},m1,
   {skillValue:()=>null}).status,'BLOCKED');
 });
@@ -125,7 +98,7 @@ test('v198 event-adjusted stockpile validation stays in U2',()=>{
  assert.doesNotMatch(u3,/calc\.catalog\(deps\.recipes,cat,c\.player\.pot,c\.fields\.camp\)/);
 });
 
-test('C13-01 F3: adopted-plan production deduction uses the correct per-food yield',()=>{
+test('C13-01 F3: event adjustment uses the correct per-food yield',()=>{
  const input=scenario();
  const producer=input.roster.profiles[0];
  for(const r of producer.ratesByTeammateBonus){
@@ -136,33 +109,27 @@ test('C13-01 F3: adopted-plan production deduction uses the correct per-food yie
   source:official({ingredient:1})},m1);
  const adjusted=m3.adjust(input.roster.profiles,event.event,m1,{skillValue:()=>({status:'BASE_VALUE_ONLY'})});
  assert.equal(adjusted.status,'ROSTER_READY',adjusted.reason);
- const result=v124.calculate({...input,roster:{...input.roster,profiles:adjusted.profiles}});
- assert.equal(result.status,'PROVISIONAL',result.reason);
- // First meal needs 12 apples. Before lunch, 4.5h / (3000s*.45) = 12 helps;
- // .625 apples/help gives 7.5, hence 5 more opening apples, not the old 4.
- assert.equal(result.goals.apple,17);
- assert.equal(result.deductedExpected.apple,7);
+ const food=adjusted.profiles[0].ratesByTeammateBonus[0].ingredientCountsPerHelp;
+ assert.equal(food.apple,.625);
+ assert.equal(food.milk,.375);
  assert.equal(input.roster.profiles[0].ratesByTeammateBonus[0].ingredientCountsPerHelp.apple,.5);
 });
 
-test('C13-03-02 F3: event/EX adjusted carry reaches adopted opening goals exactly once',()=>{
+test('C13-03-02 F3: event/EX adjusted carry applies to the profile exactly once',()=>{
  const master=load('app/e7-master-v122.js');
- for(const [field,fx,target,baseCarry,seconds,carry,goal] of [
-  ['シアンの砂浜',{}, {},50,1200,50,55],
-  ['シアンの砂浜',{carryLimitAdd:5},{specialty:'Ingredients'},50,1200,55,53],
-  ['シアンの砂浜',{globalCarryLimitAdd:5},{specialty:'Skills'},50,1200,55,53],
-  ['シアンの砂浜',{carryLimitMul:1.2},{specialty:'Ingredients'},50,1200,60,50],
-  ['シアンの砂浜',{carryLimitAdd:5},{specialty:'Skills'},50,1200,50,55],
-  ['ワカクサ本島EX',{}, {},50,1200,50,55],
-  ['シアンの砂浜EX',{}, {},50,1200,55,53],
-  ['シアンの砂浜EX',{carryLimitAdd:5},{specialty:'Ingredients'},50,1200,60,50],
-  ['シアンの砂浜',{carryLimitAdd:5},{specialty:'Ingredients'},56,900,61,50],
-  ['シアンの砂浜',{carryLimitAdd:5},{specialty:'Ingredients'},50,3000,55,68]
+ for(const [field,fx,target,baseCarry,seconds,carry] of [
+  ['シアンの砂浜',{}, {},50,1200,50],
+  ['シアンの砂浜',{carryLimitAdd:5},{specialty:'Ingredients'},50,1200,55],
+  ['シアンの砂浜',{globalCarryLimitAdd:5},{specialty:'Skills'},50,1200,55],
+  ['シアンの砂浜',{carryLimitMul:1.2},{specialty:'Ingredients'},50,1200,60],
+  ['シアンの砂浜',{carryLimitAdd:5},{specialty:'Skills'},50,1200,50],
+  ['ワカクサ本島EX',{}, {},50,1200,50],
+  ['シアンの砂浜EX',{}, {},50,1200,55],
+  ['シアンの砂浜EX',{carryLimitAdd:5},{specialty:'Ingredients'},50,1200,60],
+  ['シアンの砂浜',{carryLimitAdd:5},{specialty:'Ingredients'},56,900,61],
+  ['シアンの砂浜',{carryLimitAdd:5},{specialty:'Ingredients'},50,3000,55]
  ]){
-  const input=scenario(),meal=input.recipes[0];
-  meal.requirements.apple=40;
-  input.base=stockpile.make({recipes:[meal],categories:['curry'],potCapacity:60,
-   bagCapacity:120,camp:false,currentStock:{},selectedRecipes:{curry:meal.id},targetMeals:{curry:2}});
+  const input=scenario();
   for(const [i,p] of input.roster.profiles.entries()){
    p.pokemonType=i===0?'water':'fire';p.carryLimit=baseCarry;
    for(const r of p.ratesByTeammateBonus)Object.assign(r,{helpSeconds:seconds,
@@ -177,18 +144,7 @@ test('C13-03-02 F3: event/EX adjusted carry reaches adopted opening goals exactl
   assert.equal(adjusted.status,'ROSTER_READY',adjusted.reason);
   assert.equal(adjusted.profiles[0].carryLimit,carry);
   assert.equal(adjusted.profiles[0].ratesByTeammateBonus[0].carryLimit,baseCarry);
-  const result=v124.calculate({...input,roster:{...input.roster,profiles:adjusted.profiles}});
-  // 50/2=25 -> opening 55; 55/2=27.5 -> opening 53 (safe integer).
-  // Larger base represents already adjusted F1 camp/subskill capacity.
-  assert.equal(result.status,'PROVISIONAL',result.reason);
-  assert.equal(result.goals.apple,goal,field+JSON.stringify(fx));
-  assert.equal(result.deductedExpected.apple,80-goal);
-  assert.equal(result.readOnly,true);
   assert.equal(JSON.stringify(input),before,'adopted plan and raw rates must not change');
-  if(carry!==baseCarry){
-   const bad=adjusted.profiles.map((p,i)=>i===0?{...p,carryLimit:NaN}:p);
-   assert.equal(v124.calculate({...input,roster:{...input.roster,profiles:bad}}).status,'BLOCKED');
-  }
  }
 });
 

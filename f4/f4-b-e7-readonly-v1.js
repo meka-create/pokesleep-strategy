@@ -262,45 +262,6 @@
    weeklyEnergyCertified:false,writesSavedData:false,
    privateIndividualDataInResult:false};
  }
- // F4-C: opt-in read-only replay, never an E7 plan adoption.
- // No new storage keys, and no guessed historic health/tap/skill state.
- function statefulScenario(storage,options={},deps={}){
-  if(options.scenarioConsent!=='EXPLICIT_OBSERVATIONS_AND_SLEEP_PROXY')
-   return fail('STATE_SCENARIO_EXPLICIT_REQUIRED');
-  if(typeof deps.stateReplay?.replay!=='function'||
-   typeof deps.stateKernel?.tier!=='function')
-   return fail('STATEFUL_DEPENDENCIES_MISSING');
-  const ctx=readContext(storage,deps,options.instant);
-  if(ctx.status!=='CONTEXT_READY')return ctx;
-  const prepared=buildNeutralInput(ctx,options,deps);
-  if(prepared.status!=='READY')return prepared;
-  if(typeof deps.exactCore?.plan!=='function')return fail('EXACT_CORE_MISSING');
-  const referenceResult=deps.exactCore.plan(prepared.input,
-   {base:deps.baseCore,gameWeek:deps.weekClock});
-  if(referenceResult.status!=='PROVISIONAL'||referenceResult.slotCount!==29||
-   referenceResult.startsAt!==ctx.clock.startsAt||
-   referenceResult.endsAt!==ctx.clock.endsAt||
-   referenceResult.weeklyEnergyCertified!==false||
-   referenceResult.writesSavedData!==false)
-   return fail(referenceResult.reason||'EXACT_CORE_CONTRACT');
-  const replayResult=deps.stateReplay.replay({
-   ...prepared.input,reference:referenceResult,
-   scenarioConsent:options.scenarioConsent,
-   initialEnergy:options.initialEnergy,initialHeld:options.initialHeld,
-   collections:options.collections,recoveries:options.recoveries
-  },{stateKernel:deps.stateKernel,baseCore:deps.baseCore,gameWeek:deps.weekClock});
-  if(replayResult.status!=='PROVISIONAL')
-   return fail(replayResult.reason||'STATEFUL_REPLAY_BLOCKED');
-  if(replayResult.weeklyEnergyCertified!==false||
-   replayResult.writesSavedData!==false||
-   replayResult.privateIndividualDataInResult!==false)
-   return fail('STATEFUL_REPLAY_PRIVACY_CONTRACT');
-  return {status:'PROVISIONAL',stage:'F4_C_EXPLICIT_STATE_REFERENCE',
-   readOnly:true,result:replayResult,sourceCommit:prepared.sourceCommit,
-   weekStart:ctx.weekStart,eventId:ctx.eventId,
-   optimizedForHealth:false,weeklyEnergyCertified:false,
-   writesSavedData:false,privateIndividualDataInResult:false};
- }
  // F4-C v100: the user's fixed healer schedule is the default strategy
  // policy, NOT a health-recovery estimation or a saved E7 roster mutation.
  // Real individuals still use ephemeral indices for this one calculation only.
@@ -400,58 +361,7 @@
    weeklyEnergyCertified:false,writesSavedData:false,
    privateIndividualDataInResult:false};
  }
- // F4-C v103: official event release readiness; deliberately not a
- // neutral snapshot. The new nut is added through 20-food E7 read-only migration.
- function banquetReleaseReadiness(storage,options={},deps={}){
-  if(typeof deps.banquetRelease?.preflight!=='function'||
-   typeof deps.banquetRelease?.activate!=='function'||
-   typeof deps.banquetRelease?.inventoryPreview!=='function'||
-   typeof deps.officialRules?.match!=='function')
-   return fail('BANQUET_RELEASE_DEPENDENCIES_MISSING');
-  const ctx=readContext(storage,deps,options.instant);
-  if(ctx.status!=='CONTEXT_READY')return ctx;
-  if(ctx.weekStart!=='2026-11-16')
-   return fail('NOT_BANQUET_EVENT_WEEK');
-  const ownerCheck=deps.officialRules.match(ctx.fields.source);
-  if(ownerCheck.status!=='RULES_MATCHED_ONLY')
-   return fail(ownerCheck.reason||'OFFICIAL_EVENT_NOT_VERIFIED');
-  const owned=deps.scope.read(storage,ctx.weekStart,ctx.eventId);
-  if(!owned)return fail('EVENT_INVENTORY_MISSING');
-  const preview=deps.banquetRelease.inventoryPreview({
-   timeline:owned,weekStart:ctx.weekStart,eventId:ctx.eventId,
-   baselineIngredientNames:deps.master?.ingredients,
-   explicitCurrentNuts:options.explicitCurrentNuts
-  });
-  if(!['PREVIEW_REQUIRES_EXPLICIT_COMMIT','ALREADY_20_FOODS_NO_WRITE']
-   .includes(preview.status))return fail(preview.reason||'INVENTORY_MIGRATION_BLOCKED');
-  const audit=options.candidateCatalog?
-   deps.banquetRelease.activate({...options.candidateCatalog,
-    eventSource:ctx.fields.source},{
-    officialRules:deps.officialRules,eventGate:deps.eventGate}):
-   {status:'BLOCKED',reason:'RELEASE_CATALOG_NOT_AVAILABLE'};
-  if(audit.status!=='RELEASE_CATALOG_PINNED_ONLY')
-   return {
-    status:'BLOCKED',
-    stage:'F4_C_V103_BANQUET_READINESS',
-    reason:audit.reason||'UNVERIFIED_RELEASE_CATALOG',
-    eventId:ctx.eventId,weekStart:ctx.weekStart,
-    inventoryMigrationStatus:preview.status,
-    requiresExplicitInventoryCommit:preview.requiresExplicitCommit,
-    releaseCatalogCertified:false,readOnly:true,
-    weeklyEnergyCertified:false,writesSavedData:false,
-    privateIndividualDataInResult:false
-   };
-  // Even once release data are pinned, adoption needs a separate event
-  // engine and E7 schema migration. This API can never write or certify.
-  return {status:'BLOCKED',stage:'F4_C_V103_BANQUET_READINESS',
-   reason:'OFFICIAL_WEEK_OPTIMIZER_NOT_CERTIFIED',
-   eventId:ctx.eventId,weekStart:ctx.weekStart,
-   inventoryMigrationStatus:preview.status,
-   releaseCatalogCertified:false,readOnly:true,
-   weeklyEnergyCertified:false,writesSavedData:false,
-   privateIndividualDataInResult:false};
- }
  return Object.freeze({readContext,readSleepContext,publicStatus,buildNeutralInput,reference,
-  statefulScenario,healerFirstReference,itemAwareReference,
-  banquetReleaseReadiness,keyFor});
+  healerFirstReference,itemAwareReference,
+  keyFor});
 });

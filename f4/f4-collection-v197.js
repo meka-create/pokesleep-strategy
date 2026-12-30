@@ -209,7 +209,36 @@
   return seats?total/seats:price(fixed);
  }
  const directSkills=new Set(['Berry Zone (Psystrike)','Dream Shard Magnet S (Aura Sphere)','Charge Strength S','Charge Strength M','Charge Strength S (Random)','Charge Strength M (Bad Dreams)']);
- function engine(profiles,values,model,kernel,capacity,strength,bonus,magnet){
+ // One pair of caches per beam state. Resolve the model only on a miss.
+ function mealChances(foods,optimize,deps,basePot,fields){
+  return function forState(stock,state,pot,w){
+   const potChances=new Map();
+   const chanceOf=size=>{
+    if(size<=pot)return 1;
+    if(!optimize)return 0;
+    if(!potChances.has(size))potChances.set(size,deps.m1Lite.potProbability(state.potOdds,size,basePot(),w.day===6,fields().camp));
+    return potChances.get(size);
+   };
+   const availableDraws=state.draws;
+   let foodChances;
+   const foodChance=r=>{
+    if(!availableDraws.length){
+     for(let i=0,n=foods.length;i<n;i++){
+      if(!(i in foods))continue;
+      const k=foods[i];
+      if(!(stock[k]+1e-8>=r.requirements[k]))return 0;
+     }
+     return 1;
+    }
+    foodChances??=new Map();
+    if(!foodChances.has(r))foodChances.set(r,deps.m1Lite.mealFoodChance(stock,r.requirements,availableDraws));
+    return foodChances.get(r);
+   };
+   return {chanceOf,foodChance,availableDraws};
+  };
+ }
+ function engine(profiles,values,model,kernel,capacity,strength,bonus,magnet,setupMeals=null){
+  if(typeof setupMeals==='function')setupMeals(mealChances);
   // Never reuse inventory-dependent projections or share a cache between proposals.
   const projections=new Map();
   function project(team,w,a,b,h,zone){
@@ -824,8 +853,13 @@
   const code=root.PokeF1LegalBuild?.additionalForm(who?.pokemon)?.sourceProfile.mainSkill;
   return !root.PokeF1SkillValues?.dualRole?.(code);
  }
- const api={generation:"v213/2",bindActors,advanceZone,zoneSeed,zonePrice,nightCredit,applyCast,disguise,pieces,sleep,duration,screen,collect,post,depart,reserves,guard,rescue,engine,
-  ledger,balance,clone,add,rows,visit,exposure,support,elapsed,seal,valid,validPlan,planCheck,checksum,secondaryConflict};
+ // Search and replay have different shapes. Neither reference belongs
+ // in the earned-energy ledger or the final energy-only improvement gate.
+ const comparisonTotal=(energy,magnet,bonus)=>energy+(magnet||0)+(bonus||0);
+ const stateComparison=s=>comparisonTotal(s.energy,s.magnetReference,s.bonusReference);
+ const resultComparison=r=>comparisonTotal(r.energyExpected,r.ingredientMagnetReferenceExpected,r.bonusReference);
+ const api={generation:"v214/2",bindActors,advanceZone,zoneSeed,zonePrice,nightCredit,applyCast,disguise,pieces,sleep,duration,screen,collect,post,depart,reserves,guard,rescue,engine,
+  ledger,balance,clone,add,rows,visit,exposure,support,elapsed,seal,valid,validPlan,planCheck,checksum,secondaryConflict,stateComparison,resultComparison};
  root.PokeCollection=Object.freeze(api);
  if(typeof module==='object'&&module.exports)module.exports=root.PokeCollection;
 })(globalThis);

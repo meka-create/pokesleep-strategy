@@ -112,7 +112,7 @@
    const favorites=new Map();
    const magnetValues=new Map(input.profiles.map(p=>[p.id,
     lightweight?(deps.skillValues?.ingredientMagnetReference?.(p,1,input.magnetMean)??0):0]));
-   const comparison=s=>s.energy+(s.magnetReference||0)+(s.bonusReference||0);
+   const comparison=collection.stateComparison;
    const hasMagnet=[...magnetValues.values()].some(v=>v>0);
    if(hasMagnet&&typeof deps.clock.hasCurrentWeekCollection!=='function')return blocked('MAGNET_COLLECTION_BOUNDARY_MISSING');
    function score(team,weight,slot){
@@ -133,8 +133,7 @@
    if(lightweight&&!integer(input.openingTastyExtra??0,0,70))return blocked('INITIAL_TASTY_INVALID');
    const independent=optimize&&input.independentStrategySearch===true&&v125;
    const candidateProof=[];
-   for(const key of ['morning','noon','evening']){
-    const slot=key;
+   for(const slot of ['morning','noon','evening']){
     if(v125){
      const chosen=deps.diversity.selectTeams({policy,slot,profiles,
       rawProfiles:input.profiles,recipes:allowed,foods,inventory,
@@ -145,7 +144,7 @@
       collectible:true,magnetMean:input.magnetMean,independent,openingTasty:input.openingTastyExtra??0,openingPot:input.openingPotExtra??0});
      if(chosen.status!=='CANDIDATES_READY'||!(independent?chosen.strategies:chosen.teams?.length))
       return blocked(chosen.reason||'V125_DIVERSITY_SCREEN_EMPTY');
-     favorites.set(key,independent?chosen.strategies:chosen.teams);
+     favorites.set(slot,independent?chosen.strategies:chosen.teams);
      candidateProof.push({slot,screenedCombinations:chosen.screenedCombinations,
       selected:chosen.selected,lanes:chosen.lanes});
      continue;
@@ -163,10 +162,12 @@
      .sort((a,b)=>score(b,600,slot)-score(a,600,slot)||a.join(',').localeCompare(b.join(',')))
      .slice(0,candidateCount);
     if(!top.length)return blocked('NO_HEALER_CONSTRAINED_TEAM');
-    favorites.set(key,top);
+    favorites.set(slot,top);
    }
    const K=deps.cookingSkills;
-   const step=collection.engine(rawById,deps.skillValues,lightweight&&K?deps.m1Lite:null,K,input.bagCapacity,input.extraFoodStrength,input.fieldBonus,input.magnetMean);
+   let chances;
+   const step=collection.engine(rawById,deps.skillValues,lightweight&&K?deps.m1Lite:null,K,input.bagCapacity,input.extraFoodStrength,input.fieldBonus,input.magnetMean,
+    setup=>{chances=setup(foods,optimize,deps,()=>input.potCapacity,()=>input);});
    const guard=collection.guard(foods,allowed);
    const start={cooking:K?.initial({potExtra:0,tastyExtra:input.openingTastyExtra??0})??null,inventory,draws:[],energy:0,magnetReference:0,meals:0,berry:0,meal:0,carry:0,discarded:0,
     lastTeam:[],slots:[],signature:'',prefCount:{},tasty:lightweight?(input.openingTastyExtra??0):0,potOdds:new Map([[input.openingPotExtra??0,1]])};
@@ -200,6 +201,7 @@
    }
    const futureCredit=independent?deps.m1Lite.strategyMealCredit(
     allowed,input.potCapacity,input.camp,clock.windows,preferred):null;
+   const wanted=(r,s)=>Number(preferredId.has(r.id)&&(s.prefCount[r.type]||0)<(limits[r.type]||0));
    function search(strategy){
    const specialized=strategy&&strategy!=='production';
    let beam=[start];
@@ -215,30 +217,15 @@
     const expanded=[];
     for(const s of beam){
      const stock=s.inventory;
-     const potChances=new Map();
-     const chanceOf=size=>{
-      if(size<=pot)return 1;
-      if(!optimize)return 0;
-      if(!potChances.has(size))potChances.set(size,deps.m1Lite.potProbability(s.potOdds,size,input.potCapacity,w.day===6,input.camp));
-      return potChances.get(size);
-     };
-     const availableDraws=s.draws;
-     const foodChances=new Map();
-     const foodChance=r=>{
-      if(!availableDraws.length)return Number(foods.every(k=>stock[k]+1e-8>=r.requirements[k]));
-      if(!foodChances.has(r))foodChances.set(r,deps.m1Lite.mealFoodChance(stock,r.requirements,availableDraws));
-      return foodChances.get(r);
-     };
+     const {chanceOf,foodChance,availableDraws}=chances(stock,s,pot,w);
      const feasible=sleep?[]:allowed.filter(r=>chanceOf(r.size)>0&&foodChance(r)>0)
-      .sort((a,b)=>Number(preferredId.has(b.id)&&(s.prefCount[b.type]||0)<(limits[b.type]||0))-
-       Number(preferredId.has(a.id)&&(s.prefCount[a.type]||0)<(limits[a.type]||0))||
+      .sort((a,b)=>wanted(b,s)-wanted(a,s)||
        b.baseStrength*chanceOf(b.size)*foodChance(b)-a.baseStrength*chanceOf(a.size)*foodChance(a)||a.id.localeCompare(b.id))
       .slice(0,3);
      const rescue=sleep?null:collection.rescue(stock,s.held,s.lastTeam,input.bagCapacity,input.extraFoodStrength,allowed,feasible, chanceOf,{},preferred)
      if(rescue)feasible.push(rescue.recipe)
      for(const dish of [null,...feasible]){
       const alt=rescue&&rescue.recipe===dish?rescue:null
-      const provisional=guard
       const chancePot=dish?chanceOf(dish.size):1;
       const chanceFood=dish&&!alt?foodChance(dish):1;
        const usesDraw=dish&&!alt&&availableDraws.length&&foods.some(k=>stock[k]+1e-8<dish.requirements[k]);
@@ -262,25 +249,25 @@
        }
       }
       const held=collection.clone(alt?.held??s.held);
-      collection.post(after,held,s.lastTeam,input.bagCapacity,provisional,input.extraFoodStrength)
+      collection.post(after,held,s.lastTeam,input.bagCapacity,guard,input.extraFoodStrength)
       for(const team of fixed){
-       const z=step(team,w,0,after,held,afterTaste,afterPot,usesDraw?[]:availableDraws,provisional,null,null,s.flow);
-       const got={inventory:z.stock,berry:z.berry,discarded:0},countedBerry=z.berry,skillEnergy=z.skillEnergy;
+       const z=step(team,w,0,after,held,afterTaste,afterPot,usesDraw?[]:availableDraws,guard,null,null,s.flow);
+       const countedBerry=z.berry,skillEnergy=z.skillEnergy;
        const tasty=z.tasty?.tastyDistribution.reduce((s,p,i)=>s+i*p,0)??0,potOdds=z.potOdds,retainedDraws=z.draws
        expanded.push({flow:z.flow,zoneCredit:z.flow?.zone?collection.nightCredit(rawById,
           strategy==='production'&&input.productionNights||input.nightTeams,input.fieldBonus,w.day+Number(sleep),z.flow.zone):0,
          inventory:z.stock,tasty,potOdds,cooking:z.tasty,held:z.held,
-        ...(specialized&&strategy!=='berry'?{...futureCredit[index](got.inventory,tasty,potOdds,
+        ...(specialized&&strategy!=='berry'?{...futureCredit[index](z.stock,tasty,potOdds,
          retainedDraws),
          }:{}),
         berryTotal:s.berry+countedBerry,skillTotal:(s.skillTotal||0)+skillEnergy,
         draws:retainedDraws,
-        nextMealCredit:!specialized&&lookahead?lookahead[index](got.inventory,tasty,
+        nextMealCredit:!specialized&&lookahead?lookahead[index](z.stock,tasty,
           retainedDraws):0,
         energy:s.energy+countedBerry+meal+skillEnergy,berry:s.berry+countedBerry,
         bonusReference:(s.bonusReference||0)+z.bonusReference,magnetReference:s.magnetReference+z.magnetReference,
         meal:s.meal+meal,carry:s.carry,
-        discarded:s.discarded+got.discarded,meals:s.meals+Number(Boolean(dish)),
+        discarded:s.discarded,meals:s.meals+Number(Boolean(dish)),
         lastTeam:team,
          prefCount:dish&&preferred[dish.type]===dish.id?
           {...s.prefCount,[dish.type]:(s.prefCount[dish.type]||0)+chanceMeal}:s.prefCount,
@@ -290,7 +277,7 @@
          recipeId:dish?.id||null,recipeCategory:dish?.type||null,
          mealEnergyProxy:meal,berryEnergyProxy:round3(countedBerry),
          carryBerryExcludedProxy:round3(0),
-         inventoryAfter:got.inventory}]});
+         inventoryAfter:z.stock}]});
       }
      }
     }
@@ -307,8 +294,9 @@
    const strategyPaths=independent?lanes.map(strategy=>search(strategy).map(path=>({...path,strategy}))):[search(null)];
    const beam=[...new Map(strategyPaths.flat().map(path=>[path.signature,path])).values()];
    if(!beam.length)return blocked('EMPTY_BEAM');
-   const best=[...beam].sort((a,b)=>(preferredId.size?preferredBoost(b)-preferredBoost(a):0)||comparison(b)-comparison(a)||
-    a.signature.localeCompare(b.signature))[0];
+   const compareFinal=(a,b)=>(preferredId.size?preferredBoost(b)-preferredBoost(a):0)||
+    comparison(b)-comparison(a)||a.signature.localeCompare(b.signature);
+   const best=[...beam].sort(compareFinal)[0];
    if(!best||best.slots.length!==29||
     best.slots[0].source!=='PREVIOUS_WEEK_SLEEP'||
     best.slots[28].source!=='FINAL_NIGHT_TRUNCATED'||
@@ -332,8 +320,7 @@
     slots:best.slots.map(w=>({...w,inventoryAfter:Object.fromEntries(foods.map(k=>[k,round3(w.inventoryAfter[k])]))})),
     // Explicit only: consumers may rerank alternative full-week paths
     // with individual carry/collection/skill/cooking state. Never persist.
-    ...(maxFinalists>1?{finalists:[...beam].sort((a,b)=>
-      (preferredId.size?preferredBoost(b)-preferredBoost(a):0)||comparison(b)-comparison(a)||a.signature.localeCompare(b.signature))
+    ...(maxFinalists>1?{finalists:[...beam].sort(compareFinal)
      .slice(0,maxFinalists).map(s=>({
       energyProxy:Math.round(s.energy),
       magnetReferenceProxy:round3(s.magnetReference),

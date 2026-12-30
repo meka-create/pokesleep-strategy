@@ -1,0 +1,37 @@
+# ゲーム仕様変更の確認手順
+
+導入時期と対応範囲は本人指示で決める。依頼時に発表・原典の版と適用日、変更前後の値・単位・対象を記入し、完了報告と引継ぎでも同じ表を更新する。まず原典の変更一覧と作業行を突き合わせる。全経路で同じ項目が未入力なら、横断試験だけでは発見できない。
+
+- [実装索引](CODE_MAP.md)で呼出元を確認する。個体の追加・性能変更は[標準手順](POKEMON_ADDITION_STANDARD.md)の分類と[個体検証表](POKEMON_ADDITION_CHECKLIST.md)の独立検証・負荷確認を併用し、[原典記録](POKEMON_ADDITION_SOURCES.md)と[依頼文](POKEMON_ADDITION_PROMPT.md)を参照する。
+- 複数分野にまたがる変更は該当行をすべて追う。未分類の仕様はこの入口表に新しい行を追加する。数値の正本は各実装と承認した根拠に置く。
+
+## 変更分野から選ぶ
+
+|変更の種類|正本のファイルと識別子|主な波及先|最初の試験|保護する例外|
+|---|---|---|---|---|
+|01 料理・倍率|[料理表](../app/e7-recipes-v122.js) `recipes`、[M1](../f4/f4-m1-lite-energy-v128.js) `recipeEnergy`|F3備蓄、F4再生、F5、代替料理、評価説明|[M1全件式](../tests/f4-m1-v128-lightweight-event-energy.test.cjs)・[独立値](../tests/v122-nuts-81-recipes-migration.test.cjs)|固定評価と育成上限を分ける。保存の `scoreModel` は読取・生成別に更新要否を判断|
+|02 食材・認識・在庫|[マスター](../app/e7-master-v122.js) `ingredients`・`strength`、[E1](../app/e7-e1-core-v84.js) `cleanInventoryValues`|F3生産・備蓄、F4読取・時系列・名簿・予約、F1平均、U2、[特徴量](../app/e7-stock-features.json)、画像・SW|[横断](../tests/game-spec-consistency.test.cjs)・[準備画面](../tests/f3-prep-browser.test.cjs)・[認識](../tests/stock-recognition.test.cjs)|旧19種の欠落許可はナッツだけ。次の追加時は旧20種を別途判断。読取時無書込|
+|03 種族・衣装|[F1合法性](../f1/f1-b-legal-build-v2.js) `ADDITIONAL_FAMILIES`、[簡易表](../app/e7-species-v59.js) `species`|進化、画像、表示数量、基礎率、名簿・資格|[形態](../tests/maintenance37.test.cjs)・[数量](../tests/e7-v79-ingredient-display.test.cjs)|初期固定原典、年度別名、特殊食材と未知枠を区別|
+|04 個体・BOX|[U4](../app/U4_Box_Preview_20261109_v50_E7.html) `boxKeys`、[CSV](../app/e7-box-csv-v50.js) `fields`|設定・実保存、解放、リボン、ミント、台帳・復元|[CSV](../tests/e7-box-csv-v50.test.cjs)・[合法構成](../tests/f1-b-legal-build-v2.test.cjs)|辞書と合法な選択肢、外枠と種別上限、同種別個体|
+|05 スキル・特殊能力|[スキル値](../f1/f1-c-skill-values-v1.js) `skillValue`、[回収](../f4/f4-collection-v197.js) `directSkills`|発動順・同席、F3、F4探索・再生、F5、注意表示|[効果](../tests/maintenance39.test.cjs)・[ストック](../tests/f13-stock.test.cjs)|対象外・参考値・実エナジー・未確認を明示。コピーや悪夢の部分評価を保持|
+|06 島・EX・きのみ|[M1](../f4/f4-m1-lite-energy-v128.js) `AREA_FIELDS`・`EX_FIELDS`、[F4](../f4/f4-c-auto-v112.js) `FIXED`|タイプ、名簿、U3・U4、設定、F3鍋、F5|[EX](../tests/m5-ex-fields-v164.test.cjs)・[F3整合](../tests/f3-m3-v131-event-alignment.test.cjs)|地域ID順、主枠、ランダム枠、イベント指定を別に確認|
+|07 イベント|[F2](../app/e7-f2-event-catalog-v1.js) `MULTIPLIERS`・`ADDITIONS`、M1 `inspectEvent`|取得・最終有効データ・組込例、U3確定、期間と対象、提案・警告|[出典と統合](../tests/f2-event-source-integration.test.cjs)・[画面](../tests/phase5-browser.test.cjs)|取込可能と計算可能を分ける。期間外・未評価・別所有者|
+|08 上限・初期値・安全限界|[設定](../app/e7-settings-v56.js) `validPlayer`、[保存](../f4/f4-c-real-storage-v112.js) `skillLimits`・`PREPARATION_SKILLS`|入力、提案成立、鍋補正、実績期限、削除・復元|[保存](../tests/f4-c-v112-integrated-auto-storage.test.cjs)・[削除](../tests/e7-v71-calendar-delete.test.cjs)|既定値・上限・自動の空欄・明示ゼロを区別。形式上の安全限界は独立|
+|09 時計・週境界|[ゲーム週](../f4/f4-b-game-week-v1.js) `build`・`collectionOffsets`、E1 `phaseForEvent`|F2期間、回収、食事、F5起点、画面復帰|[回収](../tests/maintenance19.test.cjs)・[週途中](../tests/f5-midweek-v119.test.cjs)|JSTの週替り、食事と交代、深夜、表示専用の最終夜|
+|10 編成・げんき・評価|[編成方針](../f4/f4-c-healer-policy-v100.js) `validate`、[順位](../f4/f4-c-item-aware-rank-v101.js) `rank`|回復・睡眠・交代、主副、固定席、最終再計算、手動保存|[主副](../tests/f4-f5-v175-healer-priority.test.cjs)・[改善](../tests/maintenance32.test.cjs)|探索幅・同点規則・数値誤差は別管理。確定過去を維持|
+|11 保存・移行|保存 `checkedPlans`・`commitLocal`、設定 `parseBackup`、[F5](../f5/f5-midweek-v119.js) `adopt`|E1、旧作戦、UNDO、別タブ、CSV、イベント削除|[復元](../tests/e7-v56-browser.test.cjs)・[回復](../tests/e7-ui01-proposal.test.cjs)|親省略と親なし、破損保護と厳格復元、拒否時無書込・逆順巻戻し|
+|12 画面・配信|[ルート](../index.html) `application-version`、[SW](../e7-sw-v50.js) `FILES`・`CACHE`|U2・U3・U4、提案・認識Worker、画像、実行世代、更新と復帰|[公開入力](../scripts/verify-publication.mjs)・[オフライン](../tests/e7-m5-offline-fetch.test.cjs)・[Worker](../tests/maintenance26.test.cjs)|公開版・実行世代・保存互換を分離。旧版の実更新は履歴が必要|
+
+## 確認と引継ぎ
+
+1. 既存期待値を「改定対象」「固定原典・互換のため維持」「変更の影響外」「根拠未確認」に分類する。先に原典から独立した代表値と境界・丸めを計算し、製品出力で一括更新しない。
+2. ルートで `node --test tests/game-spec-consistency.test.cjs` を実行する。欠落、同数置換、重複、順序逆転、範囲外、片側変更を複製で一つずつ試し、該当IDと経路で失敗することを確認する。画像内容・認識精度、実機、履歴を要する更新は専用試験を別に選ぶ。
+3. 同じ合成入力と時刻で変更前後を照合する。候補・理由・保存原文と書込順を記録し、旧形式の読取と明示保存、破損時の保護、復元失敗後の再試行を分ける。通常経路、代替、Workerのうち必須経路が未確認なら完了にしない。
+
+### 依頼・完了報告・引継ぎの共通様式
+
+1変更につき1行。各欄には「変更済／既存のまま適合／互換のため維持／対象外／未確認」のいずれかと根拠または試験先を書く。未確認なら担当、理由、再開条件を残す。
+
+|変更項目・適用日・根拠・変更前後|管理元|入力・表示|計算・提案|保存・移行|試験と負例|配信・キャッシュ|残件|
+|---|---|---|---|---|---|---|---|
+|項目名、日付、出典、旧値→新値|ファイル・識別子|名称・画像・境界|F1〜F5・代替・Worker|旧形式・復元・無書込|実測・独立期待値|同梱・更新・復帰|理由・担当・再開条件|

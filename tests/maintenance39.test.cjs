@@ -47,7 +47,7 @@ function worker(h,ctx,identity,previous,plans=new Map()){
  return result;
 }
 const form=name=>legal.additionalForm(name)||snapshot.targets.find(t=>t.name===name);
-const auto=host.PokeF4CAutoV112,m=deps.m1Lite,policy=host.PokeF4CHealerPolicy;
+const auto=host.PokeF4CAutoV112,m=deps.m1Lite;
 function trained(name,sl,level=60){
  const base=row(form(name),level);
  const high=level>=60?{lv10:'おてつだいスピードM',lv25:'スキル確率アップM',lv50:'スキル確率アップS'}:{};
