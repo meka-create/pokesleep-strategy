@@ -457,15 +457,93 @@ test('M38 review warnings use selected profiles once and ignore past and expired
  const check=(...slots)=>Array.from(get(slots,rows,snapshot,legal));
  const team=rows.map((_,i)=>'p'+i);
  const expected=['Charge Strength S (Stockpile)','Metronome','Skill Copy (Transform)','Skill Copy (Mimic)'];
- assert.deepEqual(check({team}),[...expected,'mewOnly','mewCandy']);
+ assert.deepEqual(check({team}),expected);
  for(const [i,id] of [3,1,4,0].entries())assert.deepEqual(check({team:['p'+id]}),[expected[i]]);
  assert.deepEqual(check({team,windowPhase:'PAST_FORECAST_ONLY'},{team,windowPhase:'ACTIVE_REMAINDER',remainingHours:0}),[]);
  assert.deepEqual(check({team:['p1','p2'],windowPhase:'ACTIVE_REMAINDER',remainingHours:.25},
   {team:['p0'],windowPhase:'FUTURE_FORECAST'}),[expected[1],expected[3]]);
- assert.deepEqual(check({team:team.slice(5,9)}),['mewOnly','mewCandy']);
+ assert.deepEqual(check({team:team.slice(5,9)}),['Metronome']);
  assert.deepEqual(check({team:['p5','p6','p8']}),[]);
  rows[7].mainSkill='エナジーチャージM';
- assert.deepEqual(check({team:['p7']}),['mewEstimate','mewCandy']);
+ assert.deepEqual(check({team:['p7']}),[]);
  rows[7].mainSkill='オールマイティー';
  assert.deepEqual(check({team:['p7']}),[]);
+});
+
+test('M42 all selected forms, Mew choices and sleep warnings',()=>{
+ const src=read('app/e7-f4c-integrated-v112.js');
+ const {get,map}=vm.runInNewContext(src.slice(src.indexOf('const omittedSkills='),src.indexOf('function drawReview()'))+
+  '({get:selectedOmissions,map:omittedSkills})');
+ assert.doesNotMatch(src,/mewEstimate|通常生産のみ|共通推定|ミュウのアメ/);
+ const check=(row,...slots)=>Array.from(get(slots,[row],snapshot,legal));
+ const sleep={slot:'sleep',team:['p0']},day={slot:'morning',team:['p0']};
+ const codes=['Skillful Help S','Energizing Cheer S (Nuzzle)','Cooking Power-Up S (Minus)',
+  'Charge Energy S (Moonlight)','Charge Strength S (Stockpile)','Metronome',
+  'Skill Copy (Transform)','Skill Copy (Mimic)','darkrai'];
+ assert.deepEqual([...map.keys()],codes);
+ assert.equal(legal.MEW_SKILL_KEYS.length,12);
+ assert.equal(Object.values(legal.MEW_RATES).filter(x=>x===.04).length,5);
+ for(const key of legal.MEW_SKILL_KEYS){
+  const row={pokemon:'ミュウ',mainSkill:snapshot.dictionaries.mainSkills[key]};
+  assert.equal(legal.mewSelection(row.mainSkill,snapshot.dictionaries),key);
+  assert.deepEqual(check(row,day,sleep),key==='Metronome'?[key]:[]);
+  console.log('M42 Mew',key,legal.MEW_RATES[key],check(row,day));
+ }
+ const seen=new Set();
+ for(const form of [...snapshot.targets,...legal.ADDITIONAL_FAMILIES.flat()]){
+  const row={pokemon:form.name},skill=form.name==='ダークライ'?'darkrai':form.sourceProfile.mainSkill;
+  const expected=codes.includes(skill)?[skill]:[];
+  assert.deepEqual(check(row,day,sleep,day),expected,form.name);
+  assert.deepEqual(check(row,{...sleep,windowPhase:'PAST_FORECAST_ONLY'},
+   {...day,windowPhase:'ACTIVE_REMAINDER',remainingHours:0}),[]);
+  if(expected.length){seen.add(skill);console.log('M42',form.name,skill,map.get(skill));}
+ }
+ assert.equal(seen.size,codes.length);
+ assert.deepEqual(check({pokemon:'ダークライ'},day,{...sleep,windowPhase:'PAST_FORECAST_ONLY'}),[]);
+});
+
+test('M42 review renders approved messages once in first occurrence order',()=>{
+ const src=read('app/e7-f4c-integrated-v112.js');
+ const messages=[
+  "おてつだいカバーによる追加のスキル発動は予測に含みません。",
+  "ほっぺすりすりによるげんき回復と追加のスキル発動は予測に含みません。",
+  "マイナスによる味方のげんき回復は予測に含みません。",
+  "つきのひかりによるげんき回復は予測に含みません。",
+  "たくわえるの効果は予測に含みません。",
+  "ゆびをふるの効果は予測に含みません。",
+  "へんしんはエナジーチャージのコピーのみを予測しています。",
+  "ものまねはエナジーチャージのコピーのみを予測しています。",
+  "ダークライによる味方のげんき低下は予測に含みません。"
+];
+ const note={lines:[],append(line){this.lines.push(line);}};
+ const env={draft:{},q:id=>id==='review-dialog'?{querySelector:()=>note}:{},
+  drawEnergy:()=>{note.lines=[];},textNode:(_,text)=>text,nav(){},reviewDay:0,drawSlots(){},viewForDraft(){}};
+ const review=vm.runInNewContext(src.slice(src.indexOf('const omittedSkills='),src.indexOf('// Move the same primary control'))+
+  '(codes=>{draftOmissions=codes;drawReview();})',env);
+ const codes=vm.runInNewContext('[...omittedSkills.keys()]',env);
+ assert.equal(codes.length,9);
+ codes.forEach((key,i)=>{review([key]);assert.deepEqual(note.lines,[messages[i]]);});
+ const both='へんしん・ものまねはエナジーチャージのコピーのみを予測しています。';
+ review(codes);
+ assert.deepEqual(note.lines,[...messages.slice(0,6),both,messages[8]]);
+ const get=vm.runInNewContext('selectedOmissions',env);
+ const rows=['メタモン','マネネ','トゲキッス','ミュウ','バリヤード','ライチュウ'].map(pokemon=>({pokemon,mainSkill:'ゆびをふる'}));
+ function check(slots,indices,lines){
+  const active=get(slots,rows,snapshot,legal);
+  assert.deepEqual(Array.from(active),indices.map(i=>codes[i]));
+  review(active);
+  assert.deepEqual(note.lines,lines);
+ }
+ const slot=(...ids)=>({team:ids.map(i=>'p'+i)});
+ const past={...slot(0),windowPhase:'PAST_FORECAST_ONLY'};
+ const expired={...slot(1),windowPhase:'ACTIVE_REMAINDER',remainingHours:0};
+ check([slot(0)],[6],[messages[6]]);
+ check([slot(1)],[7],[messages[7]]);
+ check([slot(1),slot(0)],[6,7],[both]);
+ check([slot(5)],[],[]);
+ check([slot(1,4),slot(4)],[7],[messages[7]]);
+ check([past,slot(1)],[7],[messages[7]]);
+ check([expired,slot(0)],[6],[messages[6]]);
+ check([slot(0,1,2,3),slot(0,1)],[5,6,7],[messages[5],both]);
+ check([past,expired],[],[]);
 });

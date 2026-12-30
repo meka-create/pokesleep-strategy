@@ -396,6 +396,8 @@ test('M5 v165: first midweek adoption leaves history empty and remains the ancho
  assert.equal(adopted.status,'ADOPTED',adopted.reason);
  assert.equal(f.storage.getItem(rootKey),null);
  assert.equal(adopted.plan.firstAnchorIndex,a);
+ assert.equal(mid.displayEnergy(draft).period,'作戦期間');
+ assert.deepEqual(mid.displayEnergy(draft),mid.displayEnergy(adopted.plan));
  assert.equal(mid.reference(f.ctx,null,identity,d).reason,'F5_EXISTING_ADOPTION_REQUIRED');
  const later={...f.ctx,inventorySavedAt:now,inventoryRevision:'later-same-window'};
  const sameWindow=mid.reference(later,adopted,identity,{...d,initial:false});
@@ -413,6 +415,27 @@ test('M5 v165: first midweek adoption leaves history empty and remains the ancho
  const saved=mid.adopt(f.storage,next,replan,identity,COMMIT,recipes,next.clock,store);
  assert.equal(saved.status,'ADOPTED',saved.reason);
  assert.equal(saved.plan.firstAnchorIndex,a);
+ const display=mid.displayEnergy(saved.plan);
+ assert.equal(display.period,'作戦期間');
+ assert.deepEqual(mid.displayEnergy(replan),display);
+ const remaining=mid.energySummary(saved.plan.slots,saved.plan).remaining;
+ const gap=structuredClone(saved.plan);
+ delete gap.slots[a+1].energyForecast;
+ assert.equal(mid.displayEnergy(gap).period,'残期間');
+ assert.deepEqual(mid.displayEnergy(gap).values,remaining);
+ delete gap.slots[28].energyForecast;
+ assert.equal(mid.displayEnergy(gap).values,null);
+ const broken=structuredClone(saved.plan);
+ broken.slots[a+1].energyForecast.before=null;
+ broken.slots[a+1].energyForecast.knownBefore={berry:1,skill:0,meal:0};
+ require('./collection-host.cjs').PokeCollection.seal(broken.slots.slice(a));
+ assert.equal(mid.displayEnergy(broken).period,'残期間');
+ const badTime=structuredClone(saved.plan);
+ badTime.inventorySavedAt=now;
+ assert.equal(mid.displayEnergy(badTime).values,null);
+ const legacy=structuredClone(saved.plan);
+ delete legacy.firstAnchorIndex;
+ assert.equal(mid.displayEnergy(legacy).period,'残期間');
  assert.equal(mid.energySummary(saved.slots).weekly,null);
 });
 
@@ -560,6 +583,7 @@ test('M28: lock the dish, not the team, across early, active and past windows',(
   const p=prior.plan,s=mid.energySummary(p.slots,p);
   // Same stock can still fund one Sunday dish (30% + 14% critical, x3).
   const later=t==='06:15'?1880:0;
+  assert.equal(mid.displayEnergy(p).period,'週間');
   assert.equal(s.weekly.meal,1300+later);
   assert.equal(s.remaining.meal,later);
   assert.equal(p.slots[0].energyForecast.before,null);
@@ -936,6 +960,9 @@ test('Stage 4: repeated replans may change future healers while the initial acti
   saved=mid.adopt(f.storage,ctx,proposal,identity,COMMIT,recipes,ctx.clock,store);
   assert.equal(saved.status,'ADOPTED',saved.reason);
   assert(Math.abs(saved.slots[index].energyForecast.knownBefore.berry-earned)<1e-8);
+  const rest=mid.energySummary(proposal.slots,proposal).remaining;
+  assert(Math.abs(mid.displayEnergy(proposal).values.berry-rest.berry-earned)<1e-8);
+  assert.deepEqual(mid.displayEnergy(proposal),mid.displayEnergy(saved.plan));
   saved=mid.read(f.storage,ctx,identity,COMMIT,recipes,ctx.clock,store);
   assert.equal(saved.status,'ADOPTED',saved.reason);
  }
@@ -1478,6 +1505,7 @@ for(const h of ['07:30','12:00','18:00'])test('19B2-I01 initial meal at '+h+' is
   assert.equal(q.status,'PROVISIONAL',q.reason);
   assert.equal(q.slots[i].energyForecast.instant.meal,0);
   assert.equal(q.slots[i].energyForecast.knownBefore.meal,p.slots[i].energyForecast.instant.meal);
+  assert.equal(mid.displayEnergy(q).values.meal,mid.displayEnergy(p).values.meal);
   assert.equal(q.slots.slice(i+1).filter(w=>w.recipeId).length,p.slots.slice(i+1).filter(w=>w.recipeId).length);
   prior=save(c,q);
  }
@@ -1802,4 +1830,40 @@ test('R5 F5 pinned combinations and later M1 recipe validation are separate',()=
   assert.equal(normalized,paired?1:0);
   assert.deepEqual([...f.storage.raw],before);
  }
+});
+
+test('M42 display keeps prior credits once and excludes the uncollected last night',()=>{
+ const host=require('./collection-host.cjs');
+ const slots=clock.build(W,now).windows.map(w=>({...w}));
+ host.seedForecast(slots);
+ const plan={weekStart:W,stage:'F5_REMAINING_V119',slots,firstAnchorIndex:26,
+  anchorIndex:27,anchorAt:slots[27].startsAt,inventorySavedAt:slots[27].startsAt};
+ for(const [i,w] of slots.entries()){
+  w.windowPhase=i<27?'PAST_FORECAST_ONLY':i===27?'ACTIVE_REMAINDER':'FUTURE_FORECAST';
+  if(i<26)delete w.energyForecast;
+ }
+ const past=slots[26].energyForecast,active=slots[27].energyForecast;
+ past.before=null;
+ past.knownBefore={berry:2,meal:10,skill:1};
+ past.spread.berry=past.taps[0][1]=3;
+ active.instant.meal=20;
+ active.spread.berry=active.taps[0][1]=4;
+ host.PokeCollection.seal(slots.slice(26));
+ assert.deepEqual({...mid.displayEnergy(plan).values},{berry:9,meal:30,skill:1});
+ assert.deepEqual({...mid.energySummary(slots,plan).remaining},{berry:4,meal:20,skill:0});
+ active.spread.berry=active.taps[0][1]=6;
+ host.PokeCollection.seal(slots.slice(26));
+ assert.equal(mid.displayEnergy(plan).values.berry,11);
+ delete slots[26].energyForecast;
+ delete slots[27].energyForecast;
+ slots[27].windowPhase='PAST_FORECAST_ONLY';
+ const last=slots[28];
+ last.windowPhase='ACTIVE_REMAINDER';
+ last.energyForecast.before=null;
+ host.PokeCollection.seal([last]);
+ Object.assign(plan,{anchorAt:last.startsAt,inventorySavedAt:last.startsAt,firstAnchorIndex:28,anchorIndex:28});
+ assert.equal(mid.displayEnergy(plan).period,'作戦期間');
+ assert.deepEqual({...mid.displayEnergy(plan).values},{berry:0,meal:0,skill:0});
+ last.energyForecast.spread.berry=1;
+ assert.equal(mid.displayEnergy(plan).values,null);
 });

@@ -1313,7 +1313,7 @@ def main():
             ex_page.locator('#m5-current-tasty-extra').press('Enter')
             ex_page.locator('#e3-next[data-action="F4C_PROPOSE"]:not([disabled])').click()
             try:
-                ex_page.locator('#review-dialog .forecast-heading').get_by_text('残期間予測総エナジー').wait_for(timeout=4000)
+                ex_page.locator('#review-dialog .forecast-heading').get_by_text('作戦期間予測総エナジー').wait_for(timeout=4000)
             except Exception as exc:
                 raise AssertionError((ex_page.locator('#e3-warning').text_content(), ex_page.locator('#review-dialog').get_attribute('open'), ex_page.locator('#review-dialog .forecast-heading').all_text_contents())) from exc
             ex_page.locator('#review-day-nav [aria-label="月曜日"]').click()

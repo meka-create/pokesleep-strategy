@@ -7,7 +7,7 @@ if(root.__e7ScreenPending&&!root.__e7PlanMounted)return;
 const doc=root.document,q=id=>doc.getElementById(id);
 const store=root.PokeF4CRealStoreV112,mid=root.PokeF5MidweekV119;
 const specialTeamHint='特別なポケモンは原則1匹までです。ラティアスとラティオスは各1匹ずつ同時に編成できます。';
-const generation='v214/2',reloadMessage='更新を確認できません。すべての作戦室を閉じてから開き直してください。';
+const generation='v215/2',reloadMessage='更新を確認できません。すべての作戦室を閉じてから開き直してください。';
 if(![store,mid,root.PokeCollection,root.PokeF4CAutoV112,root.PokeM1LiteEnergyV128]
  .every(api=>api?.generation===generation)||
  root.frameElement?.id==='view-plan'&&root.parent.strategyGeneration!==generation){
@@ -633,8 +633,7 @@ function drawEnergy(container,source){
  if(!container)return;
  container.replaceChildren();
  const partial=source?.stage==='F5_REMAINING_V119'||source?.kind==='F5_PARTIAL_PLAN_V119';
- const summary=mid.energySummary(source?.slots,source),full=summary.weekly;
- const values=full||(partial?summary.remaining:null);
+ const {period,values}=mid.displayEnergy(source);
  const labels=['きのみ期待エナジー','料理期待エナジー','スキル期待エナジー'];
  const keys=['berry','meal','skill'];
  const fmt=n=>Number.isFinite(n)&&n>=0?Math.round(n).toLocaleString('ja-JP'):'—';
@@ -642,7 +641,7 @@ function drawEnergy(container,source){
  const hasLedger=source?.slots?.some(w=>w&&Object.hasOwn(w,'energyForecast'));
  const total=whole?whole.reduce((a,b)=>a+b,0):hasLedger?null:partial?source?.expectedRemainingEnergy:source?.expectedEnergy;
  const heading=textNode('div',undefined,'forecast-heading');
- heading.append(textNode('span',partial&&!full?'残期間予測総エナジー':'週間予測総エナジー'),
+ heading.append(textNode('span',period+'予測総エナジー'),
   textNode('b',fmt(total),'forecast-total'));
  container.append(heading);
  const prior=source?.priorEventOmissions?.filter(key=>!source.eventOmissions?.includes(key));
@@ -680,34 +679,34 @@ function drawAdoptedEnergy(){
 }
 // Resolve once against the proposal's verified Box, never the current Box at redraw.
 const omittedSkills=new Map([
- ['Skillful Help S','おてつだいカバーの追加発動（一部は編成比較のみ、連鎖・未消化分）'],
- ['Energizing Cheer S (Nuzzle)','ほっぺすりすりの回復と追加発動（一部は編成比較のみ、連鎖・未消化分）'],
- ['Cooking Power-Up S (Minus)','マイナスの単体回復'],
- ['Charge Energy S (Moonlight)','つきのひかりの自己・単体回復'],
- ['Charge Strength S (Stockpile)','たくわえる'],['Metronome','ゆびをふる'],
- ['Skill Copy (Transform)','へんしんはエナジーチャージS（ランダム含む）・Mの直接分のみ'],
- ['Skill Copy (Mimic)','ものまねはエナジーチャージS（ランダム含む）・Mの直接分のみ'],
- ['mewOnly','ミュウは通常生産のみ'],['mewEstimate','ミュウの発動率は共通推定4%（補正前）'],
- ['mewCandy','ミュウのアメは未反映']
+ ['Skillful Help S','おてつだいカバーによる追加のスキル発動は予測に含みません。'],
+ ['Energizing Cheer S (Nuzzle)','ほっぺすりすりによるげんき回復と追加のスキル発動は予測に含みません。'],
+ ['Cooking Power-Up S (Minus)','マイナスによる味方のげんき回復は予測に含みません。'],
+ ['Charge Energy S (Moonlight)','つきのひかりによるげんき回復は予測に含みません。'],
+ ['Charge Strength S (Stockpile)','たくわえるの効果は予測に含みません。'],
+ ['Metronome','ゆびをふるの効果は予測に含みません。'],
+ ['Skill Copy (Transform)','へんしんはエナジーチャージのコピーのみを予測しています。'],
+ ['Skill Copy (Mimic)','ものまねはエナジーチャージのコピーのみを予測しています。'],
+ ['darkrai','ダークライによる味方のげんき低下は予測に含みません。']
 ]);
 let draftOmissions=[];
 function selectedOmissions(slots,rows,snapshot,legal){
- const selected=new Set(),codes=new Set();
+ const selected=new Map(),codes=new Set();
  for(const slot of slots){
   if(slot.windowPhase==='PAST_FORECAST_ONLY'||
      (slot.windowPhase==='ACTIVE_REMAINDER'&&!(slot.remainingHours>0)))continue;
-  for(const id of slot.team)selected.add(id);
+  for(const id of slot.team){
+   selected.set(id,selected.get(id)||slot.slot==='sleep');
+  }
  }
- for(const id of selected){
+ for(const [id,sleep] of selected){
   const name=legal.speciesName(rows[Number(id.slice(1))]?.pokemon);
   const form=legal.additionalForm(name)||snapshot.targets.find(t=>t.name===name);
   if(name==='ミュウ'){
    const key=legal.mewSelection(rows[Number(id.slice(1))]?.mainSkill,snapshot.dictionaries);
-   if(key){
-    codes.add('mewCandy');
-    if(legal.MEW_RATES[key]===null)codes.add('mewOnly');
-    if(legal.MEW_RATES[key]===.04)codes.add('mewEstimate');
-   }
+   if(key==='Metronome')codes.add(key);
+  }else if(name==='ダークライ'){
+   if(sleep)codes.add('darkrai');
   }else codes.add(form?.sourceProfile.mainSkill);
  }
  return [...omittedSkills.keys()].filter(code=>codes.has(code));
@@ -718,12 +717,13 @@ function drawReview(){
  drawEnergy(note,draft);
  if(note&&draft.officialEffectsExcluded)
   note.append(textNode('p','未確認のイベント効果あり','forecast-warning'));
- if(note&&draft.slots.some(slot=>slot.slot==='sleep'&&
-  slot.team.some(id=>deps.legal.norm(itemAt(Number(id.slice(1)))?.pokemon)==='ダークライ')))
-  note.append(textNode('p','ダークライのげんき低下は未評価','forecast-warning'));
- if(note&&draftOmissions.length)note.append(textNode('p',
-  draftOmissions.map(code=>omittedSkills.get(code)+
-   (code.startsWith('Skill Copy')||code.startsWith('mew')?'':'は予測に未反映')).join('。'),'forecast-warning'));
+ const bothCopies=draftOmissions.includes('Skill Copy (Transform)')&&draftOmissions.includes('Skill Copy (Mimic)');
+ if(note)for(const code of draftOmissions){
+  if(bothCopies&&code==='Skill Copy (Mimic)')continue;
+  const message=bothCopies&&code==='Skill Copy (Transform)'?
+   'へんしん・ものまねはエナジーチャージのコピーのみを予測しています。':omittedSkills.get(code);
+  note.append(textNode('p',message,'forecast-warning'));
+ }
  const adopt=q('review-adopt');
  adopt.disabled=false;
  adopt.textContent=draft.eventOmissions?.length?'未反映の補正を了承して採用':'この作戦を採用';

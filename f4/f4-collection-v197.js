@@ -858,7 +858,7 @@
  const comparisonTotal=(energy,magnet,bonus)=>energy+(magnet||0)+(bonus||0);
  const stateComparison=s=>comparisonTotal(s.energy,s.magnetReference,s.bonusReference);
  const resultComparison=r=>comparisonTotal(r.energyExpected,r.ingredientMagnetReferenceExpected,r.bonusReference);
- const api={generation:"v214/2",bindActors,advanceZone,zoneSeed,zonePrice,nightCredit,applyCast,disguise,pieces,sleep,duration,screen,collect,post,depart,reserves,guard,rescue,engine,
+ const api={generation:"v215/2",bindActors,advanceZone,zoneSeed,zonePrice,nightCredit,applyCast,disguise,pieces,sleep,duration,screen,collect,post,depart,reserves,guard,rescue,engine,
   ledger,balance,clone,add,rows,visit,exposure,support,elapsed,seal,valid,validPlan,planCheck,checksum,secondaryConflict,stateComparison,resultComparison};
  root.PokeCollection=Object.freeze(api);
  if(typeof module==='object'&&module.exports)module.exports=root.PokeCollection;

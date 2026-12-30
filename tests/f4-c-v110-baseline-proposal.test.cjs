@@ -42,6 +42,6 @@ test('M15-F removes routine forecast text without hiding numeric results or unpr
  assert.match(body,/ingredientMagnetUnpricedExpected>0/);
  assert.match(body,/食材ゲットSの一部は基礎データ未確認のため未評価/);
  assert.match(body,/eventReferenceNote\(source\?\.eventOmissions\)/);
- assert.match(body,/mid\.energySummary\(source\?\.slots,source\)/);
+ assert.match(body,/mid\.displayEnergy\(source\)/);
  assert.match(body,/forecast-total/);
 });
