@@ -23,7 +23,10 @@
  const idOK=x=>typeof x==='string'&&/^f4c_[0-9a-f-]{32,40}$/.test(x);
  const five=a=>Array.isArray(a)&&a.length===5&&new Set(a).size===5&&a.every(idOK);
  const fail=reason=>Object.freeze({status:'BLOCKED',reason});
- const key=(kind,week,id)=>PREFIX+kind+':'+week+':'+encodeURIComponent(id);
+ const PARTIAL='pokesleep-strategy-f5-v119:partial:';
+ // Only raw owner IDs enter here. Suffixes sliced from keys stay encoded.
+ const ownerSuffix=(week,id)=>week+':'+encodeURIComponent(id);
+ const key=(kind,week,id)=>PREFIX+kind+':'+ownerSuffix(week,id);
  const weekOK=week=>typeof week==='string'&&/^\d{4}-\d\d-\d\d$/.test(week)&&
   Number.isFinite(Date.parse(week+'T04:00:00+09:00'));
  const ownerOK=ctx=>ctx?.status==='CONTEXT_READY'&&weekOK(ctx.weekStart)&&
@@ -34,14 +37,14 @@
    typeof ctx.eventId==='string'&&ctx.eventId.length>0&&ctx.eventId.length<=160);
  const PREPARATION_SKILLS=Object.freeze({potExtra:200,tastyExtra:70});
  const ACTUAL_SKILLS=Object.freeze({potExtra:null,tastyExtra:null});
+ const skillLimits={potExtra:200,tastyExtra:70};
  const skillNumber=(v,max)=>Number.isSafeInteger(v)&&v>=0&&v<=max;
  const validSkills=(v,allowAuto=false)=>isObj(v)&&
-  (allowAuto&&v.potExtra===null||skillNumber(v.potExtra,200))&&
-  (allowAuto&&v.tastyExtra===null||skillNumber(v.tastyExtra,70));
+  (allowAuto&&v.potExtra===null||skillNumber(v.potExtra,skillLimits.potExtra))&&
+  (allowAuto&&v.tastyExtra===null||skillNumber(v.tastyExtra,skillLimits.tastyExtra));
  const preparationSkillBasis=v=>['PREP_SKILLS',v.potExtra,v.tastyExtra];
  const skillPhase=c=>['BEFORE','DURING'].includes(c?.clock?.phase)?c.clock.phase:null;
  const skillKey=c=>key(skillPhase(c)==='BEFORE'?'prep-skills':'actual-skills',c.weekStart,c.eventId);
- const skillLimits={potExtra:200,tastyExtra:70};
  // M15-E: observations expire as manual inputs at meal boundaries, not at
  // the sleep-team switch. JST evening continues across midnight to 07:30.
  function skillMealPeriod(instant){
@@ -133,7 +136,7 @@
  function zoneMove(storage,c,previous,field,at){
   if(!previous||!field||previous===field||Date.parse(at)<Date.parse(c.weekStart+'T04:00:00+09:00'))return [];
   const k=zoneKey(c),old=storage.getItem(k);
-  if(old===null&&![key('plan',c.weekStart,c.eventId),PARTIAL+c.weekStart+':'+encodeURIComponent(c.eventId)]
+  if(old===null&&![key('plan',c.weekStart,c.eventId),PARTIAL+ownerSuffix(c.weekStart,c.eventId)]
     .some(id=>storage.getItem(id)?.includes('"timeline":')))return [];
   if(old!==null&&!validZone(JSON.parse(old),k))throw Error('ZONE_INVALID');
   return [[k,old,JSON.stringify(zoneRecord(c,at,field,null))]];
@@ -149,7 +152,7 @@
    if(!validZone(v,k))return fail('ZONE_INVALID');
    // The receipt belongs to this edit only. Restore the original observation
    // verbatim (including absence), never stamp it with the current inventory.
-   const written=JSON.stringify(v),partial=PARTIAL+c.weekStart+':'+encodeURIComponent(c.eventId);
+   const written=JSON.stringify(v),partial=PARTIAL+ownerSuffix(c.weekStart,c.eventId);
    const parent=key('plan',c.weekStart,c.eventId);
    const plans=[parent,partial].map(id=>[id,storage.getItem(id)]);
    commitLocal(storage,[[k,old,written]],null,plans);
@@ -519,8 +522,8 @@
   const {weekStart,eventId,revision}=owner??{};
   if(!weekOK(weekStart)||typeof eventId!=='string'||!eventId.trim()||eventId.length>160||
    typeof revision!=='string'||!revision||revision.length>120)throw Error('INVALID_UNDO_OWNER');
-  const suffix=weekStart+':'+encodeURIComponent(eventId);
-  const plan=key('plan',weekStart,eventId),partial='pokesleep-strategy-f5-v119:partial:'+suffix;
+  const suffix=ownerSuffix(weekStart,eventId);
+  const plan=key('plan',weekStart,eventId),partial=PARTIAL+suffix;
   const sourceKeys=[SELECTED,key('undo',weekStart,eventId),SHARED_UNDO,plan,partial];
   const guard=sourceKeys.map(k=>[k,storage.getItem(k)]);
   const [selected,local,shared,original,replan]=guard.map(([,raw])=>JSON.parse(raw));
@@ -738,7 +741,6 @@
  }
  // The adoption keys share the Box lock, but the ledger, skills, inventory
  // and sleep template are never reset. An unknown format is not a legacy plan.
- const PARTIAL='pokesleep-strategy-f5-v119:partial:';
  const isPlanKey=k=>k.startsWith(PREFIX+'plan:')||k.startsWith(PARTIAL);
  // The v158 weekly writer predates both slot forecasts and input snapshots.
  // Require its complete signature, never infer age from missing forecasts alone.
@@ -767,7 +769,7 @@
    try{
     const p=JSON.parse(r.value);
     if(typeof p.eventId!=='string'||!p.eventId||p.eventId.length>160||
-     suffix!==p.weekStart+':'+encodeURIComponent(p.eventId)||
+     suffix!==ownerSuffix(p.weekStart,p.eventId)||
      typeof p.revision!=='string'||!p.revision.trim()||
      typeof p.conditionRevision!=='string'||typeof p.inventoryRevision!=='string'||
      !/^[0-9a-f]{40}$/.test(p.sourceCommit)||!idOK(p.primaryId)||
@@ -843,7 +845,7 @@
     if(v?.version!==1||typeof v.revision!=='string'||!v.revision.trim()||
      !weekOK(v.weekStart)||typeof v.eventId!=='string'||!v.eventId.trim()||
      r.key!==SHARED_UNDO&&r.key!==key('undo',v.weekStart,v.eventId))throw Error('INVALID_UNDO_OWNER');
-    const suffix=v.weekStart+':'+encodeURIComponent(v.eventId);
+    const suffix=ownerSuffix(v.weekStart,v.eventId);
     const owner=plans.get(PARTIAL+suffix)??plans.get(PREFIX+'plan:'+suffix);
     if(strict&&owner&&(owner.p.revision!==v.revision||
      r.key===SHARED_UNDO&&(!Array.isArray(v.blocked)||typeof v.boxCaptured!=='boolean')))bad();
@@ -945,7 +947,7 @@
   return null;
  }
  function createRecord(ctx,proposal,identity){
-  if(!ownerOK(ctx)||proposal?.status!=='PROVISIONAL'||proposal.generation!=='v213/2'||
+  if(!ownerOK(ctx)||proposal?.status!=='PROVISIONAL'||proposal.generation!=='v214/2'||
    proposal.eventId!==ctx.eventId||proposal.weekStart!==ctx.weekStart||
    proposal.conditionRevision!==ctx.conditionRevision||
    proposal.inventoryRevision!==ctx.inventoryRevision||
@@ -1115,7 +1117,7 @@
    if(made.plan.autoSleep!==ctx.autoSleep)return fail('PROPOSAL_CONTEXT_MISMATCH');
    const teamIssue=adoptionTeamIssue(ctx,identity,made.plan.slots,1,storage,false,made.plan);
    if(teamIssue)return fail(teamIssue);
-   const partial=PARTIAL+ctx.weekStart+':'+encodeURIComponent(ctx.eventId);
+   const partial=PARTIAL+ownerSuffix(ctx.weekStart,ctx.eventId);
    if(storage.getItem(partial)!==null)return fail('F5_ADOPTION_EXISTS');
    const adopted=made.plan;
    const now=JSON.stringify(adopted);
@@ -1306,7 +1308,7 @@
     fail('PREVIOUS_SUNDAY_WRITE_FAILED');
   }catch(_){return fail('PREVIOUS_SUNDAY_SAVE_FAILED');}
  }
- return Object.freeze({generation:'v213/2',samePlanningBasis,checkedPlans,resetOldPlans,identityPlans,sameLedger,PREFIX,LEDGER,SLEEP_GLOBAL,PREPARATION_SKILLS,zoneKey,zoneMove,parseZone,validZone,readZone,saveZone,readSkills,readSkillOrigins,saveSkills,skillMealPeriod,preparationSkillBasis,key,identities,verifyExistingIdentities,createRecord,
+ return Object.freeze({generation:'v214/2',samePlanningBasis,checkedPlans,resetOldPlans,identityPlans,sameLedger,PREFIX,LEDGER,SLEEP_GLOBAL,PREPARATION_SKILLS,zoneKey,zoneMove,parseZone,validZone,readZone,saveZone,readSkills,readSkillOrigins,saveSkills,skillMealPeriod,preparationSkillBasis,key,identities,verifyExistingIdentities,createRecord,
   readPlan,adopt,adoptionUndo,adoptionTeamIssue,readPot,savePot,readSleep,saveSleep,migrateSleep,readCarry,saveCarry,planShape,
   planSourcesReason,displaySnapshot,displayAt,historicalIdentity,replaceBox,setExcluded,hasExclusions,commitLocal,boxLock,
   SHARED_UNDO,boxBasis,ability,sharedUndoGuard,recoverBox,BOX_PENDING,

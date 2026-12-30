@@ -634,7 +634,9 @@
  // This compares energy earned IN THE FULL DAYTIME ROSTER (berry/food/meal/
  // skill) with expected availability of sustained high-energy helping.
  // Coverage is a bounded engineering scenario, not recorded heal triggers.
- const comparisonEnergy=result=>result.energyExpected+(result.ingredientMagnetReferenceExpected||0)+(result.bonusReference||0);
+ // Standalone rankingScore also accepts callers without the simulator.
+ const comparisonEnergy=globalThis.PokeCollection?.resultComparison??
+  (result=>result.energyExpected+(result.ingredientMagnetReferenceExpected||0)+(result.bonusReference||0));
  function rankingScore(result,pair,profiles,skillValues){
   const quality=healerPairQuality(pair,profiles,skillValues);
   // The user-approved fixed-energy scenario does not convert healing into
@@ -836,7 +838,7 @@
    if(found.error)return fail(found.error);
    const profileMap=new Map(input.profiles.map(p=>[p.id,p]));
    const v125=typeof deps.diversity?.selectTeams==='function';
-   const errors=[];
+   let firstError;
    const windowHours=w=>(Date.parse(w.endsAt)-Date.parse(w.startsAt))/3600000;
    let replayWeek;
    function evaluate(pair,nightTeams,independentStrategySearch=false,solo=null){
@@ -858,7 +860,11 @@
      diversity:deps.diversity,m1Lite:deps.m1Lite,
      cookingSkills:deps.cookingSkills,bindReplay:fn=>{replayWeek??=fn;}});
     if(result?.status!=='PROVISIONAL'||result.slots?.length!==29||
-     result.weeklyEnergyCertified!==false){errors.push(result?.reason||'BAD_RESULT');return null;}
+     result.weeklyEnergyCertified!==false){
+     const reason=result?.reason||'BAD_RESULT';
+     firstError??=reason;
+     return null;
+    }
     if(solo){
      const recoveryProxyPoints=plannedDaytimeRecovery(result.slots,profileMap,windowHours,deps.skillValues,solo);
      return recoveryProxyPoints===null||!Number.isFinite(result.energyExpected)?null:
@@ -875,24 +881,27 @@
    const comparePair=(a,b)=>b.recoveryPriority-a.recoveryPriority||compareEnergy(a,b);
    const original=x=>x.result.withoutExtras?
     {...x,result:x.result.withoutExtras,score:comparisonEnergy(x.result.withoutExtras)}:x;
+   const nightIds=team=>team.map(i=>'p'+i);
+   const toIndex=id=>Number(id.slice(1));
+   const preferEnergy=(a,b)=>compareEnergy(a,b)<0&&a.score>=b.score;
    function choose(group,compare){
     const compareOriginal=(a,b)=>compare(original(a),original(b));
     let winner=group.sort(compareOriginal)[0],selectedNights=nights;
     if(!winner)return null;
     if(m1&&alternative?.some((team,day)=>team!==nights[day])){
-     const other=evaluate(winner.pair,alternative.map(team=>team.map(i=>'p'+i)),false,winner.solo);
+     const other=evaluate(winner.pair,alternative.map(nightIds),false,winner.solo);
      // Use the same night refinement as v180 before comparing final scores.
      if(other&&compareOriginal(other,winner)<0){winner=other;selectedNights=alternative;}
     }
     let strategyComparison;
     if(m1&&input.weeklyOptimization&&v125&&deps.independentStrategySearch===true){
      const baseline=winner.result;
-     const enhanced=evaluate(winner.pair,selectedNights.map(team=>team.map(i=>'p'+i)),true,winner.solo);
+     const enhanced=evaluate(winner.pair,selectedNights.map(nightIds),true,winner.solo);
      const accepted=enhanced&&comparisonEnergy(enhanced.result)>=comparisonEnergy(baseline)&&compare(enhanced,winner)<0;
      if(accepted){
       winner=enhanced;
       if(enhanced.result.searchStrategy==='production')
-       selectedNights=selectedNights.map((team,day)=>productionNights[day]?.map(id=>Number(id.slice(1)))??team);
+       selectedNights=selectedNights.map((team,day)=>productionNights[day]?.map(toIndex)??team);
      }
      strategyComparison={baselineEnergy:baseline.energyExpected,
       baselineCandidates:baseline.evaluatedCandidates,
@@ -915,11 +924,11 @@
     const leader=[...pairGroup].sort((a,b)=>compareEnergy(original(a),original(b)))[0];
     if(leader.pair!==two.pair&&compareEnergy(original(leader),original(two))<0&&leader.score>=two.score){
      const other=choose([leader],compareEnergy);
-     if(compareEnergy(other,two)<0&&other.score>=two.score)two=other;
+     if(preferEnergy(other,two))two=other;
     }
    }
-   if(!two&&!one)return fail(errors[0]||(found.shortlist.length?'NO_FEASIBLE_HEALER_PAIR':found.fallbackReason));
-   let win=two&&one?(compareEnergy(one,two)<0&&one.score>=two.score?one:two):one||two;
+   if(!two&&!one)return fail(firstError||(found.shortlist.length?'NO_FEASIBLE_HEALER_PAIR':found.fallbackReason));
+   let win=two&&one?(preferEnergy(one,two)?one:two):one||two;
    if(replayWeek&&win.strategyComparison){
     const change=improve({path:win.result,pair:win.pair,pairs:alternativePair?.pairs??pairGroup.map(x=>x.pair),
      solo:win.solo,profiles:profileMap,automatic:input.automaticProfiles??input.profiles,
@@ -935,7 +944,7 @@
       rankingScore(result,pair,profileMap,deps.skillValues);
      const selectedNights=win.selectedNights.map((team,day)=>{
       const ids=result.slots[4+day*4].team;
-      return linkedNights.get(day)?.every((id,i)=>id===ids[i])?ids.map(id=>Number(id.slice(1))):team;
+      return linkedNights.get(day)?.every((id,i)=>id===ids[i])?ids.map(toIndex):team;
      });
      win={...win,pair,result,...ranked,selectedNights};
      if(win.solo)one=win;else two=win;
@@ -960,7 +969,7 @@
     if(!five(w.team.map(x=>/^p\d+$/.test(x)?Number(x.slice(1)):-1)))
      return fail('INVALID_REAL_TEAM');
     // Slot zero is the previous Sunday, outside the newly proposed week.
-    if(i>0&&!legalSpecialTeam(w.team.map(id=>Number(id.slice(1)))))
+    if(i>0&&!legalSpecialTeam(w.team.map(toIndex)))
      return fail('SPECIAL_TEAM_LIMIT');
    }
    for(let day=0;day<7;day++){
@@ -969,10 +978,10 @@
      noon.team[4]!==win.pair[0]||evening.team[4]!==win.pair[0]||
      (noon.team.includes(win.pair[1])||evening.team.includes(win.pair[1]))&&
       !deps.skillValues.dualRole?.(profileMap.get(win.pair[1])?.skillCode)||
-     night.team.join('|')!==nights[day].map(i=>'p'+i).join('|'))
+     night.team.join('|')!==nightIds(nights[day]).join('|'))
      return fail('DAYTIME_HEALER_OR_SLEEP_POLICY');
    }
-   return Object.freeze({status:'PROVISIONAL',generation:'v213/2',
+   return Object.freeze({status:'PROVISIONAL',generation:'v214/2',
     stage:'F4_C_INTEGRATED_V112',eventId:ctx.eventId,weekStart:ctx.weekStart,
     sourceCommit:prepared.sourceCommit,
     conditionRevision:ctx.conditionRevision,inventoryRevision:ctx.inventoryRevision,
@@ -1010,6 +1019,6 @@
      '20食材/81料理の限定探索。主副ヒーラーのきのみと回復を含む参考シナリオ'});
   }catch(_){return fail('INVALID_INTEGRATED_PROPOSAL_INPUT');}
  }
- return Object.freeze({generation:'v213/2',favorites,propose,rankingScore,selectNight,
+ return Object.freeze({generation:'v214/2',favorites,propose,rankingScore,selectNight,
   prepareHealers,remainingPeriods,selectHealerAlternative,rolePool,assessHealer,healerPairQuality,collectPair,shortlistHealerPairs,soloHealerCandidates,plannedDaytimeRecovery,improve});
 });

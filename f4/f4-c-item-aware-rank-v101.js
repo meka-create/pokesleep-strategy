@@ -139,7 +139,7 @@
      input.bagCapacity,input.extraFoodStrength,input.fieldBonus,input.magnetMean);
     let flow=null;
     let prior=[],berries=0,carry=0,skills=0,meals=0,criticalGain=0,
-     extraTastyUnpriced=0,sneaky=0,forfeited=0,foodOverflow=0,
+     sneaky=0,forfeited=0,foodOverflow=0,
      blockedCooking=0,skillUnpriced=0,skillExpected=0,fullWindows=0;
     const windows=[];
     let cooking=m1?deps.cookingSkills.initial({potExtra:0,tastyExtra:input.openingTastyExtra??0}):
@@ -149,6 +149,9 @@
     let casts=0,ingredientAdded=0,potUsed=0,ingredientMissed=0,extraHelpBerry=0;
     let bonusReference=0,magnetReference=0,magnetUnpriced=0;
     let availableDraws=[];
+    const stocked=r=>foods.every(k=>bag[k]+1e-8>=r.requirements[k]);
+    const foodProbability=r=>availableDraws.length?
+     deps.m1Lite.mealFoodChance(bag,r.requirements,availableDraws):Number(stocked(r));
 
     for(let i=0;i<timeline.windows.length;i++){
      const w=timeline.windows[i],s=path.slots[i];
@@ -195,15 +198,11 @@
      let dish=dishId!==null?recipeMap.get(dishId):null;
      if(cookingMode&&recipeMode==='GREEDY_AWARE'&&tap){
       const possible=recipes.filter(r=>
-       (input.foodMode==='all'||r.type===input.foodMode)&&r.size<=pot&&
-       foods.every(k=>bag[k]+1e-8>=r.requirements[k]));
+       (input.foodMode==='all'||r.type===input.foodMode)&&r.size<=pot&&stocked(r));
       possible.sort((a,b)=>(overrides[b.id]??b.baseStrength)-
        (overrides[a.id]??a.baseStrength)||a.id.localeCompare(b.id));
       dish=possible[0]||null;
      }
-     const foodProbability=r=>availableDraws.length?
-      deps.m1Lite.mealFoodChance(bag,r.requirements,availableDraws):
-      Number(foods.every(k=>bag[k]+1e-8>=r.requirements[k]));
      const potProbability=r=>deps.m1Lite.potProbability(potOdds,r.size,
       input.potCapacity,w.day===6,input.camp);
      // The proxy can promise more food than the replay actually collects.
@@ -226,7 +225,7 @@
      let potChance=1,foodChance=1;
      if(optimize&&dish){
       potChance=potProbability(dish);
-      if(potChance<=0){dish=null;blockedCooking++;missed=true;}
+      if(potChance<=0){dish=null;missed=true;}
      }
      if(dish){
       if(!recipeMap.has(dish.id))return fail('UNKNOWN_RECIPE');
@@ -271,8 +270,9 @@
         meal=baseEnergy+extra;
        }
        criticalGain+=extra;cooked=dish.id;
-      }else{blockedCooking++;missed=true;}
+      }else missed=true;
      }
+     blockedCooking+=Number(missed);
      meals+=meal;
      collection.add(log.eaten,pre);
      collection.add(log.eaten,bag,-1);
@@ -342,29 +342,39 @@
      weeklyEnergyCertified:false,writesSavedData:false,
      privateIndividualDataInResult:false};
    }
-   const evaluated=[],reasons=[];
+   // Rebuild reservations from what was cooked, including repairs and skips.
+   function replayFixed(path){
+    return simulate(path,'KEEP_CANDIDATE',collection.reserves(foods,path.slots,recipeMap));
+   }
+   const evaluated=[];
+   let firstFailure;
    let withoutExtras=null;
     const preferred=input.preferredRecipes??{},limits=input.preferredMealCounts??{};
-    const comparison=x=>x.energyExpected+(x.ingredientMagnetReferenceExpected||0)+(x.bonusReference||0);
+    const comparison=collection.resultComparison;
     const compare=(a,b)=>(Object.keys(preferred).length?b.preferredAchieved-a.preferredAchieved:0)||
      comparison(b)-comparison(a)||a.skippedRecipesDueToStock-b.skippedRecipesDueToStock||
      a.candidateIndex-b.candidateIndex;
     const preferredCount=rows=>Object.keys(preferred).reduce((sum,cat)=>
      sum+Math.min(limits[cat]||0,rows.reduce((count,w)=>count+
       (w.cookedRecipeId===preferred[cat]?(w.foodChance??1)*(w.potChance??1):0),0)),0);
-   for(let i=0;i<candidate.finalists.length;i++){
-    const modes=cookingMode&&input.recipeChoicePolicy==='GREEDY_AWARE'?
+   function modesFor(i){
+    return cookingMode&&input.recipeChoicePolicy==='GREEDY_AWARE'?
      ['KEEP_CANDIDATE','GREEDY_AWARE']:input.independentStrategySearch&&
       ['cooking','balanced'].includes(candidate.finalists[i].strategy)?
       ['KEEP_CANDIDATE','REPAIR_MEAL']:['KEEP_CANDIDATE'];
-    for(const mode of modes){
+   }
+   for(let i=0;i<candidate.finalists.length;i++){
+    for(const mode of modesFor(i)){
      const original=simulate(candidate.finalists[i],mode);
-     if(original.status!=='PROVISIONAL'){reasons.push(original.reason);continue;}
+     if(original.status!=='PROVISIONAL'){
+      firstFailure??=original;
+      continue;
+     }
      const baseline={bonusReference:original.bonusReference,energyExpected:original.energyExpected,ingredientMagnetReferenceExpected:original.ingredientMagnetReferenceExpected,preferredAchieved:preferredCount(original.slots),
       skippedRecipesDueToStock:original.skippedRecipesDueToStock,candidateIndex:i};
      let result=original;
      if(fillers){
-      const replay=simulate(original,'KEEP_CANDIDATE',collection.reserves(foods,original.slots,recipeMap));
+      const replay=replayFixed(original);
       if(replay.status==='PROVISIONAL'&&comparison(replay)>comparison(original)&&
        original.slots.every((w,j)=>deps.m1Lite.keepsMeal(w,replay.slots[j],'cookedRecipeId')))result=replay;
       if(!withoutExtras||compare(baseline,withoutExtras)<0)
@@ -374,13 +384,13 @@
       preferredAchieved:result===original?baseline.preferredAchieved:preferredCount(result.slots)});
     }
    }
-   if(!evaluated.length)return fail(reasons[0]||'NO_FEASIBLE_CANDIDATE');
+   if(!evaluated.length)return fail(firstFailure?.reason||'NO_FEASIBLE_CANDIDATE');
    evaluated.sort(compare);
    let winner=evaluated[0];
    // Fixed replay uses the cooked schedule, including skipped and repaired
    // meals. The caller retains one simulator per proposal, never in storage.
    if(fillers&&deps.bindReplay)deps.bindReplay(slots=>{
-    const result=simulate({slots},'KEEP_CANDIDATE',collection.reserves(foods,slots,recipeMap));
+    const result=replayFixed({slots});
     if(result.status!=='PROVISIONAL')throw Error(result.reason);
     return result;
    });

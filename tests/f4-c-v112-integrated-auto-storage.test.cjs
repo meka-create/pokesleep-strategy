@@ -758,3 +758,70 @@ test('19E3B1-I01 shared undo cannot install crossed Box rows or a damaged captur
   assert.deepEqual([...storage.values],raw);
  }
 });
+
+test('R5 owner suffix is byte-compatible across plan, zone, undo and F5',()=>{
+ const mid=load('f5/f5-midweek-v119.js');
+ for(const [id,encoded] of [['manual:2026-11-16','manual%3A2026-11-16'],
+  ['朝 %/:','%E6%9C%9D%20%25%2F%3A'],['a%3Ab','a%253Ab'],['a:b','a%3Ab']]){
+  for(const weekStart of ['2026-11-16','2026-11-23']){
+   const owner={weekStart,eventId:id},suffix=weekStart+':'+encoded;
+   for(const kind of ['plan','undo','mago-v1'])
+    assert.equal(safe.key(kind,weekStart,id),'pokesleep-strategy-f4c-v112:'+kind+':'+suffix);
+   assert.equal(safe.zoneKey(owner),safe.key('mago-v1',weekStart,id));
+   assert.equal(mid.key(owner),'pokesleep-strategy-f5-v119:partial:'+suffix);
+  }
+ }
+ assert.throws(()=>safe.key('plan','2026-11-16','\ud800'),{name:'URIError'});
+ for(const eventId of ['',null,'a'.repeat(161)]){
+  const db=trackedStorage([]);
+  assert.equal(safe.saveSkills(db,{...getCtx(),eventId},{potExtra:1,tastyExtra:1}).status,'BLOCKED');
+  assert.equal(db.length,0);
+ }
+});
+test('R5 owner cleanup removes undo, partial, root in order and restores the exact prefix in reverse',()=>{
+ const [root,part]=require('./fixtures/v158-v196-plans.json'),mid=load('f5/f5-midweek-v119.js');
+ const {weekStart,eventId,revision}=part;
+ const k=safe.key('plan',weekStart,eventId),l=mid.key(part),u=safe.key('undo',weekStart,eventId);
+ const initial=[[k,JSON.stringify(root)],[l,JSON.stringify(part)],[u,JSON.stringify({version:1,weekStart,eventId,revision})]];
+ const db=trackedStorage(initial),order=[];
+ db.beforeWrite=key=>{order.push(key);if(key===k)throw Error('quota')};
+ assert.throws(()=>safe.resetOldPlans(db),/quota/);
+ assert.deepEqual(order,[u,l,k,l,u]);
+ assert.deepEqual(db.values,new Map(initial));
+});
+
+test('R5 skill limits agree with UI, null only for observations and invalid writes never start',()=>{
+ const ui=fs.readFileSync(path.resolve(__dirname,'../app/e7-f4c-integrated-v112.js'),'utf8');
+ const before=getCtx(),at='2026-11-18T14:00:00+09:00';
+ const during={...before,clock:host.PokeF4BGameWeek.build(before.weekStart,at),inventorySavedAt:at};
+ for(const [key,max] of [['potExtra',200],['tastyExtra',70]]){
+  assert.match(ui,new RegExp("\\['"+key+"','[^']+',"+max+","));
+  for(const c of [before,during])for(const v of [0,max,max+1,-1,1.5,null]){
+   const db=trackedStorage([]),writes=[];
+   db.beforeWrite=k=>writes.push(k);
+   const input={potExtra:0,tastyExtra:0,[key]:v};
+   const ok=v===0||v===max||c===during&&v===null;
+   assert.equal(safe.saveSkills(db,c,input).status,ok?'SAVED':'BLOCKED',key+' '+v);
+   if(!ok){assert.deepEqual(writes,[]);continue}
+   const restored=trackedStorage(JSON.parse(JSON.stringify([...db.values])));
+   assert.deepEqual({...safe.readSkills(restored,c)},input);
+  }
+ }
+});
+
+test('R5 F4 bridge output gates recipe count and source before ranking, independent of food count',()=>{
+ for(const [foods,count,source] of [[19,78],[20,81],[19,81],[20,78],[20,77],[20,82],[20,81,'unexpected']]){
+  const {deps,state}=fake(.18),c=getCtx(),bridge=deps.bridge.buildNeutralInput;
+  deps.bridge.buildNeutralInput=(...args)=>{
+   const ready=bridge(...args);
+   ready.input.recipes=Array.from({length:count},(_,i)=>({id:'recipe'+i}));
+   ready.input.initialInventory=Object.fromEntries(Array.from({length:foods},(_,i)=>['food'+i,0]));
+   ready.input.eventSource=source??null;
+   return ready;
+  };
+  const result=auto.propose(c,{previousWeekSleepIndices:null},deps);
+  const accepted=!source&&(count===78||count===81);
+  assert.equal(state.checked.length>0,accepted);
+  assert.equal(result.reason??result.status,accepted?'PROVISIONAL':'RECIPE_OR_EVENT_SOURCE_INVALID');
+ }
+});

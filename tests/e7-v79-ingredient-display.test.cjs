@@ -72,7 +72,6 @@ test('E7 v79 U2 keeps original name-keyed inventory persistence and hides only v
  assert.match(src,/\.actual-grid \.food input\{/);
 });
 test('E7 v81 both views use the one ingredient icon + quantity renderer',()=>{
- const u3=read('app/U3_Strategy_UI_20261109_v50_E7.html');
  const box=read('app/e7-box-detail-v60.js');
  const u4=read('app/U4_Box_Preview_20261109_v50_E7.html');
  const shared=read('app/e7-pokemon-detail-shared-v81.js');

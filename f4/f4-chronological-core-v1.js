@@ -106,7 +106,6 @@
   for(const weight of [0,350,1000,2500,8000]){
    const sorted=[...profiles].sort((a,b)=>val(b,weight)-val(a,weight)||a.id.localeCompare(b.id));
    const pool=sorted.slice(0,Math.min(10,sorted.length));
-   const picks=[];
    const walk=(start,selected)=>{
     if(selected.length===5){
      const sortedIds=[...selected].sort(),key=sortedIds.join('|');

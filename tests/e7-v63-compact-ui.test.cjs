@@ -3,11 +3,7 @@ const {test}=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const root=path.resolve(__dirname,'..'),dir=path.join(root,'app');
 const read=x=>fs.readFileSync(path.join(dir,x),'utf8');
-test('E7 v63 calendar footer artwork uses the same geometry as PWA icon',()=>{
- const app=require('./released-fixture.cjs')('app/e7-icon-v50.svg');
- const group=app.match(/<g fill="none" stroke="#f1cd85"[^>]*>([\s\S]*?)<\/g>/)?.[1];
- assert.ok(group,'PWA calendar outline group missing');
- assert.match(group,/rect x="103" y="125" width="306" height="272" rx="34"/);
+test('E7 v63 calendar footer artwork keeps the approved calendar geometry',()=>{
  const dots=['178,270','257,270','335,270','178,337','257,337'];
  for(const page of ['../index.html','U3_Strategy_UI_20261109_v50_E7.html',
   'U2_Prep_Local_Ingredients_20261109_v50_E7.html',

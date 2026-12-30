@@ -15,12 +15,14 @@ const FIELDS=['ワカクサ本島','シアンの砂浜','トープ洞窟','ウ�
 const $=id=>document.getElementById(id);
 function emptyPlayer(){return {version:1,pot:null,bag:null,
  bonuses:Object.fromEntries(FIELDS.map(f=>[f,null]))};}
+const CAPACITY_MAX=5000;
+const BONUS_MAX=100,BONUS_STEP=5;
 function validPlayer(v){
  return !!v&&v.version===1&&Object.keys(v.bonuses||{}).length===FIELDS.length&&
   FIELDS.every(f=>Object.hasOwn(v.bonuses,f)&&
    (v.bonuses[f]===null||(Number.isInteger(v.bonuses[f])&&v.bonuses[f]>=0&&
-   v.bonuses[f]<=100&&v.bonuses[f]%5===0)))&&
-  ['pot','bag'].every(k=>v[k]===null||(Number.isInteger(v[k])&&v[k]>0&&v[k]<=5000));
+   v.bonuses[f]<=BONUS_MAX&&v.bonuses[f]%BONUS_STEP===0)))&&
+  ['pot','bag'].every(k=>v[k]===null||(Number.isInteger(v[k])&&v[k]>0&&v[k]<=CAPACITY_MAX));
 }
 // Match the E7 Box validator. A malformed imported Box must never silently
 // overwrite the player's collection via backup restore.
@@ -137,7 +139,7 @@ function parseBackup(text){
   throw Error('ポケスリ作戦室のバックアップ形式ではありません。');
  validateRecords(value.records);
  const store=window.PokeF4CRealStoreV112;
- if(store?.generation!=='v213/2'||window.PokeF5MidweekV119?.generation!==store.generation||
+ if(store?.generation!=='v214/2'||window.PokeF5MidweekV119?.generation!==store.generation||
   !Array.isArray(window.PokeRecipes))throw Error('作戦室を開き直してください。');
  const old=store.checkedPlans(value.records,true);
  value.records=value.records.filter(r=>!old.has(r.key));
@@ -152,9 +154,25 @@ function setStatus(id,message,error=false){
 }
 function numberInput(input,min,max,step=1){
  const raw=input.value.trim();
- const good=raw===''||(/^\d+$/.test(raw)&&Number(raw)>=min&&Number(raw)<=max&&Number(raw)%step===0);
+ const value=raw===''?null:(/^\d+$/.test(raw)?Number(raw):NaN);
+ const good=value===null||(value>=min&&value<=max&&value%step===0);
  input.setAttribute('aria-invalid',String(!good));
- return good?(raw===''?null:Number(raw)):undefined;
+ return good?value:undefined;
+}
+function readPlayerForm(bonusInputs){
+ const next=emptyPlayer();
+ next.pot=numberInput($('e7-settings-pot'),1,CAPACITY_MAX);
+ next.bag=numberInput($('e7-settings-bag'),1,CAPACITY_MAX);
+ for(const input of bonusInputs)next.bonuses[input.dataset.field]=numberInput(input,0,BONUS_MAX,BONUS_STEP);
+ return next;
+}
+function commitPlayer(next){
+ readPlayer(); // fail closed on corrupted data
+ const before=localStorage.getItem(PLAYER),after=JSON.stringify(next);
+ if(before!==after){
+  const store=window.PokeF4CRealStoreV112;
+  store.commitLocal(localStorage,[[PLAYER,before,after],...store.sharedUndoGuard(localStorage,'player')]);
+ }
 }
 function build(){
  const dialog=document.createElement('dialog');
@@ -240,21 +258,13 @@ function build(){
  $('e7-settings-close').addEventListener('click',close);
  dialog.addEventListener('click',e=>{if(e.target===dialog)close();});
  $('e7-settings-player-save').addEventListener('click',()=>{
-  const next=emptyPlayer();
-  next.pot=numberInput($('e7-settings-pot'),1,5000);
-  next.bag=numberInput($('e7-settings-bag'),1,5000);
-  for(const input of bonusInputs)next.bonuses[input.dataset.field]=numberInput(input,0,100,5);
+  const next=readPlayerForm(bonusInputs);
   if(!validPlayer(next)){
    setStatus('e7-player-status','数値を確認してください。フィールドボーナスは5%刻みです。',true);
     dialog.querySelector('[aria-invalid="true"]')?.focus();return;
   }
   try{
-   readPlayer(); // fail closed on corrupted data
-   const before=localStorage.getItem(PLAYER),after=JSON.stringify(next);
-   if(before!==after){
-    const store=window.PokeF4CRealStoreV112;
-    store.commitLocal(localStorage,[[PLAYER,before,after],...store.sharedUndoGuard(localStorage,'player')]);
-   }
+   commitPlayer(next);
    setStatus('e7-player-status','プレイヤー情報を保存しました。');
    window.dispatchEvent(new Event('e7-player-saved'));
   }catch{
@@ -360,7 +370,7 @@ function build(){
    store.recoverBox(localStorage,window.PokeF4CStableBoxIDs);
    store.resetOldPlans(localStorage);
   })).catch(()=>{});
- window.E7Settings=Object.freeze({generation:'v213/2',open,parseBackup,validateRecords,readStore});
+ window.E7Settings=Object.freeze({generation:'v214/2',open,parseBackup,validateRecords,readStore});
 }
-window.E7SettingsBoot=Object.freeze({generation:'v213/2',start:build});
+window.E7SettingsBoot=Object.freeze({generation:'v214/2',start:build});
 })();

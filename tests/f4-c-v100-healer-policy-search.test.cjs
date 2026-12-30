@@ -12,7 +12,6 @@ const search=load('f4/f4-c-healer-search-v100.js');
 const base=load('f4/f4-chronological-core-v1.js');
 const clock=load('f4/f4-b-game-week-v1.js');
 const deps={policy,base,clock};
-const clone=x=>JSON.parse(JSON.stringify(x));
 const profile=(i,bonus=i===2)=>({
  id:'p'+i,source:'F1_B_PINNED_66_SPECIES',helpingBonus:bonus,
  healerRole:i<2?'TEAM_WIDE_HEALER':null,

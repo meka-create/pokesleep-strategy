@@ -311,3 +311,22 @@ test('actual-skills contract: manual read, retained origins and deletion on the 
    [skills.LEDGER]:'untouched'},label+' remaining storage');
  }
 });
+
+test('R5 deletion protects out-of-range actual skills and accepts v2 auto only',()=>{
+ const e=engine(),id='朝 %/:',owner={weekStart:WEEK,id};
+ const suffix=WEEK+':%E6%9C%9D%20%25%2F%3A',k='pokesleep-strategy-f4c-v112:actual-skills:'+suffix;
+ const part='pokesleep-strategy-f5-v119:partial:'+suffix;
+ for(const [key,max] of [['potExtra',200],['tastyExtra',70]])
+  for(const version of [1,2])for(const v of [0,max,max+1,-1,1.5,null]){
+   const raw={weekStart:WEEK,eventId:id,version,conditionRevision:'c',inventoryRevision:'i',
+    inventorySavedAt:null,potExtra:0,tastyExtra:0,[key]:v};
+   const s=storage({...record(id),[k]:JSON.stringify(raw),
+    [part]:JSON.stringify({weekStart:WEEK,eventId:id,kind:'F5_PARTIAL_PLAN_V119'})});
+   const before=values(s);
+   if(v===0||v===max||version===2&&v===null){
+    const targets=e.snapshot(s,owner).keys;
+    assert(targets.includes(k)&&targets.includes(part));
+   }else assert.throws(()=>e.snapshot(s,owner),/実績データ/);
+   assert.deepEqual(values(s),before);
+  }
+});

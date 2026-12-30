@@ -15,7 +15,6 @@ const policy=load('f4/f4-c-healer-policy-v100.js');
 const base=load('f4/f4-chronological-core-v1.js');
 const clock=load('f4/f4-b-game-week-v1.js');
 const deps={cookingSkills:k,skillValues:values,search,policy,base,clock};
-const clone=x=>JSON.parse(JSON.stringify(x));
 function input(extra={}){
  const profiles=Array.from({length:8},(_,i)=>({
   id:'p'+i,source:'F1_B_PINNED_66_SPECIES',helpingBonus:i===2,

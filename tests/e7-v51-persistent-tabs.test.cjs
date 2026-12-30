@@ -21,7 +21,8 @@ const names=['U2_Prep_Local_Ingredients_20261109_v50_E7.html',
 // M27-E2a: U2 initialization gate, manual inventory and scan guards.
 // M27-E5: U2 inventory API checks and U4 change guards.
 // M39-C2: reviewed U3 atomic zone reset with confirmed field change. U2/U4 unchanged.
-const auditedSHA=['ba3ebb96dfacb22b0792e40a8c0785f9c1d9dcad','e2c4f812ff4cf2ac4dc9606b2dd6a48a6863d78e','16bc5680ecfd323387d363da6c5e1804abef03f6'];
+// M41-R5-L1: reviewed U3 event basics and locked save-target checks. U2/U4 unchanged.
+const auditedSHA=['ba3ebb96dfacb22b0792e40a8c0785f9c1d9dcad','b7e00b2cc8b36a0605d7a2bd8ce34b3b90c3a660','16bc5680ecfd323387d363da6c5e1804abef03f6'];
 const gitBlobSHA=text=>{
  const bytes=Buffer.from(text,'utf8');
  return crypto.createHash('sha1').update(Buffer.from('blob '+bytes.length+'\0','utf8')).update(bytes).digest('hex');

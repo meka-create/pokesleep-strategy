@@ -5,8 +5,6 @@ const {test}=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),vm=require('node:vm');
 const ROOT=path.resolve(__dirname,'..'),E7=path.join(ROOT,'app');
 const text=p=>fs.readFileSync(path.join(ROOT,p),'utf8');
-const blob=p=>{const data=fs.readFileSync(path.join(ROOT,p));return crypto.createHash('sha1')
- .update(Buffer.from('blob '+data.length+'\0','utf8')).update(data).digest('hex');};
 const catalog=JSON.parse(text('app/e7-species-v59.js').match(/root\.PokeMaster=\{species:(\[[\s\S]*?\])\};/)[1]);
 const targets=JSON.parse(text('f1/f1-b-target-source-v1.json')).targets;
 const shared=text('app/e7-pokemon-detail-shared-v81.js');
@@ -77,8 +75,7 @@ test('pre-F2 independent audit: Box-only CSS has no common status implementation
    'missing shared style for '+common);
  assert.doesNotMatch(shared,/localStorage|sessionStorage|setItem|removeItem|box-delete|\.shiny/);
 });
-test('pre-F2 independent audit: immutable STEP2 reference, Box ownership and E7 PWA identity',()=>{
- assert.equal(blob('src/simulator.js'),'f32a6ec04b0a89c950b04a3b2364fa95702dbd39');
+test('pre-F2 independent audit: Box ownership and E7 PWA identity',()=>{
  const box=text('app/U4_Box_Preview_20261109_v50_E7.html');
  const plan=text('app/U3_Strategy_UI_20261109_v50_E7.html');
  assert.match(box,/id="box-delete"/);

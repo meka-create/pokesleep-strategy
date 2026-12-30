@@ -11,7 +11,8 @@ const stockCells=[...document.querySelectorAll('#inventory-panel .actual-grid .f
 const total=q('#goal-panel .row.total strong');
 const goalCard=q('#goal-panel>.card:first-child');
 if(!Opt||!Prefs||!Scope||!E1||!Array.isArray(window.PokeRecipes)||
- goalCells.length!==20||stockCells.length!==20||!total||!goalCard)return;
+ !Array.isArray(Opt.FOODS)||!Opt.FOODS.length||
+ goalCells.length!==Opt.FOODS.length||stockCells.length!==Opt.FOODS.length||!total||!goalCard)return;
 const status=document.createElement('p');status.id='f3-prep-status';
 status.className='f3-status';status.setAttribute('role','status');
 goalCard.append(status);

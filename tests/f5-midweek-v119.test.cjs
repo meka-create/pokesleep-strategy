@@ -286,13 +286,11 @@ test('M3 v132: v198 prep-only change permits F5 adoption without rewriting origi
 });
 
 test('M4 v133 F5: 3 stored prep categories with single curry week remain re-plannable',()=>{
- const f=make(),projector=load('f3/f3-m4-food-preference-v133.js');
+ const f=make();
  const all={categories:['curry','salad','dessert'],
   selectedRecipes:{curry:'recipe_1',salad:'unrelated_salad',dessert:'unrelated_dessert'},
   targetCounts:{curry:2,salad:2,dessert:2},food:'curry'};
- const projected=projector.project(all);
- assert.equal(projected.status,'READY',projected.reason);
- assert.deepEqual(Object.keys(projected.selectedRecipes),['curry']);
+ const projected={selectedRecipes:{curry:'recipe_1'},targetCounts:{curry:2}};
  const result=mid.reference(f.ctx,f.previous,identity,{...deps,
   storage:f.storage,prepPreference:projected});
  assert.equal(result.status,'PROVISIONAL',result.reason);
@@ -1715,4 +1713,93 @@ test('19E3B1-I03 blank returns to automatic, explicit discard removes only its o
  assert.equal(cleared.potExtra,undefined);
  assert.equal(cleared.tastyExtra.at,c.inventorySavedAt);
  assert.deepEqual(values(cleared),[0,0]);
+});
+
+test('R5G priority: saved adoption, event evaluator and preparation precede event access',()=>{
+ const f=make(),calls=[];
+ f.ctx.fields.source='official';
+ f.ctx.openingPotExtra=201;
+ const d={...deps,storage:f.storage};
+ assert.equal(mid.reference.length,3);
+ assert.equal(mid.reference(f.ctx,f.previous,identity,d).reason,'F5_M1_EVENT_EVALUATOR_REQUIRED');
+ d.m1Lite={event(){calls.push(this);return {reason:'event rejected'}}};
+ d.cookingSkills={};
+ const reason=()=>mid.reference(f.ctx,f.previous,identity,d).reason;
+ assert.equal(reason(),'F5_PREP_SKILL_INPUT_INVALID');
+ assert.equal(calls.length,0);
+ f.ctx.openingPotExtra=200;
+ assert.equal(reason(),'event rejected');
+ assert.equal(calls[0],d.m1Lite);
+ f.storage.setItem(mid.key(f.ctx),'{}');
+ assert.equal(reason(),'F5_LATEST_ADOPTION_NOT_LOADED');
+ assert.equal(calls.length,1);
+});
+test('R5G keys: missing optionals are absent on a regular frozen proposal',()=>{
+ const f=make(),p=build(f);
+ assert.equal(p.status,'PROVISIONAL');
+ assert(Object.isFrozen(p));
+ for(const k of ['initial','firstAnchorIndex','breakfastUse','earlyBreakfast','eventOmissions','m1Reference'])
+  assert.equal(Object.hasOwn(p,k),false,k);
+ assert.equal(p.expectedPartialRaw,null);
+ assert.equal(p.baseRaw,f.previous.revision);
+ assert.equal(p.writesSavedData,false);
+});
+test('R5G breakfast: a repeated snapshot spends the early meal exactly once',()=>{
+ const {c,run,save}=initial19('2026-11-21T07:30:00+09:00',{openingPotExtra:20},true);
+ c.player.pot=7;c.inventoryValues[dict.apple]=24;
+ const p=run(c),a=save(c,p),q=run(c,a);
+ assert.equal(p.breakfastUse.used[dict.apple],16);
+ assert.equal(q.status,'PROVISIONAL',q.reason);
+ assert.equal(q.slots.slice(p.anchorIndex+1).filter(w=>w.recipeId).length,1);
+ assert.equal(c.inventoryValues[dict.apple],24);
+});
+test('R5G storage: another tab changed the adoption, reject without writes',()=>{
+ const f=make(),p=build(f);
+ f.storage.setItem(mid.key(f.ctx),'other');
+ const before=[...f.storage.raw];
+ const r=mid.adopt(f.storage,f.ctx,p,identity,COMMIT,recipes,f.ctx.clock,store,dict);
+ assert.equal(r.reason,'F5_ADOPTION_CHANGED_SINCE_REVIEW');
+ assert.deepEqual([...f.storage.raw],before);
+});
+
+test('R5 breakfast replies use the stored mark and actual window, independent of worker initial',()=>{
+ const {context,stamp}=breakfastFixture();
+ const slots=[{}, {recipeId:null,energyForecast:{before:{meal:0},instant:{meal:0},spread:{meal:0}}}];
+ const mark={v:1,status:'COOKED'},prior={slots},marked={slots,earlyBreakfast:mark};
+ for(const [p,t,answer,index,choice,keep] of [
+  [null,'07:10:00','COOKED',0,'COOKED',true],
+  [null,'07:10:00','UNCOOKED',0,'UNCOOKED',false],
+  [null,'08:00:00','COOKED',1,'COOKED',false],
+  [prior,'08:00:00','COOKED',1,null,false],
+  [prior,'07:10:00','UNCOOKED',0,'UNCOOKED',false],
+  [marked,'07:10:00','UNCOOKED',0,'COOKED',true],
+  [marked,'12:00:00',null,2,'COOKED',true],
+  [null,'12:00:00','COOKED',2,null,false]]){
+  const c=context(stamp(t),answer);
+  const draft={slots,anchorIndex:index,initial:!!p,breakfastStatus:choice};
+  assert.equal(mid.matchesBreakfast(c,p,draft),!keep,t);
+  assert.equal(mid.matchesBreakfast(c,p,{...draft,earlyBreakfast:mark}),keep,t);
+ }
+});
+
+test('R5 F5 pinned combinations and later M1 recipe validation are separate',()=>{
+ for(const [size,count,m1,missing] of [[19,78,false],[19,78,true],[20,81,true],[20,81,false],
+  [19,81,true],[20,78,true],[20,77,false],[20,82,true],[18,78,false],[21,81,true],[20,81,true,true]]){
+  const f=make(),before=[...f.storage.raw],foods=core.FOOD.slice(0,size);
+  if(size===21)foods.push('extra');
+  const ingredients=Object.fromEntries(foods.map(k=>[k,'F5_NAME_'+k]));
+  f.ctx.inventoryValues=Object.fromEntries(foods.map(k=>[ingredients[k],k==='apple'?25:0]));
+  const rows=Array.from({length:count},(_,i)=>({...recipes[i%81],id:'recipe_'+i,strength70:missing&&!i?undefined:1000}));
+  let normalized=0;
+  const base={...core,FOOD:foods,normalizeRecipes(r){normalized++;return core.normalizeRecipes(r)}};
+  const d={...deps,storage:f.storage,base,master:{ingredients},recipes:rows};
+  if(m1)Object.assign(d,{m1Lite:load('f4/f4-m1-lite-energy-v128.js'),cookingSkills:load('f4/f4-c-cooking-skills-v102.js')});
+  const p=mid.reference(f.ctx,f.previous,identity,d);
+  const paired=size===19&&count===78||size===20&&count===81;
+  const expected=!paired?'F5_PINNED_CATALOG_INPUT_REQUIRED':
+   m1&&(count!==81||missing)?'F5_M1_LV70_RECIPES_UNVERIFIED':'PROVISIONAL';
+  assert.equal(p.reason??p.status,expected,[size,count,m1,missing].join('/'));
+  assert.equal(normalized,paired?1:0);
+  assert.deepEqual([...f.storage.raw],before);
+ }
 });

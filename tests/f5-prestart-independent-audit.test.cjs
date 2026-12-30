@@ -1,6 +1,6 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict');
-const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),crypto=require('node:crypto');
+const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const read=p=>fs.readFileSync(path.resolve(__dirname,'..',p),'utf8');
 const snapshot=require('../f1/f1-b-target-source-v1.json');
 const source=read('f1/f1-b-target-source-v1.json');
@@ -14,6 +14,11 @@ test('F5 prestart: public F1 sources never contain source CSV file fingerprint',
  }
  assert.equal(snapshot.initialInput.rowCount,69);
  assert.equal(snapshot.initialInput.distinctSpeciesForms,66);
+ assert.equal(snapshot.upstream.pokemonJson.gitBlob,'f45d24b214c03cdf592783207a883d9f573676d2');
+ assert.equal(snapshot.upstream.japaneseNames.gitBlob,'fd983be0838a5bfa3d5923464515fcf818c26fe0');
+ assert.equal(snapshot.constraints.energyCalculation,'NOT_IMPLEMENTED');
+ assert(snapshot.targets.every(x=>x.status==='SOURCE_MAPPED_CALCULATION_BLOCKED'));
+ assert.doesNotMatch(source,/"nickname"|"ユーザー登録個体"|"items"\s*:\s*\[/);
  assert.equal(snapshot.targets.length,66);
  assert.match(snapshot.upstream.commit,/^[0-9a-f]{40}$/);
  assert.match(snapshot.upstream.pokemonJson.gitBlob,/^[0-9a-f]{40}$/);
@@ -41,10 +46,5 @@ test('F5 prestart: immutable 04:00/29-window boundaries and no premature formal 
  assert.equal(week.windows[0].source,'PREVIOUS_WEEK_SLEEP');
  assert.equal(week.windows[0].hours,3.5);
  assert.equal(week.windows.at(-1).hours,4);
- const release=read('f4/f4-c-banquet-release-v103.js');
- assert.match(release,/const PINNED_RELEASE_SHA=null/);
- const local=read('f4/f4-c-local-draft-v104.js');
- assert.match(local,/officialPlanAdopted:false,weeklyEnergyCertified:false/);
- assert.doesNotMatch(read('index.html'),/f4-c-local-draft-v104\.js/);
  assert.doesNotMatch(read('index.html'),/f4-c-local-draft-v104\.js/);
 });

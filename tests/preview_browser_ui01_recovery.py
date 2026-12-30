@@ -1,5 +1,6 @@
 """UI01-I01..03. Isolated Chromium contexts, real solver and real lock/journal format."""
 import json
+import sys
 from preview_browser_ui01 import (BEFORE, DURING, ORIGIN, STOCK, BUSY, REVIEW,
                                   fixture, open_plan, server, sync_playwright, expect, isolated, unchanged)
 
@@ -134,6 +135,11 @@ def interrupted(browser,data,now,standalone,stage):
     ctx.close()
 
 def markers(browser):
+    def checkpoint(stage):
+        print('markers', journal, stage, file=sys.stderr, flush=True)
+
+    journal='BOX before dispatch'
+    checkpoint('start')
     ctx=isolated(browser)
     page=ctx.new_page()
     other=ctx.new_page()
@@ -178,6 +184,7 @@ def markers(browser):
       return marker;
     }""")
     lock(other)
+    checkpoint('journal verified and locked')
     # Same-document marker before the first animation frame, without a storage event.
     v.evaluate("""([k,value])=>{
       document.querySelector('#e3-next').click();
@@ -185,25 +192,35 @@ def markers(browser):
     }""",[BOX_PENDING,marker])
     page.locator(BUSY).wait_for(state='detached')
     assert v.evaluate('calls===0') and read(other)=={**before,BOX_PENDING:marker}
+    checkpoint('dispatch blocked, storage verified')
     other.evaluate('release()')
     v.locator(NEXT).wait_for()
     assert read(other)==before
+    checkpoint('recovery verified')
     for key in [BOX_PENDING,UNDO]:
+        journal='BOX transient' if key==BOX_PENDING else 'UNDO transient'
+        checkpoint('start')
         v=open_plan(page,fixture(9,DURING),DURING,True)
         before=read(other)
         other.evaluate('delete window.release')
         lock(other)
         hold(v)
+        checkpoint('response held under lock')
         other.evaluate('k=>{localStorage.setItem(k,"{}");localStorage.removeItem(k)}',key)
         page.locator(BUSY).wait_for(state='detached')
+        checkpoint('busy detached')
         v.evaluate('deliver()')
+        checkpoint('late response delivered')
         if v.locator('main').evaluate('m=>m.inert'):
             with v.expect_navigation(wait_until='domcontentloaded'):
                 other.evaluate('release()')
         else:
             other.evaluate('release()')
+        checkpoint('lock released')
         v.locator(NEXT).wait_for()
+        checkpoint('next ready')
         assert not v.locator(REVIEW).count() and read(other)==before
+        checkpoint('storage and review verified')
     print('BOX recovery before dispatch and transient journals PASS')
     ctx.close()
 

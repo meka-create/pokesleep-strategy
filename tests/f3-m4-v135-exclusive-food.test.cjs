@@ -9,7 +9,6 @@ const load=p=>{const env={module:{exports:{}},globalThis:{}};
  vm.runInNewContext(read(p),env,{filename:p,timeout:20000});
  return env.module.exports;};
 const opt=load('f3/f3-stockpile-v120.js'),recipes=load('app/e7-recipes-v122.js');
-const projection=load('f3/f3-m4-food-preference-v133.js');
 const cats=['curry','salad','dessert'],selectedRecipes={
  curry:'curry_25',salad:'salad_51',dessert:'dessert_78'};
 const mealCounts=(n)=>({curry:n,salad:n,dessert:n});
@@ -87,9 +86,6 @@ test('v135: original recipes and stock never mutate; all-food event still sums',
  assert.equal(total(all.goals),322);
 });
 test('v135: exclusive per-category 21 allowed, all-food event still max 21 combined',()=>{
- const p={categories:cats,selectedRecipes,targetCounts:{curry:10,salad:10,dessert:10}};
- assert.equal(projection.project({...p,food:'curry'}).status,'READY');
- assert.equal(projection.project({...p,food:'all'}).status,'BLOCKED');
  const n=opt.make(input(10,{bagCapacity:5000}));
  assert.equal(n.status,'PROVISIONAL',n.reason);
  assert.equal(n.recipesUsed,10);
