@@ -1,5 +1,17 @@
 # ポケスリ作戦室・正式ロードマップ（2026-12-31 JST）
 
+**正式運用版・正式公開版・正式安定版はv215。直前の正式安定版はv214。** Android実機で更新と既存データ保持、予測エナジー表示、作戦提案・注意書き・採用操作の3項目を本人が確認した。本人承認を受け、管理Work Localが保守42-Fの完了とv215正式安定版を確定した。
+
+[保守42・v215製品完了記録](MAINTENANCE_42_V215_COMPLETION_20261231.md) ／ [正式公開先](https://meka-create.github.io/pokesleep-strategy/) ／ [製品PR #422](https://github.com/meka-create/pokesleep-strategy/pull/422)
+
+- 正式製品commitは `63788e6a2de115e0f32729669a3e8552facb8821`、treeは `47b97ba78f7fa7c6a0b71a30dfcee0a33bf412bd`。管理資料統合後のmainとは区別する。実行世代はv215/2、collectionVersionは数値2、SWキャッシュは `pokesleep-strategy-root-v215`。
+- 週途中からの作戦でも、初回採用時の予測開始から翌月曜04:00までの予測を再提案後も確認できる。提案の注意書きには対象名を明記し、へんしんとものまねが両方対象なら1文にまとめる。[実装・試験索引](CODE_MAP.md)を参照。
+- [v214の継承事項](MAINTENANCE_41_R5_V214_COMPLETION_20261231.md)と[v213の留保・再確認条件](MAINTENANCE_39_V213_COMPLETION_20261229.md)、従来の非採用判断を維持する。保守42-Gは管理資料の整備・統合の段階。保守42全工程の正式管理クローズは統合結果と提出証跡の独立精査後に管理Work Localが判定する。次期保守は未着手。
+
+## v214の確定記録
+
+以下は[管理PR #421](https://github.com/meka-create/pokesleep-strategy/pull/421)時点の履歴。版と進捗は記録当時のもの。
+
 **正式運用版・正式安定版はv214。直前の正式安定版はv213。** Android実機の更新・主要3画面、登録済みBOX・設定の維持、作戦提案・オフライン再起動の3項目を本人報告により受入。本人承認を受けて管理Work Localが確定した。
 
 [保守41-R5・v214製品完了記録](MAINTENANCE_41_R5_V214_COMPLETION_20261231.md) ／ [正式公開先](https://meka-create.github.io/pokesleep-strategy/) ／ [製品PR #420](https://github.com/meka-create/pokesleep-strategy/pull/420)
