@@ -511,8 +511,8 @@ test('M42 review renders approved messages once in first occurrence order',()=>{
   "つきのひかりによるげんき回復は予測に含みません。",
   "たくわえるの効果は予測に含みません。",
   "ゆびをふるの効果は予測に含みません。",
-  "コピーしたエナジーチャージの効果のみを予測しています。",
-  "コピーしたエナジーチャージの効果のみを予測しています。",
+  "へんしんはエナジーチャージのコピーのみを予測しています。",
+  "ものまねはエナジーチャージのコピーのみを予測しています。",
   "ダークライによる味方のげんき低下は予測に含みません。"
 ];
  const note={lines:[],append(line){this.lines.push(line);}};
@@ -523,13 +523,27 @@ test('M42 review renders approved messages once in first occurrence order',()=>{
  const codes=vm.runInNewContext('[...omittedSkills.keys()]',env);
  assert.equal(codes.length,9);
  codes.forEach((key,i)=>{review([key]);assert.deepEqual(note.lines,[messages[i]]);});
+ const both='へんしん・ものまねはエナジーチャージのコピーのみを予測しています。';
  review(codes);
- assert.deepEqual(note.lines,[...new Set(messages)]);
+ assert.deepEqual(note.lines,[...messages.slice(0,6),both,messages[8]]);
  const get=vm.runInNewContext('selectedOmissions',env);
- const rows=['メタモン','マネネ','トゲキッス','ミュウ'].map(pokemon=>({pokemon,mainSkill:'ゆびをふる'}));
- const team=rows.map((_,i)=>'p'+i);
- review(get([{team},{team}],rows,snapshot,legal));
- assert.deepEqual(note.lines,[messages[5],messages[6]]);
- review(get([{team,windowPhase:'PAST_FORECAST_ONLY'}],rows,snapshot,legal));
- assert.deepEqual(note.lines,[]);
+ const rows=['メタモン','マネネ','トゲキッス','ミュウ','バリヤード','ライチュウ'].map(pokemon=>({pokemon,mainSkill:'ゆびをふる'}));
+ function check(slots,indices,lines){
+  const active=get(slots,rows,snapshot,legal);
+  assert.deepEqual(Array.from(active),indices.map(i=>codes[i]));
+  review(active);
+  assert.deepEqual(note.lines,lines);
+ }
+ const slot=(...ids)=>({team:ids.map(i=>'p'+i)});
+ const past={...slot(0),windowPhase:'PAST_FORECAST_ONLY'};
+ const expired={...slot(1),windowPhase:'ACTIVE_REMAINDER',remainingHours:0};
+ check([slot(0)],[6],[messages[6]]);
+ check([slot(1)],[7],[messages[7]]);
+ check([slot(1),slot(0)],[6,7],[both]);
+ check([slot(5)],[],[]);
+ check([slot(1,4),slot(4)],[7],[messages[7]]);
+ check([past,slot(1)],[7],[messages[7]]);
+ check([expired,slot(0)],[6],[messages[6]]);
+ check([slot(0,1,2,3),slot(0,1)],[5,6,7],[messages[5],both]);
+ check([past,expired],[],[]);
 });

@@ -685,8 +685,8 @@ const omittedSkills=new Map([
  ['Charge Energy S (Moonlight)','つきのひかりによるげんき回復は予測に含みません。'],
  ['Charge Strength S (Stockpile)','たくわえるの効果は予測に含みません。'],
  ['Metronome','ゆびをふるの効果は予測に含みません。'],
- ['Skill Copy (Transform)','コピーしたエナジーチャージの効果のみを予測しています。'],
- ['Skill Copy (Mimic)','コピーしたエナジーチャージの効果のみを予測しています。'],
+ ['Skill Copy (Transform)','へんしんはエナジーチャージのコピーのみを予測しています。'],
+ ['Skill Copy (Mimic)','ものまねはエナジーチャージのコピーのみを予測しています。'],
  ['darkrai','ダークライによる味方のげんき低下は予測に含みません。']
 ]);
 let draftOmissions=[];
@@ -717,8 +717,13 @@ function drawReview(){
  drawEnergy(note,draft);
  if(note&&draft.officialEffectsExcluded)
   note.append(textNode('p','未確認のイベント効果あり','forecast-warning'));
- if(note)for(const message of new Set(draftOmissions.map(code=>omittedSkills.get(code))))
+ const bothCopies=draftOmissions.includes('Skill Copy (Transform)')&&draftOmissions.includes('Skill Copy (Mimic)');
+ if(note)for(const code of draftOmissions){
+  if(bothCopies&&code==='Skill Copy (Mimic)')continue;
+  const message=bothCopies&&code==='Skill Copy (Transform)'?
+   'へんしん・ものまねはエナジーチャージのコピーのみを予測しています。':omittedSkills.get(code);
   note.append(textNode('p',message,'forecast-warning'));
+ }
  const adopt=q('review-adopt');
  adopt.disabled=false;
  adopt.textContent=draft.eventOmissions?.length?'未反映の補正を了承して採用':'この作戦を採用';
