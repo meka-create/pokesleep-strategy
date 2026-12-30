@@ -11,6 +11,7 @@
 - 正式root [index.html](../index.html) が [U2 準備](../app/U2_Prep_Local_Ingredients_20261109_v50_E7.html)・[U3 作戦](../app/U3_Strategy_UI_20261109_v50_E7.html)・[U4 BOX](../app/U4_Box_Preview_20261109_v50_E7.html) の iframe を保持。[共通通知](../app/e7-feedback-v66.js)と[画面間bridge](../app/e7-unified-bridge-v51.js)を確認。classic script のグローバルAPIは画面ごとに読込み順を追う。ファイル名の vXX は歴史的な識別子を含み、現行製品版を示すとは限らない。
 - U3 の `saveEventConditions` で条件を保存。以下「統合」は[作戦UI](../app/e7-f4c-integrated-v112.js)。`propose` → `proposalInputs`・`runProposal` → [提案Worker](../app/e7-proposal-worker.js)。`importScripts` の順と依存注入を確認。週開始前は [F4](../f4/f4-c-auto-v112.js) の `propose`、週途中は [F5](../f5/f5-midweek-v119.js) の `reference`。前作戦なしの初回と既採用からの再提案を区別する。
 - 送信する `context`・`options`・`models` と週途中の `previous`・`plans`、応答の `id`・`generation`・`result` を統合で照合。仮提案の確認後、メイン側の `adopt` が U3 の `proposalCurrent` や入力の変化を再検査し、週間は[保存](../f4/f4-c-real-storage-v112.js)、週途中は F5 の `adopt` へ。F1 は個体・スキル、F3 は準備、[回収](../f4/f4-collection-v197.js)と[M1](../f4/f4-m1-lite-energy-v128.js)は生産・評価の共通経路。
+- 予測表示は統合の `drawReview`・`drawAdoptedEnergy` → `drawEnergy` → F5 の `displayEnergy`。[集計試験](../tests/f5-midweek-v119.test.cjs)で期間区分と経過分を確認。採用検証にも使う `energySummary` の残期間値と区別する。
 
 ## ポケモン・BOX
 
@@ -27,7 +28,7 @@
 
 - フォームと効果は[F1](../f1/f1-b-legal-build-v2.js)の `additionalForm` から[名簿](../f4/f4-f1b-roster-adapter-v1.js)の `adapt`、[回収](../f4/f4-collection-v197.js)の `project` へ。[主副の資格](../f4/f4-c-healer-policy-v100.js)と[探索](../f4/f4-c-healer-search-v100.js)を区別。[保守39試験](../tests/maintenance39.test.cjs)で性格・抽選・兼任・料理補助・ゾーンを追う。観測の保存と取消は[保存](../f4/f4-c-real-storage-v112.js)の `saveZone` と[週途中](../f5/f5-midweek-v119.js)を照合。
 - [週間提案](../f4/f4-c-auto-v112.js)では交代後の特別枠と候補制限の順を[限定修正試験](../tests/s3-limited.test.cjs)で確認。最終料理後は同試験と回収・週途中で参考額と袋を区別。代替料理の鍋入力は[U3](../app/U3_Strategy_UI_20261109_v50_E7.html)と[画面試験](../tests/phase5_alt.py)を参照。
-- ミュウはF1の `mewSelection`・`MEW_RATES` と[資格試験](../tests/f4-m4-v139-shard-mew.test.cjs)、コピーは回収の `copyDirect` と[同席評価試験](../tests/s5c.test.cjs)。[提案確認](../app/e7-f4c-integrated-v112.js)の `selectedOmissions` → `drawReview` と[画面回帰](../tests/preview_browser_f4c_v112.py)で対象枠を確認。下の保守38の定義数と注意対象は当時の範囲。
+- ミュウはF1の `mewSelection`・`MEW_RATES` と[資格試験](../tests/f4-m4-v139-shard-mew.test.cjs)、コピーは回収の `copyDirect` と[同席評価試験](../tests/s5c.test.cjs)。[提案確認](../app/e7-f4c-integrated-v112.js)の `selectedOmissions` → `drawReview` で対象枠を確認。[注意書き試験](../tests/maintenance37.test.cjs)の `M42` で除外後の選出とコピー系の単独・統合表示、[画面回帰](../tests/preview_browser_f4c_v112.py)で提案と採用を確認。下の保守38の定義数と注意対象は当時の範囲。
 
 ### [保守38の17フォームと衣装識別](MAINTENANCE_38_COMPLETION_20261226.md)
 
