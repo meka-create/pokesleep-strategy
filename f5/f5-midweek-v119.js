@@ -256,6 +256,34 @@
   return {weekly:known&&validEnergy(weekly)?weekly:null,
    remaining:remainingKnown&&validEnergy(remaining)?remaining:null};
  }
+ // Display only. The adoption check still compares the remaining horizon.
+ function displayEnergy(plan){
+  const slots=plan?.slots,{weekly,remaining}=energySummary(slots,plan);
+  if(weekly)return {period:'週間',values:weekly};
+  if(plan?.kind!=='F5_PARTIAL_PLAN_V119'&&plan?.stage!=='F5_REMAINING_V119')
+   return {period:'週間',values:null};
+  const fallback={period:'残期間',values:remaining};
+  const {firstAnchorIndex:first,anchorIndex:active}=plan;
+  if(!remaining||!Number.isInteger(first)||!Number.isInteger(active)||
+     first<0||first>active||active>=slots.length||plan.earlyBreakfast)return fallback;
+  const at=Date.parse(plan.anchorAt);
+  const end=Date.parse(plan.weekStart+'T04:00:00+09:00')+168*HOUR;
+  if(Date.parse(slots[28].endsAt)!==end||slots.slice(0,first).some(hasForecast))return fallback;
+  let total=zero();
+  for(let i=first;i<slots.length;i++){
+   const w=slots[i];
+   if(!verifiedForecast(w,plan,i)||w.windowPhase!==statusFor(w,at)||
+      (i>first&&slots[i-1].endsAt!==w.startsAt))return fallback;
+   const e=w.energyForecast;
+   // Only the first window can start with unplanned time. Repeated
+   // proposals move "from" and freeze the covered part in knownBefore.
+   if(e.before===null&&i!==first)return fallback;
+   const prior=e.before??e.knownBefore;
+   if(prior)total=plus(total,prior);
+   total=plus(total,plus(e.instant,e.spread));
+  }
+  return validEnergy(total)?{period:'作戦期間',values:total}:fallback;
+ }
  // Replay the adopted forecast from each supported observation. The
  // observation itself is scoped to the stock snapshot where it was entered.
  function effectSnapshot(ctx,pot,tasty,flow){
@@ -1069,7 +1097,7 @@
    const eventOmissions=event?.unmodeled??[];
    const priorEventOmissions=inheritedOmissions(previous);
    return Object.freeze({
-    status:'PROVISIONAL',generation:'v214/2',stage:'F5_REMAINING_V119',weekStart:ctx.weekStart,
+    status:'PROVISIONAL',generation:'v215/2',stage:'F5_REMAINING_V119',weekStart:ctx.weekStart,
     eventId:ctx.eventId,sourceCommit:roster.sourceCommit,
     conditionRevision:ctx.conditionRevision,inventoryRevision:ctx.inventoryRevision,
     inventorySavedAt:ctx.inventorySavedAt,planningBasis:basis(ctx),
@@ -1221,7 +1249,7 @@
     return fail('F5_PROPOSAL_CONTEXT_CHANGED');
    const freshness=anchorIssue(clock,Date.parse(proposal.inventorySavedAt));
    if(freshness)return fail(freshness.reason,freshness.inventoryIssue);
-   if(proposal.generation!=='v214/2'||store.generation!==proposal.generation)return fail('RELEASE_MISMATCH');
+   if(proposal.generation!=='v215/2'||store.generation!==proposal.generation)return fail('RELEASE_MISMATCH');
    if(proposal.initial===true&&breakfastStatus(ctx)!==proposal.breakfastStatus)
     return fail('F5_PROPOSAL_CONTEXT_CHANGED');
    const currentRoot=storage.getItem(oldKey(store,ctx));
@@ -1367,5 +1395,5 @@
    return checked;
   }catch(_){return fail('F5_ADOPTION_FAILED_WITHOUT_CONFIRMED_SAVE');}
  }
- return Object.freeze({generation:'v214/2',key,reference,read,adopt,shape,energySummary,elapsedForecast,canConfirmBreakfast,anchorIssue,breakfastProof,matchesBreakfast});
+ return Object.freeze({generation:'v215/2',key,reference,read,adopt,shape,energySummary,displayEnergy,elapsedForecast,canConfirmBreakfast,anchorIssue,breakfastProof,matchesBreakfast});
 });
