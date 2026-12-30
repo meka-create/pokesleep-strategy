@@ -1,4 +1,17 @@
-# ポケスリ作戦室・正式ロードマップ（2026-12-29 JST）
+# ポケスリ作戦室・正式ロードマップ（2026-12-31 JST）
+
+**正式運用版・正式安定版はv214。直前の正式安定版はv213。** Android実機の更新・主要3画面、登録済みBOX・設定の維持、作戦提案・オフライン再起動の3項目を本人報告により受入。本人承認を受けて管理Work Localが確定した。
+
+[保守41-R5・v214製品完了記録](MAINTENANCE_41_R5_V214_COMPLETION_20261231.md) ／ [正式公開先](https://meka-create.github.io/pokesleep-strategy/) ／ [製品PR #420](https://github.com/meka-create/pokesleep-strategy/pull/420)
+
+- 正式製品commitは `0d6b82c054321612b7deb0b67436fca4a7b30965`、treeは `739d88d8c3bfbc799cf63f71d15e8f5c707849f2`。管理資料統合後のmainと区別する。実行世代はv214/2、collectionVersionは数値2、SWキャッシュは `pokesleep-strategy-root-v214`。
+- F4・F5と保存処理の保守、旧コード削減、仕様変更の反映漏れ防止、F6更新試験の重点化を反映。変更時は[実装・試験索引](CODE_MAP.md)と[ゲーム仕様変更の確認手順](GAME_UPDATE_CHECKLIST.md)を起点にする。
+- 製品PR再開・mainの正式full CIは各648/648、公開ガード5/5、実配信202/202。正式URLの旧窓での更新連続観測は欠落し、M2は補足証跡で代替受入。Android実機受入は別に実施した。
+- [v213の未解決事項と再確認条件](MAINTENANCE_39_V213_COMPLETION_20261229.md)及び従来の非採用判断を継承。保守41-R5の正式管理クローズは管理統合後の独立精査で判定する。
+
+## 過去の確定記録
+
+以下は[管理PR #419](https://github.com/meka-create/pokesleep-strategy/pull/419)時点までの履歴。版、進捗、次工程は記録当時のもの。
 
 **現行運用版・正式安定版はv213。直前の正式安定版はv212。** Android実機の更新とデータ維持、連続再提案と操作性・速度、代替料理の鍋容量入力は本人受入3/3 PASS。本人承認を受け管理Work Localが確定。[保守39・統合総点検の完了記録](MAINTENANCE_39_V213_COMPLETION_20261229.md) ／ [正式公開先](https://meka-create.github.io/pokesleep-strategy/) ／ [製品PR #418](https://github.com/meka-create/pokesleep-strategy/pull/418)。
 
