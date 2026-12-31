@@ -28,12 +28,12 @@
 
 - フォームと効果は[F1](../f1/f1-b-legal-build-v2.js)の `additionalForm` から[名簿](../f4/f4-f1b-roster-adapter-v1.js)の `adapt`、[回収](../f4/f4-collection-v197.js)の `project` へ。[主副の資格](../f4/f4-c-healer-policy-v100.js)と[探索](../f4/f4-c-healer-search-v100.js)を区別。[保守39試験](../tests/maintenance39.test.cjs)で性格・抽選・兼任・料理補助・ゾーンを追う。観測の保存と取消は[保存](../f4/f4-c-real-storage-v112.js)の `saveZone` と[週途中](../f5/f5-midweek-v119.js)を照合。
 - [週間提案](../f4/f4-c-auto-v112.js)では交代後の特別枠と候補制限の順を[限定修正試験](../tests/s3-limited.test.cjs)で確認。最終料理後は同試験と回収・週途中で参考額と袋を区別。代替料理の鍋入力は[U3](../app/U3_Strategy_UI_20261109_v50_E7.html)と[画面試験](../tests/phase5_alt.py)を参照。
-- ミュウはF1の `mewSelection`・`MEW_RATES` と[資格試験](../tests/f4-m4-v139-shard-mew.test.cjs)、コピーは回収の `copyDirect` と[同席評価試験](../tests/s5c.test.cjs)。[提案確認](../app/e7-f4c-integrated-v112.js)の `selectedOmissions` → `drawReview` で対象枠を確認。[注意書き試験](../tests/maintenance37.test.cjs)の `M42` で除外後の選出とコピー系の単独・統合表示、[画面回帰](../tests/preview_browser_f4c_v112.py)で提案と採用を確認。下の保守38の定義数と注意対象は当時の範囲。
+- ミュウはF1の `mewSelection`・`MEW_RATES` と[資格試験](../tests/f4-m4-v139-shard-mew.test.cjs)、コピーは回収の `copyDirect` と[同席評価試験](../tests/s5c.test.cjs)。[表示判定](../f5/f5-midweek-v119.js)の `selectedOmissions` → `reviewMessages` → [提案確認](../app/e7-f4c-integrated-v112.js)の `drawReview` で対象枠を確認。[注意書き試験](../tests/maintenance37.test.cjs)の `M42` で除外後の選出とコピー系の単独・統合表示、[画面回帰](../tests/preview_browser_f4c_v112.py)で提案と採用を確認。下の保守38の定義数と注意対象は当時の範囲。
 
 ### [保守38の17フォームと衣装識別](MAINTENANCE_38_COMPLETION_20261226.md)
 
 - [F1合法性](../f1/f1-b-legal-build-v2.js)の `speciesName` は `norm` 後に `costumes` の6名称だけ空白省略を吸収。`additionalForm` から追加15定義へ。同種のHalloween／Halloween2だけ同一定義を参照し、年度や個体IDは推定しない。通常生産は上表の `adapt` へ。
-- [スキル値](../f1/f1-c-skill-values-v1.js)の `maxLevel`・`skillValue` で固定かけら（Lv8、`NON_ENERGY`）と未評価の特殊効果を区別。[提案確認](../app/e7-f4c-integrated-v112.js)の `selectedOmissions` → `drawReview` は選出個体の `omittedSkills` 4種を重複除去。過去・残り0のACTIVEを除き、`CONTEXT_REQUIRED` 全体を注意対象にしない。
+- [スキル値](../f1/f1-c-skill-values-v1.js)の `maxLevel`・`skillValue` で固定かけら（Lv8、`NON_ENERGY`）と未評価の特殊効果を区別。[表示判定](../f5/f5-midweek-v119.js)の `selectedOmissions` → `reviewMessages` → [提案確認](../app/e7-f4c-integrated-v112.js)の `drawReview` は対象期間の選出個体の注意を重複除去。過去・残り0のACTIVEを除き、`CONTEXT_REQUIRED` 全体を注意対象にしない。
 - [画像](../app/e7-sprites-v59.js)の `imageName` → `costume` は `COSTUME_BASE` に限定し、タマザラシのリースを共通の帽子より先に判定。`icon` の `data-costume` → [共通CSS](../app/e7-pokemon-detail-shared-v81.css)の `::after` で右下12/16/20px。画像URLは `spriteUrl`、読み上げは `accessibleName`。
 - [関連回帰](../tests/maintenance37.test.cjs)の `M38 17 physical forms`、`M38 all 86`、`M38 legal levels`、`M38 costume spelling`、`M38 review warnings`、`M38 six costumes`、`M38 costume backgrounds` と [F6更新試験](../tests/preview_browser_f6_release.py) を参照。
 
@@ -55,6 +55,7 @@
 |---|---|---|
 |イベント登録・選択・条件変更|U3 `e7OpenSavedEvent`・`saveEventConditions`（ロック後の `checkedSaveTarget` と共通不足判定 `appendEventBasics`）、[候補取込](../app/e7-f2-event-catalog-v1.js) → [F2試験](../tests/f2-event-source-integration.test.cjs)|未確定と保存済みの差、他タブ・採用競合は[画面結合試験](../tests/phase5-browser.test.cjs)の `phase6_events.py`|
 |週間提案・[候補探索](V125_A_DIVERSE_CANDIDATES_DELIVERY_20261120.md)|F4 `evaluate` → [順位評価](../f4/f4-c-item-aware-rank-v101.js) `rank`・`simulate`。[候補生成](../f4/f4-c-diverse-candidates-v125.js) `selectTeams` → [候補試験](../tests/f4-v125-diversity-oracle.test.cjs)|回収の `stateComparison`（探索）と `resultComparison`（評価）は `comparisonTotal` で参考値を加算。単独の `strategyFrontier`・`rankingScore` も照合。[軽量評価方針](V125_B_LIGHTWEIGHT_ENERGY_SURPLUS_POLICY_20261120.md)、M1 `withEvent`、[統合数値試験](../tests/f4-m1-v128-integrated-rank.test.cjs)。候補順・同点順・近似・丸めに触れたらF5とWorkerも比較|
+|個体別評価・週間／残期間|[提案ボタン](../app/e7-f4c-integrated-v112.js) → [Worker](../app/e7-proposal-worker.js) → F4 propose／F5 reference → [候補](../f4/f4-week-comparison.js) choose → [時系列](../f4/f4-energy-state.js) run。回復対象 targets → settle → cast → teamHelpYield|[途中再開](../f4/f4-energy-anchor.js) resume・finish → [保存](../f4/f4-c-real-storage-v112.js) attachForecast・selectedForecast → [期間表示](../f5/f5-midweek-v119.js) displayEnergy → drawEnergy。 [境界試験](../tests/f3-integration.test.cjs)・[採用と再開](../tests/f3-cooking-anchor.test.cjs)|
 |F4・F5 最終編成改善|通常・独立戦略、睡眠、追加食材の選定後に F4 `improve`。G 主副再利用 → C 日中1巡 → T 最終料理後。F4 `bindReplay` は cookedRecipeId、F5 `search` は在庫起点・recipeId を維持し、確定後に封印|[改善判定](../tests/maintenance32.test.cjs)・[統合](../tests/f4-f5-v175-healer-priority.test.cjs)・[Worker](../tests/maintenance26.test.cjs)。`strategyComparison` は改善前。採否は各食成立率と回復を守った週間・残期間エナジー。保存構造は維持|
 |[ヒーラー](MAINTENANCE_01_HEALER_SELECTION_20261206.md)・編成合法性|F4 `assessHealer`・`shortlistHealerPairs` → [選出試験](../tests/f4-f5-v175-healer-priority.test.cjs)|特殊枠はスキル値 `legalSpecialTeam`、[方針](../f4/f4-c-healer-policy-v100.js) `daytimeScreen`。睡眠・再提案・採用時も確認|
 |[睡眠編成](V126_PERSISTENT_SLEEP_TEMPLATE_20261120.md)|自動は F4 `selectNight`、手動は統合 `saveNight` → 保存 `saveSleep`。[引継ぎ試験](../tests/f4-v126-persistent-sleep-template.test.cjs)|イベント削除時の共通テンプレート、BOX変更、経過済みの夜を確認|
@@ -98,6 +99,23 @@
 - [package.json](../package.json) の `npm run check` は公開入力検証後に `tests/*.test.cjs` を実行。単体例は `node --test tests/maintenance26.test.cjs`。UI回復は[Node起動元](../tests/e7-ui01-proposal.test.cjs) → [Chromium](../tests/preview_browser_ui01_recovery.py) の `markers`。BOX・UNDOごとに最後の通過点を確認。保存・SWは隔離する。
 - F6の旧資産と[F2画面試験](../tests/f2-pre-f3-browser.test.cjs) → [旧版対照](../tests/preview_browser_f2_pre_f3.py)にはGit履歴が必要。[保守19](../tests/maintenance19.py)・[更新](../tests/ui01_update.py)（旧版履歴が必要）・[競合](../tests/ui01_races.py)は別実行。[独立期待値](../tests/f13-oracle.cjs)・[旧作戦例](../tests/fixtures/v158-v196-plans.json)は補助資料。
 - [正式CI](../.github/workflows/ci.yml)は[ci-scope](../scripts/ci-scope.mjs)が判定。development 直下の許可名Markdown追加・変更だけで差分・履歴・参照条件等を満たす場合は docs。製品・試験・開発スクリプト変更や判定不能時は full（`npm run check`）。限定実行で正式CIを代替しない。
+
+## 週間と途中再開の変更点
+
+- Worker の提案用 p は入出力境界の添字。canonicalSearch は探索中だけ順序を固定し、rosterKeys は抽選を個体・回収点・用途・発動回に対応させる。台帳の本人同定は identities と sameLedger で行う。
+- 鍋拡張（個）と料理チャンス（％ポイント）は readSkills・readSkillOrigins → F5 openingSkillState の observed で項目別に適用を判断。updates の null は系列維持、0 は明示値。連結時は [elapsed](../f4/f4-energy-anchor.js) で観測時点まで再生して適用。連結不能時は同じ起点の投影を cookingStart に渡す。週初の openingSeed を現在値として再利用しない。[引継ぎ試験](../tests/f3-cooking-anchor.test.cjs) で調理直後と旧作戦、実績0と自動を照合。
+- 起点は UTC ミリ秒。稼働の端数 ms と未回収 helps は個体別。決済後の再開、直前案の固定献立、採用時の残期間予測を分ける。過去不明時の100・空所持は仮定。食事回復なし、控え据置。人数不足は INSUFFICIENT_FILLERS、探索失敗は LINK_CONTRAST_INCOMPLETE と区別。
+- 正規の旧予測を保存したまま、採用1案だけ individualForecast v1 を付ける。before と energy は区分別の未丸め過去・残り。所持の単位は個数。旧方式へ戻るときはその予測一式を使い、注意は確認時だけ判定する。期間変更時は breakfastAdjustment と旧 energySummary の検査も残す。新たな依存は Worker と SW の両方を確認。
+
+### 効果の定義と追跡
+
+- [F1](../f1/f1-c-skill-values-v1.js) の `TABLES`・`recoveryPoints`・`isPartner` を正本にする。つきのひかりは自己回復表を共有し、追加対象を自己回復前に抽選。マイナスは鍋と回復を独立に上限処理する。[個体別計算](../f4/f4-energy-state.js) の `prepare` で対応範囲、`targets` で同席と対象、`settle` で補正と上限を判定。`traits` と `rosterKeys` はミント欠落を計算上だけ未使用に揃える。
+- [M1](../f4/f4-m1-lite-energy-v128.js) の `forecastDraw` が食材候補・単量・確率を供給する。きょううんは `drawFood` が残り区間で食材なしを返す。`cast` で単量を再び確率倍しない。`takeTeamHelpFood` で所持制限、`meal` で料理を確認。予定料理を作れなければその料理の加点・消費なし。
+- `compound` は抽選済みの1発を `grant` に渡す。ビルドアップの食材とマジカルフレイムの鍋を再加算しない。[回収](../f4/f4-collection-v197.js) の `advanceZone`・`zonePrice`・`reprice` はサイコブレイク後の単価、`disguise` は初回成功分。`collect` は同じ回収での変更前に単価を確定する。
+- [週間比較](../f4/f4-week-comparison.js) の `choose` は確定過去を除外。再生に必要な個体は `schedule` で検査する。手持ちのみは件数、他候補は見送り、現在案と重要連携の比較不能は `CURRENT_UNSUPPORTED` と `LINK_CONTRAST_INCOMPLETE` を区別。`KEEP_CURRENT` は個体別比較で元案を選んだ結果。
+- [再開](../f4/f4-energy-anchor.js) の `projectedFlow` は既存の投影をID変換し、`elapsed` は新規実績を観測時点で反映。`checkpoint` は12系列別に `zone`（0.1%単位、最大240）と `unknown`、actors の任意末尾に未成功確率と未回収単価加重和を保存。初回成功の履歴不明時は翌朝まで追加分を見込まない。交代や再提案では初期化しない。
+- 作戦確認だけで `selectedOmissions` が現在以降の採用枠を確認し、`reviewMessages` が `selectedForecast` の評価対象を除外。未発動・上限は未対応と区別。追加発動のみ未反映、コピー2技の統合、夜間限定、同席条件を確認する。履歴から現在のBOXへ遡らず、採用後はスキル注意を描画しない。イベント同意は別扱い。
+- [選択試験](GAME_UPDATE_CHECKLIST.md#作戦の選択試験)を参照。新しいブラウザ依存を加える時は画面・Worker・SW・[試験ローダー](../tests/strategy-host.cjs)を同時に確認。配信世代を変える時は更新試験の直前版の固定履歴と新規導入の資産数・実体を確認する。
 
 ## 索引の保守
 

@@ -13,14 +13,29 @@
 |02 食材・認識・在庫|[マスター](../app/e7-master-v122.js) `ingredients`・`strength`、[E1](../app/e7-e1-core-v84.js) `cleanInventoryValues`|F3生産・備蓄、F4読取・時系列・名簿・予約、F1平均、U2、[特徴量](../app/e7-stock-features.json)、画像・SW|[横断](../tests/game-spec-consistency.test.cjs)・[準備画面](../tests/f3-prep-browser.test.cjs)・[認識](../tests/stock-recognition.test.cjs)|旧19種の欠落許可はナッツだけ。次の追加時は旧20種を別途判断。読取時無書込|
 |03 種族・衣装|[F1合法性](../f1/f1-b-legal-build-v2.js) `ADDITIONAL_FAMILIES`、[簡易表](../app/e7-species-v59.js) `species`|進化、画像、表示数量、基礎率、名簿・資格|[形態](../tests/maintenance37.test.cjs)・[数量](../tests/e7-v79-ingredient-display.test.cjs)|初期固定原典、年度別名、特殊食材と未知枠を区別|
 |04 個体・BOX|[U4](../app/U4_Box_Preview_20261109_v50_E7.html) `boxKeys`、[CSV](../app/e7-box-csv-v50.js) `fields`|設定・実保存、解放、リボン、ミント、台帳・復元|[CSV](../tests/e7-box-csv-v50.test.cjs)・[合法構成](../tests/f1-b-legal-build-v2.test.cjs)|辞書と合法な選択肢、外枠と種別上限、同種別個体|
-|05 スキル・特殊能力|[スキル値](../f1/f1-c-skill-values-v1.js) `skillValue`、[回収](../f4/f4-collection-v197.js) `directSkills`|発動順・同席、F3、F4探索・再生、F5、注意表示|[効果](../tests/maintenance39.test.cjs)・[ストック](../tests/f13-stock.test.cjs)|対象外・参考値・実エナジー・未確認を明示。コピーや悪夢の部分評価を保持|
+|05 スキル・特殊能力|[スキル値](../f1/f1-c-skill-values-v1.js) `skillValue`、[回収](../f4/f4-collection-v197.js) `directSkills`、[個体別](../f4/f4-energy-state.js) `targets`・`cast` と F1 の `teamHelpYield`|発動順・同席、F3、F4探索・再生、F5、注意表示|[効果](../tests/maintenance39.test.cjs)・[ストック](../tests/f13-stock.test.cjs)・[同一受取人](../tests/f4-energy-state.test.cjs)|対象外・参考値・実エナジー・未確認を明示。個体別の悪夢消耗・はどう同一対象と旧予測の注意を区別。コピーの対象名・重複も確認|
 |06 島・EX・きのみ|[M1](../f4/f4-m1-lite-energy-v128.js) `AREA_FIELDS`・`EX_FIELDS`、[F4](../f4/f4-c-auto-v112.js) `FIXED`|タイプ、名簿、U3・U4、設定、F3鍋、F5|[EX](../tests/m5-ex-fields-v164.test.cjs)・[F3整合](../tests/f3-m3-v131-event-alignment.test.cjs)|地域ID順、主枠、ランダム枠、イベント指定を別に確認|
 |07 イベント|[F2](../app/e7-f2-event-catalog-v1.js) `MULTIPLIERS`・`ADDITIONS`、M1 `inspectEvent`|取得・最終有効データ・組込例、U3確定、期間と対象、提案・警告|[出典と統合](../tests/f2-event-source-integration.test.cjs)・[画面](../tests/phase5-browser.test.cjs)|取込可能と計算可能を分ける。期間外・未評価・別所有者|
-|08 上限・初期値・安全限界|[設定](../app/e7-settings-v56.js) `validPlayer`、[保存](../f4/f4-c-real-storage-v112.js) `skillLimits`・`PREPARATION_SKILLS`|入力、提案成立、鍋補正、実績期限、削除・復元|[保存](../tests/f4-c-v112-integrated-auto-storage.test.cjs)・[削除](../tests/e7-v71-calendar-delete.test.cjs)|既定値・上限・自動の空欄・明示ゼロを区別。形式上の安全限界は独立|
+|08 上限・初期値・安全限界|[設定](../app/e7-settings-v56.js) `validPlayer`、[保存](../f4/f4-c-real-storage-v112.js) `skillLimits`・`PREPARATION_SKILLS`|入力、提案成立、鍋補正、実績期限、削除・復元|[保存](../tests/f4-c-v112-integrated-auto-storage.test.cjs)・[削除](../tests/e7-v71-calendar-delete.test.cjs)|既定値・上限・自動の空欄・明示ゼロを区別。[調理補正の引継ぎ](../tests/f3-cooking-anchor.test.cjs) で同じ観測の再使用、更新、旧作戦の現在値を確認。形式上の安全限界は独立|
 |09 時計・週境界|[ゲーム週](../f4/f4-b-game-week-v1.js) `build`・`collectionOffsets`、E1 `phaseForEvent`|F2期間、回収、食事、F5起点、画面復帰|[回収](../tests/maintenance19.test.cjs)・[週途中](../tests/f5-midweek-v119.test.cjs)|JSTの週替り、食事と交代、深夜、表示専用の最終夜|
-|10 編成・げんき・評価|[編成方針](../f4/f4-c-healer-policy-v100.js) `validate`、[順位](../f4/f4-c-item-aware-rank-v101.js) `rank`|回復・睡眠・交代、主副、固定席、最終再計算、手動保存|[主副](../tests/f4-f5-v175-healer-priority.test.cjs)・[改善](../tests/maintenance32.test.cjs)|探索幅・同点規則・数値誤差は別管理。確定過去を維持|
+|10 編成・げんき・評価|[編成方針](../f4/f4-c-healer-policy-v100.js) `validate`、[順位](../f4/f4-c-item-aware-rank-v101.js) `rank`、[週間比較](../f4/f4-week-comparison.js) `choose`・`risk`|回復・睡眠・交代、主副、固定席、最終再計算、手動保存|[主副](../tests/f4-f5-v175-healer-priority.test.cjs)・[改善](../tests/maintenance32.test.cjs)・[個体別](../tests/f4-energy-state.test.cjs)|[再開](../f4/f4-energy-anchor.js) と [統合試験](../tests/f3-integration.test.cjs) を確認。並べ替え・100境界・不能枠と、下記の選択試験を使う。時系列・抽選・系列数の変更時は添付の版と旧予測への切替、Worker・SW依存も確認|
 |11 保存・移行|保存 `checkedPlans`・`commitLocal`、設定 `parseBackup`、[F5](../f5/f5-midweek-v119.js) `adopt`|E1、旧作戦、UNDO、別タブ、CSV、イベント削除|[復元](../tests/e7-v56-browser.test.cjs)・[回復](../tests/e7-ui01-proposal.test.cjs)|親省略と親なし、破損保護と厳格復元、拒否時無書込・逆順巻戻し|
 |12 画面・配信|[ルート](../index.html) `application-version`、[SW](../e7-sw-v50.js) `FILES`・`CACHE`|U2・U3・U4、提案・認識Worker、画像、実行世代、更新と復帰|[公開入力](../scripts/verify-publication.mjs)・[オフライン](../tests/e7-m5-offline-fetch.test.cjs)・[Worker](../tests/maintenance26.test.cjs)|公開版・実行世代・保存互換を分離。旧版の実更新は履歴が必要|
+
+## 作戦の選択試験
+
+[実装経路](CODE_MAP.md#効果の定義と追跡)で変更した効果と共有先を特定し、リポジトリ直下で該当行を選ぶ。軽微な変更での一律実行は不要。全回帰は `npm run check`。履歴を使う検査は通常の全履歴checkoutで行う。
+
+|変更|コマンドと見る点|
+|---|---|
+|回復・消耗、ミント、主副|`node --test tests/f4-energy-state.test.cjs tests/f3-integration.test.cjs` で自然減少、睡眠、同一個体、分割・除外、条件付き見送りを確認|
+|抽選・複合・選出|`node --test tests/strategy-effects.test.cjs` で区間直前・一致・直後、空き、他抽選への影響、同席、上限、単価、交代と4編成の12系列を確認。`first` は固定発動の境界専用|
+|確認時の注意|`node --test tests/maintenance37.test.cjs` でフォーム・ミュウ・両コピー・対象期間。`python3 -B tests/strategy_browser.py notes alerts event` で未反映・重複・同意を実画面で確認|
+|料理・再開・保存|`node --test tests/f3-cooking-anchor.test.cjs` で下記の実画面と連続状態を照合。朝食1回、残期間、各区分を合算後に丸める順序、旧予測保護を確認|
+|画面を絞る|`python3 -B tests/strategy_browser.py A B C` は週間・途中初回・旧作戦。末尾は `zone rolling combo` で実績0と自動・複合、`heal warn` で回復とミント、`race offline speed` で応答・競合・配信・負荷。1群でも可。CはGit履歴が必要|
+|世代・更新|`node --test tests/f6-release-browser.test.cjs tests/e7-m5-offline-fetch.test.cjs` と `node scripts/verify-publication.mjs`。履歴に直前世代を固定し、待機・再起動・オフライン・不一致拒否を確認|
+
+ブラウザ試験は合成BOX、固定JST、隔離したローカル配信を使う。同時刻の対照だけ準備値を変更してボタンを再表示する。選択群のID・件数、前後の生値と期待式、実績0と自動、該当しない条件を記録する。未実行・予期しないskipは合格に数えない。
 
 ## 確認と引継ぎ
 

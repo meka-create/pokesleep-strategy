@@ -18,6 +18,16 @@
  const ZONE='Berry Zone (Psystrike)',DISGUISE='Berry Burst (Disguise)';
  const BULK='Cooking Assist S (Bulk Up)',FIRE='Cooking Advance S (Mystical Fire)';
  const compoundPoints=level=>[1,2,2,3,3,4,5][level-1];
+ // M43-F4-R1 §3. Minus points are not pot capacity. Moonlight uses
+ // Charge Energy's base, including the second roll (not Cheer).
+ const MINUS='Cooking Power-Up S (Minus)';
+ const minusRecovery=Object.freeze([8,10,13,17,23,30,35]);
+ const isPartner=code=>code===PLUS||code===MINUS;
+ function recoveryPoints(code,level,effect){
+  if(code===MINUS)return minusRecovery[level-1];
+  if(code===MOON)return TABLES['Charge Energy S'][level-1];
+  return effect.value;
+ }
  const zoneStep=level=>[6,8,10,12,16,20][level-1];
  const TABLES=Object.freeze({
   [ZONE]:[1408,2002,2762,3813,5264,7274],
@@ -29,7 +39,7 @@
   [NUZZLE]:[9,12,16,20,27,35],
   [AURA]:[200,285,393,542,748,1033,1501,2042],
   [PLUS]:[5,7,9,11,13,16,18],
-  'Cooking Power-Up S (Minus)':[5,7,9,12,16,20,24],
+  [MINUS]:[5,7,9,12,16,20,24],
   'Ingredient Draw S (Super Luck)':[5,6,8,11,13,16,18],
   'Ingredient Draw S (Hyper Cutter)':[5,6,8,11,13,16,18],
   'Charge Strength S':[400,569,785,1083,1496,2066,3212],
@@ -64,7 +74,7 @@
   [BULK]:'INGREDIENT_ITEMS',[FIRE]:'POT_CAPACITY_DELTA',[DISGUISE]:'BERRIES',
   [LUNAR]:'TEAM_ENERGY_POINTS_EACH',[COVER]:'EXTRA_HELPS',
   [NUZZLE]:'TARGET_ENERGY_POINTS',[PLUS]:'INGREDIENT_ITEMS',
-  'Cooking Power-Up S (Minus)':'POT_CAPACITY_DELTA',
+  [MINUS]:'POT_CAPACITY_DELTA',
   'Ingredient Draw S (Super Luck)':'INGREDIENT_ITEMS',
   'Ingredient Draw S (Hyper Cutter)':'INGREDIENT_ITEMS',
   'Charge Energy S':'SELF_ENERGY_POINTS',
@@ -385,19 +395,27 @@
  function teamHelpYield(team,stocks,detail=null,berryOnly=false){
   if(!stocks?.some(s=>s.count>0)||team.length!==5||!legalSpecialTeam(team))return null;
   let everyone=0,totalPulse=0;
+  const targeted=new Map();
   const excluded=new Map();
-  for(const {actor,count} of stocks){
+  for(const {actor,count,recipients} of stocks){
    const quantity=teamHelpQuantity(actor,team);
    if(!quantity||count<=0||!team.some(member=>member.id===actor.id))continue;
    const helps=quantity*count;
    if(actor.skillCode==='Energizing Cheer S (Heal Pulse)'){
+    // An individual simulation supplies the exact pair for this cast.
+    if(recipients){
+     if(recipients.length!==2||new Set(recipients).size!==2||
+      recipients.some(id=>!team.some(p=>p.id===id)))throw Error('INVALID_PULSE_PAIR');
+     for(const id of recipients)targeted.set(id,(targeted.get(id)||0)+helps);
+     continue;
+    }
     // Under the fixed-energy model, two distinct teammates are equally
     // likely among the other four (reference optimizer).
     totalPulse+=helps/2;
     excluded.set(actor.id,(excluded.get(actor.id)||0)+helps/2);
    }else everyone+=actor.skillCode===COVER||actor.skillCode==='Extra Helpful S'?helps/team.length:helps;
   }
-  if(!everyone&&!totalPulse)return null;
+  if(!everyone&&!totalPulse&&!targeted.size)return null;
   const helpers=team.filter(p=>p.helpingBonus).length;
   const food={};
   let berry=0;
@@ -414,7 +432,7 @@
    const rate=member.ratesByTeammateBonus[helpers-Number(Boolean(member.helpingBonus))];
    // Heal Pulse keeps its existing regular-help yield. Share the 999
    // extra-item limit proportionally even when both kinds are present.
-   const pulse=totalPulse-(excluded.get(member.id)||0);
+   const pulse=(targeted.get(member.id)||0)+totalPulse-(excluded.get(member.id)||0);
    const extra=rate.baseYield??rate;
    const items=everyone*itemsPerHelp(extra)+pulse*itemsPerHelp(rate);
    if(detail)detail.push([items,everyone*extra.berryEnergyPerHelp+pulse*rate.berryEnergyPerHelp]);
@@ -504,7 +522,7 @@
   return total;
  }
  return Object.freeze({dualRole,teamRecovery,trials,bonusReference,TABLES,HELP_BOOST,RANDOM_CHARGE,CONTEXTUAL,maxLevel,
-  ZONE,DISGUISE,FIRE,BULK,zoneStep,compoundPoints,
+  MOON,NUZZLE,MINUS,isPartner,recoveryPoints,ZONE,DISGUISE,FIRE,BULK,zoneStep,compoundPoints,
   isIngredientMagnet,averageIngredientEnergy,ingredientMagnetReference,
   randomStrength,skillValue,isBurst,berryBurstEnergy,linkPairs,linkTeams,usesTeamHelps,legalSpecialTeam,teamHelpQuantity,
   stockDistribution,combineStock,appendStock,windowStock,teamHelpCastCount,teamHelpPending,teamHelpYield,takeTeamHelpFood,settleTeamHelp});

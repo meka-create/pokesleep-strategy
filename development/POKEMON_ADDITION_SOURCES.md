@@ -31,12 +31,15 @@
 3. `f4/f4-m1-lite-energy-v128.js` の `withEvent` でイベント・EX・料理、`f4/f4-collection-v197.js` の `project/step/valid` で回収間隔・満杯・睡眠・経過検算を確認。`app/e7-proposal-worker.js` と画面で同じ定義を使うか調べる。
 4. `f4/f4-c-real-storage-v112.js` の `ability/boxBasis`、`app/e7-f4c-integrated-v112.js` の `drawAdopted/changedInputs`、`f5/f5-midweek-v119.js` の `elapsedPart/openingSkillState` で保存値と現在参照値を分ける。
 
+5. [個体別の経路](CODE_MAP.md#効果の定義と追跡)で、主効果と副効果に別々の出典を付ける。`MainSkill.ts` はレベル値、`Team/Skill` は対象・同席・適用順の確認先。回復は `ChargeEnergySMoonlight`、`EnergizingCheer`、`EnergizingCheerNuzzleSkill`、`CookingPowerUpMinus` を確認し、F1の `recoveryPoints`・`isPartner` と計算側の性格補正・上限・夜間消耗を分ける。きょううんは `IngredientDrawSuperLuck` の抽選区間と `forecastDraw` → `drawFood` → 所持制限を突合する。
+6. 作戦室で採用した近似（単体回復の最低群65%と全体35%、12系列など）は実ゲームの内部仕様と区別する。今回の採用基準は `MainSkill.ts` blob `353259baa62cb6fe3bbd6463cd5c427044443445` と対応するスキル別の処理。つきのひかりSL6は43と追加50%、きょううんは4種各0.215と食材なし0.14。変更時は原典を再固定する。`choose`、`checkpoint`、`selectedForecast`、`reviewMessages` と[該当試験](GAME_UPDATE_CHECKLIST.md#作戦の選択試験)まで追う。
+
 ## 調整の切り分け
 
 公式告知の対象・適用日時と、該当変更commit・必要な親commitのblobを照合し、対象フィールドだけを比較する。過去の個別調整を追い、初期固定値と最新版の全差分から、過去の別調整・誤記訂正・上流独自の推定更新を除く。
 
 - 上流未反映でも公式確定値は対象・単位が一致すれば採用可。公式倍率は直前のゲーム値、基準量、丸めが確定した場合に一度だけ適用する。
-- 推定値は既承認の近似に収まり影響を説明できる場合に限り、推定と明記する。日時・条件・丸めを揃えても重大な不一致が残る場合は管理判断へ。根拠不足、null、unknown、先行仮値は保留し、0や他種の数値で埋めない。
+- 推定値は既承認の近似に収まり影響を説明できる場合に限り、推定と明記する。日時・条件・丸めを揃えても重大な不一致が残る場合は管理判断へ。既存の明示規則（例として計算時だけミント欠落を未使用扱い）を除き、根拠不足、null、unknown、先行仮値は保留し、0や他種の数値で埋めない。
 
 ## 案件記録欄
 

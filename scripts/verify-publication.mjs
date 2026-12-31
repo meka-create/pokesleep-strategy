@@ -118,10 +118,17 @@ for (const [,src] of entry.matchAll(/<script\s+[^>]*src="([^"]+)"/g)) {
 }
 const proposalWorker = 'app/e7-proposal-worker.js';
 assert(precache.includes(proposalWorker));
-const imports = /importScripts\(([^)]+)\)/.exec(read(proposalWorker))[1];
-for (const [,path] of imports.matchAll(/'([^']+)'/g)) {
-  const asset = new URL(path, new URL(proposalWorker, root)).href;
-  assert(precache.some(file => new URL(file, root).href === asset), path);
+// Include lazy imports too. Refuse unrecognized arguments instead of
+// silently checking only the initial importScripts call.
+const scripts = [...read(proposalWorker).matchAll(/\bimportScripts\s*\(([^)]*)\)/g)];
+assert(scripts.length, 'proposal Worker imports missing');
+for (const [,args] of scripts) {
+  for (const item of args.split(',')) {
+    const literal = /^\s*(['"])([^'"]+)\1\s*$/.exec(item);
+    assert(literal, 'unresolved proposal Worker dependency: ' + item);
+    const asset = new URL(literal[2], new URL(proposalWorker, root)).href;
+    assert(precache.some(file => new URL(file, root).href === asset), literal[2]);
+  }
 }
 for (const icon of manifest.icons) assert(precache.includes(icon.src.split('?')[0]), icon.src);
 console.log(release + ' publication inputs verified, ' + precache.length + ' PWA assets');

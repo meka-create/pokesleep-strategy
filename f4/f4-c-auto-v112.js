@@ -722,7 +722,16 @@
    fallbackReason:healers.length<2?'TWO_QUALIFIED_HEALERS_REQUIRED':'HEALER_PAIR_RECOVERY_INSUFFICIENT'}:
    {error:'HEALER_PAIR_RECOVERY_INSUFFICIENT'};
  }
+ // Canonical search indices keep legacy beam ties, pair limits and night
+ // selection independent of import order. Restore original indices at API exit.
  function propose(ctx,options={},deps={}){
+  if(!options.individualWeek||!globalThis.PokeEnergyState||!Array.isArray(ctx?.privateBoxRows))
+   return search(ctx,options,deps);
+  try{
+   return globalThis.PokeEnergyState.canonicalSearch(ctx,options,(c,o)=>search(c,o,deps));
+  }catch(_){return fail('INVALID_INTEGRATED_PROPOSAL_INPUT');}
+ }
+ function search(ctx,options={},deps={}){
   try{
    if(ctx?.status!=='CONTEXT_READY'||ctx.clock?.status!=='TIMELINE_READY'||
     ctx.clock.windowCount!==29||ctx.clock.phase!=='BEFORE')
@@ -950,6 +959,24 @@
      if(win.solo)one=win;else two=win;
     }
    }
+   // Internal opt-in only. Leave the normal UI and legacy forecast fields untouched.
+   let individualWeek;
+   if(options.individualWeek===true){
+    try{
+     if(!m1||!replayWeek||!globalThis.PokeWeekComparison)throw Error('WEEK_DEPENDENCIES');
+     const compared=globalThis.PokeWeekComparison.choose({
+      input,ctx,deps,win,group:[...soloGroup,...pairGroup],replay:replayWeek,
+      rank:(r,e)=>{
+       if(!e.solo)return rankingScore(r,e.pair,profileMap,deps.skillValues);
+       const recovery=plannedDaytimeRecovery(r.slots,profileMap,windowHours,deps.skillValues,e.solo);
+       return recovery===null?null:{score:comparisonEnergy(r),recoveryProxyPoints:recovery,coverage:1};
+      }
+     });
+     win=compared.selection;individualWeek=compared.forecast;
+    }catch(error){
+     individualWeek={method:'current',reason:error.message};
+    }
+   }
    const {strategyComparison}=win;
    nights=win.selectedNights;
    const healerComparison=found.solo.length?{
@@ -981,13 +1008,14 @@
      night.team.join('|')!==nightIds(nights[day]).join('|'))
      return fail('DAYTIME_HEALER_OR_SLEEP_POLICY');
    }
-   return Object.freeze({status:'PROVISIONAL',generation:'v215/2',
+   return Object.freeze({status:'PROVISIONAL',generation:'v216/2',
     stage:'F4_C_INTEGRATED_V112',eventId:ctx.eventId,weekStart:ctx.weekStart,
     sourceCommit:prepared.sourceCommit,
     conditionRevision:ctx.conditionRevision,inventoryRevision:ctx.inventoryRevision,
     planningBasis:JSON.stringify([ctx.fields,ctx.player,ctx.savedBerrySetup??null,ctx.autoSleep,null,
   ...(ctx.preparationSkillBasis?[ctx.preparationSkillBasis]:ctx.openingPotExtra?[ctx.openingPotExtra]:[])]),
     openingSeed:[input.openingPotExtra??0,input.openingTastyExtra??0],
+    ...(individualWeek?{individualWeek}:{}),
     selectedPrimary:win.pair[0],selectedSecondary:win.pair[1],
     candidatePairsChecked:found.shortlist.length+found.solo.length,
     ...(strategyComparison?{strategyComparison}:{}),
@@ -1019,6 +1047,6 @@
      '20食材/81料理の限定探索。主副ヒーラーのきのみと回復を含む参考シナリオ'});
   }catch(_){return fail('INVALID_INTEGRATED_PROPOSAL_INPUT');}
  }
- return Object.freeze({generation:'v215/2',favorites,propose,rankingScore,selectNight,
+ return Object.freeze({generation:'v216/2',favorites,propose,rankingScore,selectNight,
   prepareHealers,remainingPeriods,selectHealerAlternative,rolePool,assessHealer,healerPairQuality,collectPair,shortlistHealerPairs,soloHealerCandidates,plannedDaytimeRecovery,improve});
 });

@@ -257,7 +257,61 @@
    remaining:remainingKnown&&validEnergy(remaining)?remaining:null};
  }
  // Display only. The adoption check still compares the remaining horizon.
+ // Resolve once against the proposal's verified Box, never the current Box at redraw.
+ const omittedSkills=new Map([
+  ['Skillful Help S','おてつだいカバーによる追加のスキル発動は予測エナジーに含みません。'],
+  ['Energizing Cheer S (Nuzzle)','ほっぺすりすりによるげんき回復と追加のスキル発動は予測に含みません。'],
+  ['Cooking Power-Up S (Minus)','マイナスによる味方のげんき回復は予測に含みません。'],
+  ['Charge Energy S (Moonlight)','つきのひかりによるげんき回復は予測に含みません。'],
+  ['Charge Strength S (Stockpile)','たくわえるの効果は予測に含みません。'],
+  ['Metronome','ゆびをふるの効果は予測に含みません。'],
+  ['Skill Copy (Transform)','へんしんはエナジーチャージのコピーのみを予測しています。'],
+  ['Skill Copy (Mimic)','ものまねはエナジーチャージのコピーのみを予測しています。'],
+  ['darkrai','ダークライによる味方のげんき低下は予測に含みません。']
+ ]);
+ // Review only. Evidence of evaluation is independent of proc count and caps.
+ function reviewMessages(reviewCodes,effects,values){
+  const {MOON,MINUS,NUZZLE}=values;
+  const coveredBy=new Map([[MOON,'moon'],[MINUS,'minus'],['darkrai','drain']]);
+  const messages=[];
+  const codes=[...new Set(reviewCodes)].filter(code=>!effects.includes(coveredBy.get(code)));
+  const bothCopies=codes.includes('Skill Copy (Transform)')&&codes.includes('Skill Copy (Mimic)');
+  for(const code of codes){
+   if(bothCopies&&code==='Skill Copy (Mimic)')continue;
+   const message=bothCopies&&code==='Skill Copy (Transform)'?
+    'へんしん・ものまねはエナジーチャージのコピーのみを予測しています。':
+     code===NUZZLE&&effects.includes('nuzzle')?
+     'ほっぺすりすりによる追加のスキル発動は予測エナジーに含みません。':omittedSkills.get(code);
+   if(message)messages.push(message);
+  }
+  return messages;
+ }
+ function selectedOmissions(slots,rows,snapshot,legal,values){
+  const selected=new Map(),codes=new Set();
+  function skill(id){
+   if(selected.has(id))return selected.get(id);
+   const row=rows[Number(id.slice(1))],name=legal.speciesName(row?.pokemon);
+   const form=legal.additionalForm(name)||snapshot.targets.find(t=>t.name===name);
+   const code=name==='ダークライ'?'darkrai':name==='ミュウ'?
+    legal.mewSelection(row?.mainSkill,snapshot.dictionaries):form?.sourceProfile.mainSkill;
+   selected.set(id,code);
+   return code;
+  }
+  for(const slot of slots){
+   if(slot.windowPhase==='PAST_FORECAST_ONLY'||
+      (slot.windowPhase==='ACTIVE_REMAINDER'&&!(slot.remainingHours>0)))continue;
+   const team=slot.team.map(skill);
+   for(const code of team){
+    if(code==='darkrai'&&slot.slot!=='sleep')continue;
+    if(code===values.MINUS&&team.filter(values.isPartner).length<2)continue;
+    codes.add(code);
+   }
+  }
+  return [...omittedSkills.keys()].filter(code=>codes.has(code));
+ }
  function displayEnergy(plan){
+  const x=globalThis.PokeF4CRealStoreV112?.selectedForecast?.(plan);
+  if(x)return {period:x.period,values:plus(x.before,x.energy),individual:true,approximate:x.approximate};
   const slots=plan?.slots,{weekly,remaining}=energySummary(slots,plan);
   if(weekly)return {period:'週間',values:weekly};
   if(plan?.kind!=='F5_PARTIAL_PLAN_V119'&&plan?.stage!=='F5_REMAINING_V119')
@@ -419,7 +473,11 @@
   const expectedPot=[...potOdds].reduce((n,[value,mass])=>n+value*mass,0);
   const expectedTasty=tasty.tastyDistribution.reduce((n,mass,value)=>n+value*mass,0);
   const mode=(manual,origin)=>manual?'MANUAL':origin||from<anchor?'AUTO_PROJECTED':'AUTO_BASELINE';
-  return {flow,tasty,potOdds,openingSeed,expectedPot,expectedTasty,from:new Date(Math.min(anchor,from)).toISOString(),
+  // Share the decision made by observed(), not the original text fields.
+  // null preserves that member of each simulated pair. Zero is an observation.
+  const updates={pot,chance,potFrom,tastyFrom,
+   repeat:!!state&&Date.parse(old[anchorIndex]?.mealAt)===anchor&&prior.anchorIndex===anchorIndex};
+  return {flow,tasty,potOdds,openingSeed,expectedPot,expectedTasty,updates,from:new Date(Math.min(anchor,from)).toISOString(),
    summary:{pot:{mode:mode(potManual,potSeed),expected:expectedPot},
     tasty:{mode:mode(tastyManual,tastySeed),expected:expectedTasty}}};
  }
@@ -600,6 +658,18 @@
  }
  const proposalEnergy=value=>Math.round(value*1000)/1000;
  function reference(ctx,previous,identity,deps={}){
+  if(!deps.individualWeek||!globalThis.PokeEnergyState||!identity?.ids)return remaining(ctx,previous,identity,deps);
+  try{
+   return globalThis.PokeEnergyState.canonicalSearch({...ctx,excludedIndices:identity.excludedIndices},deps,(c,d,order,inverse)=>{
+    if(!order)return remaining(c,previous,identity,d);
+    const ids=order.map(i=>identity.ids[i]);
+    const mapped={...identity,ids,byId:new Map(ids.map((id,i)=>[id,i])),excludedIndices:c.excludedIndices};
+    const fixed=previous&&{...previous,slots:previous.slots.map(w=>({...w,teamIndices:w.teamIndices.map(i=>inverse.get(i))}))};
+    return remaining(c,fixed,mapped,d);
+   });
+  }catch(_){return fail('F5_REFERENCE_INPUT_OR_MODEL_INVALID');}
+ }
+ function remaining(ctx,previous,identity,deps={}){
   try{
    const initial=deps.initial===true;
    if(ctx?.status!=='CONTEXT_READY'||ctx.clock?.phase!=='DURING'||
@@ -1085,6 +1155,30 @@
      if(best.soloOption)one=best;else two=best;
     }
    }
+   let individualWeek;
+   if(optimize&&deps.individualWeek){
+    try{
+     const input={profiles:liveProfiles,automaticProfiles:automatic,recipes:deps.recipes,
+      initialInventory:inventory,potCapacity:effectivePot,bagCapacity:player.bag,camp:ctx.fields.camp,
+      fieldBonus,m1Event:event,extraFoodStrength:deps.master.strength,
+      // openingSeed belongs to the original plan. Only a first proposal
+      // starts from it. Later windows receive a checkpoint or projected odds.
+      openingPotExtra:initial?opening.openingSeed[0]:0,openingTastyExtra:initial?opening.openingSeed[1]:0,
+      nightTeams:Array.from({length:7},(_,day)=>futureNights.get(day))};
+     const compared=globalThis.PokeEnergyAnchor.compare({input,ctx:{...ctx,clock,excludedIndices:identity.excludedIndices},
+      deps,opening,old,identity,saved:savedPlan,initial,index:anchorIndex,at:anchor,early:keepMark,best,
+      // A changed team may lose a planned meal. Establish the actual
+      // menu with the existing pressure replay before freezing it for all seeds.
+      others:[...possibilities,...soloPossibilities],replay:slots=>search(null,{slots,pressure:true})[0],
+      rank:(path,e)=>{
+       if(!e.solo)return deps.auto.rankingScore({energyExpected:path.energy,bonusReference:path.bonusReference,
+        ingredientMagnetReferenceExpected:path.magnetReference},e.pair,profileMap,deps.skillValues);
+       const recovery=deps.auto.plannedDaytimeRecovery(path.slots,profileMap,newlyPlannedHours,deps.skillValues,e.solo);
+       return recovery===null?null:{score:comparison(path),recoveryProxyPoints:recovery};
+      }});
+     best=compared.best;individualWeek=compared.forecast;
+    }catch(error){individualWeek={method:'current',reason:error.message};}
+   }
    const {strategyComparison}=best;
    const modeSummary=x=>x?{energy:Math.round(x.winner.energy*1000)/1000,
     recovery:deps.auto.plannedDaytimeRecovery(x.winner.slots,profileMap,newlyPlannedHours,
@@ -1097,7 +1191,7 @@
    const eventOmissions=event?.unmodeled??[];
    const priorEventOmissions=inheritedOmissions(previous);
    return Object.freeze({
-    status:'PROVISIONAL',generation:'v215/2',stage:'F5_REMAINING_V119',weekStart:ctx.weekStart,
+    status:'PROVISIONAL',generation:'v216/2',stage:'F5_REMAINING_V119',weekStart:ctx.weekStart,
     eventId:ctx.eventId,sourceCommit:roster.sourceCommit,
     conditionRevision:ctx.conditionRevision,inventoryRevision:ctx.inventoryRevision,
     inventorySavedAt:ctx.inventorySavedAt,planningBasis:basis(ctx),
@@ -1114,7 +1208,7 @@
     ...(breakfastUsed&&{breakfastUse:{snapshot:stockSignature(ctx.inventoryValues),used:breakfastUsed,
      checksum:breakfastChecksum(breakfastUsed)}}),
 
-    selectedPrimary:best.primary,selectedSecondary:best.secondary,
+    ...(individualWeek?{individualWeek}:{}),selectedPrimary:best.primary,selectedSecondary:best.secondary,
     openingSeed:opening?.openingSeed??[0,0],anchorEffects:best.winner.anchorEffects,
     expectedRemainingEnergy:proposalEnergy(best.winner.energy),
     ingredientMagnetReferenceExpected:proposalEnergy(best.winner.magnetReference),
@@ -1249,7 +1343,7 @@
     return fail('F5_PROPOSAL_CONTEXT_CHANGED');
    const freshness=anchorIssue(clock,Date.parse(proposal.inventorySavedAt));
    if(freshness)return fail(freshness.reason,freshness.inventoryIssue);
-   if(proposal.generation!=='v215/2'||store.generation!==proposal.generation)return fail('RELEASE_MISMATCH');
+   if(proposal.generation!=='v216/2'||store.generation!==proposal.generation)return fail('RELEASE_MISMATCH');
    if(proposal.initial===true&&breakfastStatus(ctx)!==proposal.breakfastStatus)
     return fail('F5_PROPOSAL_CONTEXT_CHANGED');
    const currentRoot=storage.getItem(oldKey(store,ctx));
@@ -1329,6 +1423,7 @@
     ...(identity.rows?store.displaySnapshot(slots,identity,baseline,proposal.anchorIndex,old):{})};
    collection.bindActors(slots,record.anchorIndex);
    record.collectionCheck=collection.planCheck(record);
+   if(!store.attachForecast(record,proposal,identity))return fail('F5_FORECAST_CHANGED');
    const issue=shape(record,clock,recipes,currentPartial===null&&currentRoot===null,old);
    if(issue)return fail('PROPOSED_'+issue);
    if(!baseline&&breakfastSlot(record)&&!breakfastAdjustment(record,ctx,recipes,ingredients)?.same)
@@ -1384,7 +1479,7 @@
    const target=key(ctx),rootKey=oldKey(store,ctx);
    const preview={getItem:k=>k===target?raw:storage.getItem(k)};
    const checked=read(preview,ctx,identity,sourceCommit,recipes,clock,store);
-   if(checked.status!=='ADOPTED')return fail(checked.reason||'F5_PROPOSAL_CONTEXT_CHANGED');
+   if(checked.status!=='ADOPTED'||!!store.selectedForecast(checked.plan)!==!!store.selectedForecast(proposal))return fail(checked.reason||'F5_PROPOSAL_CONTEXT_CHANGED');
    const writes=[[target,currentPartial,raw]];
    writes.push(...store.adoptionUndo(ctx,record));
    const guard=[[store.BOX_PENDING,null],[rootKey,currentRoot],['pokesleep-strategy-e7-box-v1',identity.boxRaw],[store.LEDGER,identity.ledgerRevision]];
@@ -1395,5 +1490,5 @@
    return checked;
   }catch(_){return fail('F5_ADOPTION_FAILED_WITHOUT_CONFIRMED_SAVE');}
  }
- return Object.freeze({generation:'v215/2',key,reference,read,adopt,shape,energySummary,displayEnergy,elapsedForecast,canConfirmBreakfast,anchorIssue,breakfastProof,matchesBreakfast});
+ return Object.freeze({generation:'v216/2',key,reference,read,adopt,shape,energySummary,displayEnergy,selectedOmissions,reviewMessages,elapsedForecast,canConfirmBreakfast,anchorIssue,breakfastProof,matchesBreakfast});
 });
