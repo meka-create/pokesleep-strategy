@@ -449,9 +449,14 @@ test('M38 costume backgrounds match the four approved transparent SVG originals'
  }));
  assert.deepEqual(actual,expected);
 });
+const codes=['Skillful Help S','Energizing Cheer S (Nuzzle)','Cooking Power-Up S (Minus)',
+  'Charge Energy S (Moonlight)','Charge Strength S (Stockpile)','Metronome',
+  'Skill Copy (Transform)','Skill Copy (Mimic)','darkrai'];
+const reviewSelection=(slots,rows,source,build)=>host.PokeF5MidweekV119.selectedOmissions(
+ slots,rows,source,build,host.PokeF1SkillValues);
+const reviewText=(codes,effects=[])=>Array.from(host.PokeF5MidweekV119.reviewMessages(codes,effects,host.PokeF1SkillValues));
 test('M38 review warnings use selected profiles once and ignore past and expired slots',()=>{
- const src=read('app/e7-f4c-integrated-v112.js');
- const get=vm.runInNewContext(src.slice(src.indexOf('const omittedSkills='),src.indexOf('function drawReview()'))+'selectedOmissions');
+ const get=reviewSelection;
  const rows=['マネネ','トゲキッス','ピィ','フワンテ','メタモン','マルノーム','ニャース','ミュウ','ラティオス','フワライド']
   .map(pokemon=>({pokemon,mainSkill:'ゆびをふる'}));
  const check=(...slots)=>Array.from(get(slots,rows,snapshot,legal));
@@ -471,16 +476,11 @@ test('M38 review warnings use selected profiles once and ignore past and expired
 });
 
 test('M42 all selected forms, Mew choices and sleep warnings',()=>{
- const src=read('app/e7-f4c-integrated-v112.js');
- const {get,map}=vm.runInNewContext(src.slice(src.indexOf('const omittedSkills='),src.indexOf('function drawReview()'))+
-  '({get:selectedOmissions,map:omittedSkills})');
- assert.doesNotMatch(src,/mewEstimate|通常生産のみ|共通推定|ミュウのアメ/);
+ const get=reviewSelection;
  const check=(row,...slots)=>Array.from(get(slots,[row],snapshot,legal));
  const sleep={slot:'sleep',team:['p0']},day={slot:'morning',team:['p0']};
- const codes=['Skillful Help S','Energizing Cheer S (Nuzzle)','Cooking Power-Up S (Minus)',
-  'Charge Energy S (Moonlight)','Charge Strength S (Stockpile)','Metronome',
-  'Skill Copy (Transform)','Skill Copy (Mimic)','darkrai'];
- assert.deepEqual([...map.keys()],codes);
+
+
  assert.equal(legal.MEW_SKILL_KEYS.length,12);
  assert.equal(Object.values(legal.MEW_RATES).filter(x=>x===.04).length,5);
  for(const key of legal.MEW_SKILL_KEYS){
@@ -490,22 +490,36 @@ test('M42 all selected forms, Mew choices and sleep warnings',()=>{
   console.log('M42 Mew',key,legal.MEW_RATES[key],check(row,day));
  }
  const seen=new Set();
- for(const form of [...snapshot.targets,...legal.ADDITIONAL_FAMILIES.flat()]){
+ const forms=[...snapshot.targets,...legal.ADDITIONAL_FAMILIES.flat()];
+ // Halloween2 has the same Japanese form ID and skill as Halloween.
+ for(const dex of [25,133]){
+  const alias=forms.find(x=>x.pokedexId===dex&&x.name.includes('ハロウィン'));
+  assert(alias);
+  forms.push({...alias,upstreamName:alias.upstreamName.replace('Halloween','Halloween2')});
+ }
+ assert.equal(new Set(forms.map(x=>x.upstreamName)).size,260);
+ for(const form of forms){
   const row={pokemon:form.name},skill=form.name==='ダークライ'?'darkrai':form.sourceProfile.mainSkill;
-  const expected=codes.includes(skill)?[skill]:[];
+  const expected=codes.includes(skill)&&skill!==host.PokeF1SkillValues.MINUS?[skill]:[];
+  if(skill===host.PokeF1SkillValues.MINUS){
+   for(const pokemon of ['プラスル','マイナン']){
+    const pair=get([{team:['p0','p1']}],[row,{pokemon}],snapshot,legal);
+    assert.deepEqual(Array.from(pair),[skill]);seen.add(skill);
+   }
+  }
   assert.deepEqual(check(row,day,sleep,day),expected,form.name);
   assert.deepEqual(check(row,{...sleep,windowPhase:'PAST_FORECAST_ONLY'},
    {...day,windowPhase:'ACTIVE_REMAINDER',remainingHours:0}),[]);
-  if(expected.length){seen.add(skill);console.log('M42',form.name,skill,map.get(skill));}
+  if(expected.length)seen.add(skill);
+  assert.doesNotMatch(reviewText(expected).join(''),/推定発動率|通常生産のみ|共通推定|ミュウのアメ/);
  }
  assert.equal(seen.size,codes.length);
  assert.deepEqual(check({pokemon:'ダークライ'},day,{...sleep,windowPhase:'PAST_FORECAST_ONLY'}),[]);
 });
 
 test('M42 review renders approved messages once in first occurrence order',()=>{
- const src=read('app/e7-f4c-integrated-v112.js');
  const messages=[
-  "おてつだいカバーによる追加のスキル発動は予測に含みません。",
+  "おてつだいカバーによる追加のスキル発動は予測エナジーに含みません。",
   "ほっぺすりすりによるげんき回復と追加のスキル発動は予測に含みません。",
   "マイナスによる味方のげんき回復は予測に含みません。",
   "つきのひかりによるげんき回復は予測に含みません。",
@@ -515,18 +529,17 @@ test('M42 review renders approved messages once in first occurrence order',()=>{
   "ものまねはエナジーチャージのコピーのみを予測しています。",
   "ダークライによる味方のげんき低下は予測に含みません。"
 ];
- const note={lines:[],append(line){this.lines.push(line);}};
- const env={draft:{},q:id=>id==='review-dialog'?{querySelector:()=>note}:{},
-  drawEnergy:()=>{note.lines=[];},textNode:(_,text)=>text,nav(){},reviewDay:0,drawSlots(){},viewForDraft(){}};
- const review=vm.runInNewContext(src.slice(src.indexOf('const omittedSkills='),src.indexOf('// Move the same primary control'))+
-  '(codes=>{draftOmissions=codes;drawReview();})',env);
- const codes=vm.runInNewContext('[...omittedSkills.keys()]',env);
- assert.equal(codes.length,9);
+ const note={};
+ const review=keys=>{note.lines=reviewText(keys)};
+
+ assert.deepEqual(reviewText(codes.slice(0,4),['nuzzle','minus','moon']),[messages[0],
+  'ほっぺすりすりによる追加のスキル発動は予測エナジーに含みません。']);
+ assert.deepEqual(reviewText(['darkrai'],['drain']),[]);
  codes.forEach((key,i)=>{review([key]);assert.deepEqual(note.lines,[messages[i]]);});
  const both='へんしん・ものまねはエナジーチャージのコピーのみを予測しています。';
  review(codes);
  assert.deepEqual(note.lines,[...messages.slice(0,6),both,messages[8]]);
- const get=vm.runInNewContext('selectedOmissions',env);
+ const get=reviewSelection;
  const rows=['メタモン','マネネ','トゲキッス','ミュウ','バリヤード','ライチュウ'].map(pokemon=>({pokemon,mainSkill:'ゆびをふる'}));
  function check(slots,indices,lines){
   const active=get(slots,rows,snapshot,legal);

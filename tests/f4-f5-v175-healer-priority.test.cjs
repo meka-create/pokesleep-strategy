@@ -2,6 +2,7 @@
 const oracle=require('./f13-oracle.cjs');
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+const isolatedContext=require('./isolated-context.cjs');
 const files={auto:'f4/f4-c-auto-v112.js',mid:'f5/f5-midweek-v119.js',
  skillValues:'f1/f1-c-skill-values-v1.js',legal:'f1/f1-b-legal-build-v2.js',
  rates:'f1/f1-b-base-rates-v1.js',roster:'f4/f4-f1b-roster-adapter-v1.js',
@@ -18,7 +19,7 @@ for(const [k,p] of Object.entries(files)){
  if(p.endsWith('.json'))deps[k]=JSON.parse(source);
  else{
   const env={module:{exports:{}},globalThis:{...require('./collection-host.cjs'),},require:()=>deps.legal};
-  vm.runInNewContext(source,env,{filename:p,timeout:30000});
+  vm.runInContext(source,isolatedContext(env),{filename:p,timeout:30000});
   deps[k]=env.module.exports;
  }
 }
@@ -643,7 +644,7 @@ test('H05-01 adopted F4 solo plan to rooted F5 with the same applied event',()=>
  const marker='const {strategyComparison}=best;';
  assert(source.includes(marker));
  const env={module:{exports:{}},globalThis:{...require('./collection-host.cjs'),capture:(one,two)=>trace.push([one,two])}};
- vm.runInNewContext(source.replace(marker,'globalThis.capture(one,two);'+marker),env);
+ vm.runInContext(source.replace(marker,'globalThis.capture(one,two);'+marker),isolatedContext(env));
  const mid=env.module.exports;
  const report=[];
  for(const [f,types] of [[field,undefined],['ワカクサ本島EX',['psychic','grass','fighting']]]){

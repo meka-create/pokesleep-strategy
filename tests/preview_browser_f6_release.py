@@ -144,7 +144,8 @@ HISTORY = (
     (213, '0000f0244f54d9f2e63f8bd5cc635775009d2194', ROOT_FILES),
     # v214 retired the src directory. Keep it in the older archives.
     (214, '0d6b82c054321612b7deb0b67436fca4a7b30965', tuple(p for p in ROOT_FILES if p != 'src')),
-    (215, ROOT, ()),
+    (215, '8607f1f57e2002d7ac601c0df2f734608597510f', tuple(p for p in ROOT_FILES if p != 'src')),
+    (216, ROOT, ()),
 )
 
 
@@ -182,7 +183,7 @@ def load_release(version, commit, files):
     if commit is ROOT:
         return ROOT
     progress('archive', f'v{version}', 'start')
-    raw = subprocess.check_output(['git', 'archive', '--format=zip', '-0', commit, *files], cwd=ROOT)
+    raw = subprocess.check_output(['git', '-c', 'core.autocrlf=false', 'archive', '--format=zip', '-0', commit, *files], cwd=ROOT)
     with ZipFile(BytesIO(raw)) as archive:
         release = {i.filename: archive.read(i) for i in archive.infolist() if not i.is_dir()}
     progress('archive', f'v{version}', 'done')

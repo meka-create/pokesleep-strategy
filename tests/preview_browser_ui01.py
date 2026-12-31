@@ -21,7 +21,9 @@ PROBE = """()=>{
    window.lastWorker=this;
    this.addEventListener('message',e=>{
     window.elapsed=performance.now()-start;
-    window.response=e.data.result;
+    // Freeze the actual Worker reply before the review UI appends reviewCodes.
+    window.response=structuredClone(e.data.result);
+    window.reviewResult=e.data.result;
     window.interval=e.data.interval;
    });
   }
@@ -43,7 +45,17 @@ PROBE = """()=>{
   }
  };
 }"""
-COMPARE = """()=>{
+# The worker imports the individual engine lazily. Resolve its real dependencies
+# for the independent synchronous call only after observing the reply.
+COMPARE = """async()=>{
+ if(input.options.individualWeek&&!window.PokeEnergyAnchor){
+  for(const name of ['energy-state','week-comparison','energy-anchor']){
+   await new Promise((ok,fail)=>{
+    const s=document.createElement('script');
+    s.onload=ok;s.onerror=fail;s.src='../f4/f4-'+name+'.js';document.head.append(s);
+   });
+  }
+ }
  const {context:c,options:o,models,previous,identity}=input;
  const auto=PokeF4CAutoV112,base=PokeF4ChronologicalCore,policy=PokeF4CHealerPolicy;
  const deps={...models,weekClock:PokeF4BGameWeek,bridge:PokeF4BE7ReadOnly,
@@ -53,13 +65,28 @@ COMPARE = """()=>{
   diversity:PokeF4CStrategyDiversityV125,independentStrategySearch:true,extraFoodRerank:true,
   master:PokeMaster,recipes:PokeRecipes};
  const t=performance.now();
- const ref=c.clock.phase==='BEFORE'?auto.propose(c,o,deps):
+ const result=c.clock.phase==='BEFORE'?auto.propose(c,o,deps):
   PokeF5MidweekV119.reference(c,previous,identity,{...deps,...o,auto,base,policy,
     store:PokeF4CRealStoreV112,storage:localStorage,initial:!previous});
+ const ref=o.individualWeek?PokeEnergyAnchor.finish(result,c,deps.master.ingredients):result;
+ // Timing is sampled independently. Compare every deterministic field.
+ const decision=x=>{
+  const copy=structuredClone(x);
+  if(copy.individualWeek?.timing){
+   for(const k of ['replayMs','evaluationMs','additionalMs']){
+    const n=copy.individualWeek.timing[k];
+    if(!Number.isFinite(n)||n<0)throw Error(k);
+    delete copy.individualWeek.timing[k];
+   }
+  }
+  return JSON.stringify(copy);
+ };
  const sync=Math.round(performance.now()-t);
  const tail='p'+(c.privateBoxRows.length-1);
  return {sync,worker:Math.round(elapsed),frames:framesSeen.length,angles:new Set(framesSeen).size,
-  same:JSON.stringify(ref)===JSON.stringify(response),
+  same:decision(ref)===decision(response)&&JSON.stringify(reviewResult.reviewCodes)===
+   JSON.stringify(PokeF5MidweekV119.selectedOmissions(ref.slots,c.privateBoxRows,models.snapshot,deps.legal,deps.skillValues)),
+  changed:Object.keys({...ref,...response}).filter(k=>decision({[k]:ref[k]})!==decision({[k]:response[k]})),
   pair:[ref.selectedPrimary,ref.selectedSecondary],
   tail:ref.slots.filter(s=>s.team.includes(tail)).length};
 }"""
@@ -135,7 +162,7 @@ def proposal(page,view,action,adopt=False):
         assert inside[2]>=3
         metrics['calculation_ms_frames_angles']=inside
     print(action,metrics,flush=True)
-    assert metrics['same'] and metrics['tail']>0
+    assert metrics['same'] and metrics['tail']>0,metrics
     if adopt:
         view.locator('#review-adopt').click()
         expect(view.locator(REVIEW)).to_have_count(0,timeout=12000)

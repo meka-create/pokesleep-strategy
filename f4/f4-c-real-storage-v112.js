@@ -946,8 +946,49 @@
    return 'SAVED_HEALER_POSITIONS_CHANGED';
   return null;
  }
+ // Optional selected forecast. Damage detection only. Keep the existing
+ // collection checks and ownership rules independent of this attachment.
+ function stamp(value){
+  const s=JSON.stringify(value);let a=2166136261,b=5381;
+  for(let i=0;i<s.length;i++){a=Math.imul(a^s.charCodeAt(i),16777619);b=Math.imul(b,33)^s.charCodeAt(i);}
+  return (a>>>0).toString(36)+'-'+(b>>>0).toString(36);
+ }
+ function forecastKey(p,data){
+  return stamp([p.kind??p.stage,p.weekStart,p.eventId,p.sourceCommit,p.revision,p.rootPlanRevision,
+   p.collectionCheck,p.conditionRevision,p.inventoryRevision,p.planningBasis,p.inputBasis,
+   p.anchorAt,p.anchorIndex,p.firstAnchorIndex,p.breakfastUse,p.earlyBreakfast,p.openingSeed,
+   p.primaryId??p.selectedPrimary,p.secondaryId??p.selectedSecondary,p.expectedRemainingEnergy??p.expectedEnergy,
+   p.slots.map(w=>[w.startsAt,w.endsAt,w.teamIds??w.team,w.recipeId,w.mealAt,w.remainingHours,w.energyForecast?.check]),data]);
+ }
+ function selectedForecast(plan){
+  try{
+   const x=plan?.individualForecast;
+   if(!x||x.v!==1||x.method!=='individual-week-v1')return null;
+   const {check,...data}=x;
+   if(check!==forecastKey(plan,data)||!['週間','作戦期間','残期間'].includes(x.period)||
+    !['berry','meal','skill'].every(k=>[x.energy[k],x.before[k]].every(v=>Number.isFinite(v)&&v>=0))||
+    !Array.isArray(x.effects)||x.at!==Date.parse(plan.anchorAt??plan.slots[0].startsAt)||
+    (x.states&&x.states.length!==12))return null;
+   return x;
+  }catch(_){return null;}
+ }
+ function attachForecast(record,proposal,identity){
+  if(proposal.reviewCodes?.length){
+   record.reviewCodes={codes:proposal.reviewCodes,key:stamp([record.revision,record.collectionCheck,proposal.reviewCodes])};
+  }
+  const x=selectedForecast(proposal);
+  if(!x)return !proposal.individualForecast&&proposal.individualWeek?.method!=='individual-week-v1';
+  const {check,...data}=x;
+  const map=id=>identity.ids[Number(id.slice(1))];
+  if(record.slots.some((w,i)=>JSON.stringify(w.teamIds)!==JSON.stringify(proposal.slots[i].team.map(map))))return false;
+  if(data.states)data.states=data.states.map(s=>({...s,actors:s.actors.map(([id,...rest])=>{
+   const real=map(id);if(!real)throw Error('ANCHOR_ID');return [real,...rest];
+  })}));
+  record.individualForecast={...data,check:forecastKey(record,data)};
+  return !!selectedForecast(record);
+ }
  function createRecord(ctx,proposal,identity){
-  if(!ownerOK(ctx)||proposal?.status!=='PROVISIONAL'||proposal.generation!=='v215/2'||
+  if(!ownerOK(ctx)||proposal?.status!=='PROVISIONAL'||proposal.generation!=='v216/2'||
    proposal.eventId!==ctx.eventId||proposal.weekStart!==ctx.weekStart||
    proposal.conditionRevision!==ctx.conditionRevision||
    proposal.inventoryRevision!==ctx.inventoryRevision||
@@ -990,6 +1031,7 @@
     ...(s.energyForecast?{energyForecast:s.energyForecast}:{})}))};
   globalThis.PokeCollection.bindActors(out.slots);
   out.collectionCheck=globalThis.PokeCollection.planCheck(out);
+  if(!attachForecast(out,proposal,identity))return fail('FORECAST_CHANGED');
   return planShape(out)?{status:'PLAN_READY',plan:out}:fail('PLAN_SHAPE_INVALID');
  }
  function readPlan(storage,ctx,identity,sourceCommit,recipes,clock){
@@ -1121,6 +1163,10 @@
    if(storage.getItem(partial)!==null)return fail('F5_ADOPTION_EXISTS');
    const adopted=made.plan;
    const now=JSON.stringify(adopted);
+   const preview={getItem:k=>k===key('plan',ctx.weekStart,ctx.eventId)?now:storage.getItem(k)};
+   const checked=readPlan(preview,ctx,identity,sourceCommit,recipes,clock);
+   if(checked.status!=='ADOPTED'||!!selectedForecast(checked.plan)!==!!selectedForecast(proposal))
+    return fail(checked.reason||'FORECAST_CHANGED');
    if(storage.getItem(key('plan',ctx.weekStart,ctx.eventId))!==check.raw)
     return fail('CONCURRENT_PLAN_EDIT');
    const writes=[[key('plan',ctx.weekStart,ctx.eventId),check.raw,now]];
@@ -1308,7 +1354,7 @@
     fail('PREVIOUS_SUNDAY_WRITE_FAILED');
   }catch(_){return fail('PREVIOUS_SUNDAY_SAVE_FAILED');}
  }
- return Object.freeze({generation:'v215/2',samePlanningBasis,checkedPlans,resetOldPlans,identityPlans,sameLedger,PREFIX,LEDGER,SLEEP_GLOBAL,PREPARATION_SKILLS,zoneKey,zoneMove,parseZone,validZone,readZone,saveZone,readSkills,readSkillOrigins,saveSkills,skillMealPeriod,preparationSkillBasis,key,identities,verifyExistingIdentities,createRecord,
+ return Object.freeze({generation:'v216/2',stamp,forecastKey,selectedForecast,attachForecast,samePlanningBasis,checkedPlans,resetOldPlans,identityPlans,sameLedger,PREFIX,LEDGER,SLEEP_GLOBAL,PREPARATION_SKILLS,zoneKey,zoneMove,parseZone,validZone,readZone,saveZone,readSkills,readSkillOrigins,saveSkills,skillMealPeriod,preparationSkillBasis,key,identities,verifyExistingIdentities,createRecord,
   readPlan,adopt,adoptionUndo,adoptionTeamIssue,readPot,savePot,readSleep,saveSleep,migrateSleep,readCarry,saveCarry,planShape,
   planSourcesReason,displaySnapshot,displayAt,historicalIdentity,replaceBox,setExcluded,hasExclusions,commitLocal,boxLock,
   SHARED_UNDO,boxBasis,ability,sharedUndoGuard,recoverBox,BOX_PENDING,

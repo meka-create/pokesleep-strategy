@@ -13,7 +13,7 @@ importScripts(
 self.onmessageerror=()=>{throw Error('Unreadable proposal input');};
 self.onmessage=({data})=>{
  const {id,context,options,models,previous,identity,plans}=data;
- const generation='v215/2';
+ const generation='v216/2';
  const reject=()=>self.postMessage({id,generation,result:{status:'BLOCKED',reason:'RELEASE_MISMATCH'}});
  if(data.generation!==generation||![self.PokeCollection,self.PokeF4CRealStoreV112,
   self.PokeF4CAutoV112,self.PokeF5MidweekV119,self.PokeM1LiteEnergyV128]
@@ -27,6 +27,8 @@ self.onmessage=({data})=>{
  cookingSkills:self.PokeF4CCookingSkillState,m1Lite:self.PokeM1LiteEnergyV128,
  diversity:self.PokeF4CStrategyDiversityV125,independentStrategySearch:true,extraFoodRerank:true,
  master:self.PokeMaster,recipes:self.PokeRecipes};
+ if(options?.individualWeek===true&&!self.PokeWeekComparison)
+  importScripts('../f4/f4-energy-state.js','../f4/f4-week-comparison.js','../f4/f4-energy-anchor.js');
  const auto=self.PokeF4CAutoV112;
  const result=context.clock.phase==='BEFORE'?auto.propose(context,options,deps):
   self.PokeF5MidweekV119.reference(context,previous,identity,{
@@ -38,5 +40,6 @@ self.onmessage=({data})=>{
    }}
   });
  if(result.status==='PROVISIONAL'&&result.generation!==generation)return reject();
- self.postMessage({id,generation,result});
+ const selected=options?.individualWeek===true?self.PokeEnergyAnchor.finish(result,context,deps.master.ingredients):result;
+ self.postMessage({id,generation,result:selected});
 };
