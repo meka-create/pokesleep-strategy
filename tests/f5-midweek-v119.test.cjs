@@ -2,10 +2,11 @@
 const oracle=require('./f13-oracle.cjs');
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+const isolatedContext=require('./isolated-context.cjs');
 const load=p=>{
  const env={module:{exports:{}},globalThis:{...require('./collection-host.cjs'),}};
- vm.runInNewContext(fs.readFileSync(path.join(__dirname,'..',p),'utf8'),
-  env,{filename:p,timeout:20000});
+ vm.runInContext(fs.readFileSync(path.join(__dirname,'..',p),'utf8'),
+  isolatedContext(env),{filename:p,timeout:20000});
  return env.module.exports;
 };
 const clock=load('f4/f4-b-game-week-v1.js');

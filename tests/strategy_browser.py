@@ -9,6 +9,7 @@ from urllib.parse import urlsplit,unquote
 from collections import Counter
 import hashlib,threading,subprocess,sys,os,json,time,tempfile,contextlib,io,zipfile
 assert __debug__
+from offline_audit import Audit
 root=Path(__file__).resolve().parents[1]
 def J(x):return json.dumps(x,ensure_ascii=False,separators=(',',':'))
 def sha(b):return hashlib.sha256(b if isinstance(b,bytes) else b.encode()).hexdigest()
@@ -38,12 +39,14 @@ def server(old=False):
     self.send_error(404);return
    if name not in memory:memory[name]=z.read(name) if old else product(name)
    data=memory[name];hits[name]+=1
+   if mode=='offline' and name=='e7-sw-v50.js':
+    log.setdefault('workerRequests',[]).append([time.monotonic(),self.headers.get('Service-Worker'),self.headers.get('Sec-Fetch-Dest')])
    self.send_response(200)
    self.send_header('Content-Type',{'js':'text/javascript','css':'text/css','html':'text/html','json':'application/json','webmanifest':'application/manifest+json','png':'image/png','svg':'image/svg+xml'}.get(name.split('.')[-1],'application/octet-stream'))
    self.send_header('Content-Length',str(len(data)));self.end_headers()
-   try:self.wfile.write(data)
+   try:audit.send(self,data) if audit else self.wfile.write(data)
    except ConnectionError:pass
- with ThreadingHTTPServer(('127.0.0.1',0),Serve) as srv:
+ with (audit.server(Serve) if audit else ThreadingHTTPServer(('127.0.0.1',0),Serve)) as srv:
   origin='http://127.0.0.1:'+str(srv.server_port)
   thread=threading.Thread(target=srv.serve_forever,daemon=True);thread.start()
   try:yield origin,hits,memory
@@ -82,7 +85,7 @@ watch="""()=>{
 def session(initial,old=False):
  with server(old) as (url,hits,mem):
   ctx=b.new_context(viewport=dict(width=393,height=852),timezone_id='Asia/Tokyo',locale='ja-JP',storage_state=dict(cookies=[],origins=[dict(origin=url,localStorage=[dict(name=k,value=v) for k,v in initial.items()])]))
-  ctx.route('**/*',lambda r:r.continue_() if r.request.url.startswith(url+'/') else r.abort())
+  if not audit:ctx.route('**/*',lambda r:r.continue_() if r.request.url.startswith(url+'/') else r.abort())
   ctx.add_init_script('('+watch+')()')
   try:yield ctx,url,hits,mem
   finally:ctx.close()
@@ -90,12 +93,17 @@ def startpage(s,t,p=None):
  ctx,url,_,_=s
  if not p:
   p=ctx.new_page();p.set_default_timeout(5500)
+  if audit:audit.attach(p,url);audit.mark("goto",url)
   p.on('pageerror',lambda e:log['errors'].append(str(e)[:180]))
   p.on('worker',lambda w:log['workers'].append(w.url))
   p.on('dialog',lambda d:(log['dialogs'].append(d.message[:200]),d.accept()))
   p.on('response',lambda r:log['failed'].append([r.status,r.url]) if r.status>=400 else None)
  stamp=datetime.fromisoformat(t)+timedelta(minutes=1)
- p.goto(url+'/index.html?tab=plan&previewNow='+stamp.isoformat(timespec='minutes'),timeout=15000)
+ try:p.goto(url+'/index.html?tab=plan&previewNow='+stamp.isoformat(timespec='minutes'),timeout=15000)
+ except Exception:
+  if audit:audit.failstate()
+  raise
+ if audit:audit.mark("loaded")
  f=p.wait_for_selector('#view-plan').content_frame()
  f.wait_for_selector('#e3-next',state='attached')
  p.wait_for_timeout(420)
@@ -277,22 +285,70 @@ def main():
    p,f=reopen(s,p,wed,a)
    history(s,p,a)
 
- elif mode=='offline':
+ elif mode in ('offline','saved'):
   with session(seed()) as s:
    p,f=startpage(s,pre)
    p.wait_for_function('!!navigator.serviceWorker.controller')
    ctx,url,hits,mem=s
-   ctx.set_offline(True)
-   previous=hits.copy()
+   if mode=='saved':
+    prior=send(p,f,'prior')
+    commit(p,f,prior)
+    retrigger(p)
+   def snapshot(stage):
+    result={}
+    for k,v in plans(p).items():
+     record=json.loads(v)
+     result[k]=[sha(v),sha(J(record)),{w:record.get(w) for w in ('kind','weekStart','eventId','revision','primaryId','secondaryId')}]
+    audit.mark('snapshot',stage,result)
+    return result
+   log['before']=snapshot('before')
+   log['digest']=dig(p)
+   assert bool(log['before'])==(mode=='saved'),'initial plan'
+   registration=p.evaluate('''async()=>{const r=await navigator.serviceWorker.getRegistration();return [r.scope,r.active.scriptURL,r.active.state]}''')
+   audit.mark('registration',registration)
+   assert registration==[url+'/',audit.script,'activated'],'registration'
+   audit.start()
+   with audit.lock:
+    audit.block=True
+    audit.mark('cut')
    try:
-    res=p.reload(timeout=13000)
+    ctx.set_offline(True)
+    audit.mark('offline')
+    previous=hits.copy();audit.mark('previous',dict(previous))
+    log['offlineAt']=time.monotonic()
+    audit.mark('res');res=p.reload(timeout=13000);audit.mark('resResponse',res.from_service_worker)
     f=p.wait_for_selector('#view-plan').content_frame()
+    # The shell can finish loading before generation validation starts U3.
+    # Wait for the real plan document, never for a controller to appear.
+    f.wait_for_selector('#e3-next',state='attached',timeout=5500)
     log['offline']=[res.from_service_worker,p.evaluate('navigator.serviceWorker.controller?.scriptURL'),f.evaluate('navigator.serviceWorker.controller?.scriptURL')]
-    a=send(p,f,'O')
+    log['offlinePages']=[p.url,f.url]
+    log['expectedWorker']=url+'/e7-sw-v50.js'
+    audit.mark('startProposal');a=send(p,f,'O');audit.mark('review',len(a['slots']),log['offline'])
     log['extra']=dict(hits-previous)
-    f.click('#review-cancel')
-    log['after']=dig(p)
-   finally:ctx.set_offline(False)
+    audit.mark('cancel');f.click('#review-cancel')
+    log['after']=dig(p);log['immediate']=snapshot('immediate')
+    f.wait_for_selector('#review-dialog',state='hidden',timeout=5500)
+    log['closed']=dig(p);log['hidden']=snapshot('hidden')
+    audit.mark('again');again=p.reload(timeout=13000);audit.mark('againResponse',again.from_service_worker)
+    child=p.wait_for_selector('#view-plan').content_frame()
+    child.wait_for_selector('#e3-next',state='attached',timeout=5500)
+    log['control2']=[p.evaluate('navigator.serviceWorker.controller?.scriptURL'),child.evaluate('navigator.serviceWorker.controller?.scriptURL')]
+    log['readback']=snapshot('readback')
+    audit.mark('reopened',again.from_service_worker,log['control2'])
+    log['reopened']=[again.from_service_worker,dig(p)]
+    log['throughReload']=dict(hits-previous)
+    # Observe the delayed browser update even after a fast cached navigation.
+    p.wait_for_timeout(3600)
+   finally:
+    # Preserve the three observations even when validation prevents JSON output.
+    fields=('offlineAt','offlinePages','offline','workerRequests','extra','after','closed','reopened','throughReload')
+    print('offline observations',J({k:log.get(k) for k in fields}),file=sys.stderr,flush=True)
+    audit.mark('restore')
+    ctx.set_offline(False)
+    audit.mark('restored')
+    try:audit.stop()
+    finally:audit.mark('exitPage',dict(audit.pending))
  elif mode=='speed':
   for t,n in [(pre,12),(wed,8)]:
    with session(seed(t,n,big)) as s:
@@ -468,8 +524,17 @@ def validate(log):
    hits,h,ref=log['online'][name]
    assert hits>0 and h==ref==sha(product(name)),name
    if name in assets:assert sw['data'][name]==[h]*3
- if mode=='offline':
-  assert all(log['offline']) and not log['extra'] and not log['after']
+ if mode in ('offline','saved'):
+  reload_sw,parent,child=log['offline']
+  assert reload_sw,('offline reload',log['offlinePages'])
+  assert parent==child==log['expectedWorker'],('controllers',parent,child,log['offlinePages'])
+  assert log['control2']==[log['expectedWorker']]*2,'second control'
+  assert by['O']['prior']==log['digest'],'initial'
+  assert log['immediate']==log['hidden']==log['readback']==log['before'],'plan mutation'
+  assert log['after']==log['closed']==log['digest'],'cancel saved'
+  assert log['reopened']==[True,log['digest']],'reopen'
+  assert not log['extra'] and not log['throughReload'],'unexpected delivery'
+  log['traffic']=audit.verify()
  if mode=='race':
   race=log
   assert race['mismatch']['result']=={'status':'BLOCKED','reason':'RELEASE_MISMATCH'}
@@ -484,7 +549,7 @@ def validate(log):
    assert len(a['req']['obs'])==2 and a['req']['count']==70 and a['ready'] and not a['after']
    assert a['busy'][0][0][0]=='proposal-busy' and a['disabled'] and a['ms']>0
 
-counts={'A':4,'B':2,'C':2,'offline':1,'race':3,'speed':2,'warn':1,'event':1,
+counts={'A':4,'B':2,'C':2,'offline':1,'saved':2,'race':3,'speed':2,'warn':1,'event':1,
  'heal':1,'combo':3,'zone':4,'notes':3,'alerts':3,'rolling':3}
 if __name__=='__main__':
  with tempfile.TemporaryDirectory(prefix='strategy-') as scratch,contextlib.chdir(scratch),sync_playwright() as pw:
@@ -493,7 +558,11 @@ if __name__=='__main__':
   try:
    for mode in sys.argv[1:] or counts:
     log=dict(mode=mode,errors=[],steps=[],workers=[],dialogs=[],failed=[],version=b.version)
-    main()
-    validate(log)
+    audit=Audit() if mode in ('offline','saved') else None
+    try:
+     main()
+     validate(log)
+    finally:
+     if audit:audit.finish()
     print(J(log),flush=True)
   finally:b.close()

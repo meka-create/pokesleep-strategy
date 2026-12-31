@@ -122,7 +122,7 @@ if(require.main===module&&process.argv[2]==='--verify'){
  console.log(JSON.stringify(validate(checks)));
 }else{
  test('Browser week, first meal, explicit zero, adoption, history, messages and twelve-series continuity',()=>{
-  const groups=['A','B','C','warn','zone','rolling','combo','alerts','event','race','offline'];
+  const groups=['A','B','C','warn','zone','rolling','combo','alerts','event','race','offline','saved'];
   const out=execFileSync('python3',['-B','tests/strategy_browser.py',...groups],
    {cwd:require('node:path').resolve(__dirname,'..'),encoding:'utf8',maxBuffer:2400000});
   const logs=out.trim().split(/\r?\n/).map(x=>JSON.parse(x));

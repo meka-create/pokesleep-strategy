@@ -3,8 +3,9 @@
 const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path'),assert=require('node:assert/strict');
 const J=JSON.stringify;
 const read=p=>fs.readFileSync(path.join(__dirname,'..',p),'utf8');
+const isolatedContext=require('./isolated-context.cjs');
 function host(){
- const h=vm.createContext({structuredClone,performance,TextEncoder,TextDecoder,console,crypto:require('node:crypto').webcrypto});
+ const h=isolatedContext({structuredClone,performance,TextEncoder,TextDecoder,console,crypto:require('node:crypto').webcrypto});
  h.self=h.window=h;
  const load=p=>vm.runInContext(read(p),h,{filename:p});
  h.importScripts=(...xs)=>xs.forEach(x=>load(path.posix.join('app',x)));

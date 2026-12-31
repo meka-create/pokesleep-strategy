@@ -1,0 +1,305 @@
+"""Offline browser test, Chromium 141. Record real traffic separately from cache hits."""
+from collections import deque
+import time, threading, json, os, gzip, sys
+from pathlib import Path
+from http.server import ThreadingHTTPServer
+now=time.perf_counter
+
+class Audit:
+ def __init__(self):
+  self.live=False
+  self.lock=threading.RLock()
+  self.rows=[]
+  self.recent=deque(maxlen=160)
+  self.seq=0
+  self.scope=str(os.getpid())+'-'+str(time.perf_counter_ns())
+  self.block=False
+  self.trace=[]
+  self.done=False
+  self.out=None
+  if os.getenv('R4_OUT'):
+   self.out=gzip.open(Path(os.environ['R4_OUT'])/(self.scope+'.events.gz'),'xt',encoding='utf8')
+  elif os.getenv('R3_LOG'):
+   self.out=gzip.open(os.environ['R3_LOG'],'xt',encoding='utf8')
+ def mark(self,name,*args):
+  with self.lock:
+   row=[len(self.rows),now(),name,*args]
+   self.rows.append(row)
+   self.recent.append(row)
+   if name in ('goto','loaded','cut','restore','finish','pending','controller','serverError','routeError') or (name in ('req','complete','read') and 'bridge-v51' in str(args)[:240]):
+    print('R4',self.scope,row[0],row[1],name,str(args)[:200],file=sys.stderr,flush=True)
+   if self.out:
+    self.out.write(json.dumps(row,ensure_ascii=False)+'\n');self.out.flush()
+ def finish(self):
+  self.mark('finish',os.getpid())
+  if sys.exc_info()[0]:
+   print('R4 tail',self.scope,len(self.rows)-len(self.recent),json.dumps(list(self.recent))[:52000],file=sys.stderr,flush=True)
+   print('offline audit',[(r[2],str(r[3:])[:220]) for r in self.rows if r[2] in ('pending','frame','frameError','reject','invalid','late','traceEnd')][-12:],file=sys.stderr,flush=True)
+  if self.out:self.out.close()
+ def server(self,handler):
+  audit=self
+  class Local(ThreadingHTTPServer):
+   daemon_threads=False
+   def handle_error(self,request,addr):
+    audit.mark('serverError',addr[1],str(sys.exc_info()[1])[:130])
+    super().handle_error(request,addr)
+   def get_request(self):
+    s,a=super().get_request();s.settimeout(12);audit.mark('accept',a[1]);return s,a
+  class Guard(handler):
+   def parse_request(self):
+    ok=super().parse_request()
+    if ok:
+     audit.mark('read',self.client_address[1],self.command,self.path,self.headers.get('Service-Worker'),self.headers.get('Sec-Fetch-Dest'),self.headers.get('Host'))
+    return ok
+   def handle_one_request(self):
+    try:super().handle_one_request()
+    finally:audit.mark('end',self.client_address[1])
+   def do_GET(self):
+    key=self.client_address[1]
+    with audit.lock:
+     if audit.block:
+      audit.mark('reject',key);self.close_connection=True;return
+    super().do_GET()
+   def send_error(self,*args,**kwargs):
+    audit.mark('invalid',self.client_address[1]);self.close_connection=True
+  return Local(('127.0.0.1',0),Guard)
+ def send(self,h,data):
+  with self.lock:
+   key=h.client_address[1]
+   self.mark('send',key,len(data))
+   if self.block:
+    self.mark('late',key);return
+   size=h.wfile.write(data)
+   self.mark('sent',key,size)
+ def attach(self,p,origin):
+  self.live=True;self.url=origin
+  self.script=origin+'/e7-sw-v50.js'
+  self.p=p
+  self.c=p.context.new_cdp_session(p)
+  c=self.c
+  c.send('Performance.enable')
+  self.pending={}
+  self.target=c.send('Target.getTargetInfo')['targetInfo']['targetId']
+  self.mark('session',self.scope,self.target,time.time())
+  c.on('ServiceWorker.workerVersionUpdated',lambda x:self.mark('version',[[v['versionId'],v['status'],v['runningStatus'],v.get('targetId')] for v in x['versions']]))
+  c.on('ServiceWorker.workerRegistrationUpdated',lambda x:self.mark('registrationEvent',x['registrations']))
+  c.send('ServiceWorker.enable')
+  p.on('console',lambda m:self.mark('controller',m.text) if m.text.startswith('R4SW ') else None)
+  p.add_init_script("navigator.serviceWorker?.addEventListener('controllerchange',()=>console.debug('R4SW ',location.pathname,navigator.serviceWorker.controller?.scriptURL))")
+  def worker(w):
+   self.mark('worker',w.url)
+   w.on('close',lambda _:self.mark('workerClose',w.url))
+  p.on('worker',worker)
+  def request(x):
+   i=x['requestId'];u=x['request']['url']
+   if i in self.pending or x.get('redirectResponse'):self.mark('invalid','unexpected ID reuse',i)
+   self.pending[i]=u
+   self.mark('req',i,u,x['type'],x.get('documentURL','')[:160],x['initiator']['type'],x.get('frameId'),x['timestamp'],self.scope,self.target)
+  def end(x):
+   i=x['requestId']
+   self.mark('complete',i,self.pending.pop(i,None),x.get('errorText'),x['timestamp'],self.scope,self.target)
+  c.on('Network.requestWillBeSent',request)
+  c.on('Network.responseReceived',lambda x:self.mark('resp',x['requestId'],x['response']['status'],x['response'].get('fromServiceWorker',False),x['response']['url'],x['timestamp'],self.scope,self.target))
+  for label in ('loadingFinished','loadingFailed'):c.on('Network.'+label,end)
+  c.send('Network.enable')
+  c.on('Page.lifecycleEvent',lambda x:self.mark('life',x['frameId'],x['name']))
+  c.send('Page.enable');c.send('Page.setLifecycleEventsEnabled',{'enabled':True})
+  p.on('framenavigated',lambda f:self.mark('nav',f.url))
+  p.context.on('requestfailed',lambda r:self.mark('fail',r.url,r.failure))
+  self.browser=p.context.browser.new_browser_cdp_session()
+  c.send('Network.setCacheDisabled',{'cacheDisabled':True})
+  self.isolate()
+ def isolate(self):
+  # No interception of loopback scripts during SW claim. Only the UI's
+  # external HTTPS requests are paused. DNS is also disabled at launch.
+  def deny(e):
+   u=e['request']['url']
+   key=e['requestId']
+   self.mark('route',u,e['resourceType'])
+   self.mark('dispatch',key,u,'abort',e.get('networkId'))
+   try:self.c.send('Fetch.failRequest',dict(requestId=key,errorReason='Failed'))
+   except Exception as ex:
+    self.mark('routeError',key,str(ex)[:100]);raise
+   self.mark('routed',u,key)
+  self.c.on('Fetch.requestPaused',deny)
+  self.c.send('Fetch.enable',dict(patterns=[dict(urlPattern='https://*',requestStage='Request')]))
+ def calibrate(self):
+  t=now();metrics=self.c.send('Performance.getMetrics')['metrics']
+  self.mark('clock',t,next(v['value'] for v in metrics if v['name']=='Timestamp'))
+ def start(self):
+  self.calibrate()
+  self.browser.on('Tracing.dataCollected',lambda x:self.trace.extend(x['value']))
+  self.browser.on('Tracing.tracingComplete',lambda x:setattr(self,'done',not x.get('dataLossOccurred',False)))
+  self.browser.send('Tracing.start',dict(categories='netlog,ServiceWorker',transferMode='ReportEvents'))
+  self.mark('tracing')
+ def stop(self):
+  self.calibrate()
+  self.browser.send('Tracing.end')
+  until=now()+6
+  while not self.done and now()<until:self.p.wait_for_timeout(20)
+  self.mark('traceEnd',self.done,len(self.trace))
+  for e in sorted(self.trace,key=lambda x:x['ts']):
+   name=e['name'];args=e.get('args',{})
+   if name in ('REQUEST_ALIVE','URL_REQUEST_START_JOB','HTTP_TRANSACTION_SEND_REQUEST_HEADERS','ServiceWorkerUpdateChecker::Start','ServiceWorkerSingleScriptUpdateChecker::OnComplete','ServiceWorkerSingleScriptUpdateChecker::OnReceiveResponse','ServiceWorkerUpdateChecker::OnOneUpdateCheckFinished') and e['ph'] in ('X','n','b','I'):
+    self.mark('net',e['ts']/1e6,e['pid'],e.get('id2',e.get('id')),name,args)
+  self.trace.clear()
+  self.browser.detach()
+ def failstate(self):
+  self.mark('pending',dict(self.pending))
+  for f in self.p.frames:
+   try:self.mark('frame',f.url,f.evaluate('[document.readyState,window.strategyGeneration,!!document.querySelector("#e3-next")]'))
+   except Exception as e:self.mark('frameError',str(e)[:120])
+ def lifecycle(self):
+  # One page CDP session per Audit. Redirects and recycled IDs are not valid
+  # for these immutable test assets. Never replace an in-flight entry.
+  rows=self.rows
+  def select(name):return [x for x in rows if x[2]==name]
+  def one(name):
+   a=select(name);assert len(a)==1,('stage',name)
+   return a[0]
+  cut=one('cut')[1];restore=one('restore')[1]
+  session=select('session')
+  live=getattr(self,'live',False) or bool(session)
+  if live:
+   assert len(session)==1 and session[0][3] and session[0][4],'page session'
+  pending=one('exitPage')[3]
+  book={};external=[];workers={};cache=0
+  last=-1
+  for row in rows:
+   _,t,n,*args=row
+   assert t>=last,'event time reversed'
+   last=t
+   if n not in ('req','resp','complete'):continue
+   i=args[0]
+   assert i,'empty id'
+   if live:
+    assert row[-2:]==session[0][3:5],('session mismatch',i)
+    assert len(row)=={'req':12,'resp':10,'complete':9}[n],('event schema',i)
+   if n=='req':
+    assert i not in book,('duplicate start',i)
+    book[i]=[row,None,None]
+    continue
+   assert i in book,('orphan',n,i)
+   start,resp,end=book[i]
+   assert end is None,('after terminal',i,n)
+   if n=='resp':
+    assert resp is None,('duplicate response',i)
+    book[i][1]=row
+   else:
+    assert row[4]==start[4],('terminal URL',i)
+    book[i][2]=row
+  before=select('snapshot')[0]
+  review=one('review')
+  assert review[3]==29,'proposal'
+  workerURL=self.url+'/app/e7-proposal-worker.js'
+  for i,(start,resp,end) in book.items():
+   u=start[4]
+   if live:
+    if resp:assert resp[6]==u and start[-3]<=resp[-3],('response mismatch',i)
+    if end:assert start[-3]<=end[-3],('terminal timestamp',i)
+   if u.startswith('https:'):
+    assert end,('missing external terminal',i)
+    assert resp is None and end[5]=='net::ERR_FAILED',('external result',i)
+    external.append([i,u,start[5],start[6],start[7],start[1],end[1],end[5],cut<start[1]<restore])
+   elif end is None and resp is None and i in pending:
+    assert pending[i]==u==workerURL and start[5:8]==['Script',u,'other'],'worker type'
+    assert (one('startProposal')[1]<start[1]<review[1]) or (start[1]<before[1] and before[4]),'worker phase'
+    workers[i]=u
+   else:
+    assert resp,('missing response',i)
+    assert end,('missing terminal',i)
+    assert resp[4]==200 and end[5] is None,('asset result',i)
+    assert u.startswith((self.url+'/','data:')),('unexpected asset',i)
+    if u.startswith('data:'):
+     assert not resp[5],'data source'
+    elif start[1]>=cut:
+     assert resp[5] is True,('missing SW source',i)
+     cache+=1
+  assert len([r for r in select('req')if r[4]==workerURL])==len(workers),'worker record mismatch'
+  assert workers==pending and len(workers)==1+bool(before[4]),'worker ledger'
+  if live:
+   assert len(select('worker'))==len(workers) and all(x[3]==workerURL for x in select('worker')),'worker launch'
+   assert len(select('workerClose'))==len(workers),'worker exit'
+   assert not select('serverError') and not select('routeError'),'transport exception'
+   self.match_blocks(external)
+  return dict(requests=len(book),cached=cache,workers=list(workers),externalAttempts=len(external),blockedOffline=sum(x[-1]for x in external))
+ def match_blocks(self,external):
+  # The abort is recorded before releasing Fetch. Terminal callbacks may
+  # arrive before the command acknowledgement.
+  blocked={};acks={}
+  for _,t,n,*x in self.rows:
+   if n=='dispatch':
+    idx,u,action,network=x
+    assert idx not in blocked and action=='abort','dispatch'
+    blocked[idx]=(network,u,t)
+   if n=='routed':
+    u,idx=x
+    assert idx in blocked and idx not in acks and blocked[idx][1]==u,'route ack'
+    acks[idx]=t
+  assert blocked.keys()==acks.keys() and len(blocked)==len(external),'abort ledger'
+  byid={i:(u,t) for i,u,t in blocked.values()}
+  # Fetch.requestPaused may precede Network.requestWillBeSent.
+  # Link the two by networkId, not callback arrival order.
+  for i,u,_,_,_,start,end,_,_ in external:
+   assert i in byid and byid[i][0]==u and byid[i][1]<=end,('no pre-send abort',i)
+ def verify(self):
+  from collections import Counter
+  import re
+  def at(label):return [r for r in self.rows if r[2]==label]
+  def single(label):
+   v=at(label);assert len(v)==1,('missing stage',label)
+   return v[0]
+  cut=single('cut')[1]
+  stages=[single(n)[1] for n in 'goto loaded registration tracing cut offline previous res resResponse startProposal review cancel again againResponse reopened restore restored traceEnd'.split()]
+  assert stages==sorted(stages) and single('traceEnd')[3] and single('traceEnd')[4]>0,'incomplete trace'
+  clocks=at('clock')
+  assert len(clocks)==2
+  error=max(max(abs(x[1]-x[4]),abs(x[3]-x[4])) for x in clocks)+.002
+  assert error<.1,'clock alignment'
+  after=lambda label:[r for r in at(label) if r[1]>=cut]
+  assert not at('invalid') and not at('late') and not after('send') and not after('sent'),'offline body'
+  def ids(label):return Counter(r[3] for r in at(label))
+  assert ids('accept')==ids('end') and ids('read')==ids('sent')+ids('reject') and ids('send')==ids('sent'),'server ledger'
+  assert all(a[3:]==b[3:] for a,b in zip(at('send'),at('sent'))),'partial send'
+  assert len(after('read'))==len(at('reject')) and all(r[4:]==['GET','/e7-sw-v50.js','script','serviceworker',self.url[7:]] for r in after('read')),'ordinary request'
+  assert not [r for r in after('route') if r[3].startswith(self.url+'/')],'page network'
+  # External UI requests are aborted by the test before transmission.
+  ext=Counter()
+  assert all(r[0]==i for i,r in enumerate(self.rows)),'event loss'
+  assert ids('route')==ids('routed'),'routing mismatch'
+  assert all(r[1]<cut for r in at('sent')),'delayed delivery'
+  for r in at('req'):
+   u=r[4]
+   if u.startswith(self.url+'/') or u.startswith('data:'):continue
+   assert r[6].startswith(self.url+'/app/') and (
+    (u=='https://api.github.com/repos/nitoyon/pokesleep-tool/commits/main' and r[5]=='Fetch') or
+    (u=='https://meka-create.github.io/pokesleep-priority/assets/field-cyan.png' and r[5]=='Image') or
+    (re.fullmatch(r'https://raw\.githubusercontent\.com/PokeAPI/sprites/master/sprites/pokemon/\d+\.png',u) and r[5]=='Fetch')),('unknown external',r)
+   ext[u]+=1
+  assert ext==Counter(r[3]for r in at('route')if not r[3].startswith(self.url+'/'))==Counter(r[3]for r in at('fail')if r[4]=='net::ERR_FAILED'),'external block'
+  assert len(at('fail'))==sum(ext.values()),'other failure'
+  req={r[3]:r[4]for r in at('req')}
+  for r in after('resp'):
+   assert r[5] or req[r[3]].startswith('data:'),'non-cache response'
+  assert not [r for r in after('complete') if r[5] and r[4] not in ext],'app failure'
+  for u in single('exitPage')[3].values():
+   assert u==self.url+'/app/e7-proposal-worker.js','pending request'
+  events=at('net')
+  # Each checker must correspond one-to-one to a real, rejected request.
+  sequence=['ServiceWorkerUpdateChecker::Start','REQUEST_ALIVE','URL_REQUEST_START_JOB','HTTP_TRANSACTION_SEND_REQUEST_HEADERS','ServiceWorkerSingleScriptUpdateChecker::OnComplete','ServiceWorkerUpdateChecker::OnOneUpdateCheckFinished']
+  assert [r[6] for r in events]==sequence*len(after('read')),('unclassified network',[r[6]for r in events])
+  updates=[]
+  for i,r in enumerate(after('read')):
+   a,b,c,h,f,g=events[6*i:6*i+6]
+   assert a[3]>cut+error and g[3]<single('restore')[1]-error,'boundary'
+   assert a[4]==f[4]==g[4] and a[7]['main_script_url']==g[7]['script_url']==self.script,'checker'
+   assert b[4:6]==c[4:6]==h[4:6] and b[5] and b[7]['params']['url']==c[7]['params']['url']==self.script,'request identity'
+   assert b[7]['params']['source_start_time']==c[7]['params']['source_start_time']==h[7]['params']['source_start_time'],'source mismatch'
+   assert h[7]['params']['line'].removesuffix(r'\r\n').strip()=='GET /e7-sw-v50.js HTTP/1.1','request line'
+   assert c[7]['params']['method']=='GET' and c[7]['params']['initiator']==self.url,'source'
+   assert {'Service-Worker: script','Sec-Fetch-Dest: serviceworker','Host: '+self.url[7:]}.issubset(h[7]['params']['headers']),'headers'
+   denied=at('reject')[i]
+   assert r[3]==denied[3] and h[3]-error<=r[1]<=denied[1]<=f[3]+error,'server match'
+   assert f[7]['status']=='net::ERR_EMPTY_RESPONSE' and g[7]['result']=='Failed','update received'
+   updates.append([b[4],b[5],b[3],r[3],r[1],denied[1],g[3]])
+  return dict(requestLedger=self.lifecycle(),updates=updates,external=dict(ext),bodyBytes=0,clockError=error)
