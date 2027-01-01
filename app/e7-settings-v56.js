@@ -139,7 +139,7 @@ function parseBackup(text){
   throw Error('ポケスリ作戦室のバックアップ形式ではありません。');
  validateRecords(value.records);
  const store=window.PokeF4CRealStoreV112;
- if(store?.generation!=='v219/2'||window.PokeF5MidweekV119?.generation!==store.generation||
+ if(store?.generation!=='v220/2'||window.PokeF5MidweekV119?.generation!==store.generation||
   !Array.isArray(window.PokeRecipes))throw Error('作戦室を開き直してください。');
  const old=store.checkedPlans(value.records,true);
  value.records=value.records.filter(r=>!old.has(r.key));
@@ -370,7 +370,7 @@ function build(){
    store.recoverBox(localStorage,window.PokeF4CStableBoxIDs);
    store.resetOldPlans(localStorage);
   })).catch(()=>{});
- window.E7Settings=Object.freeze({generation:'v219/2',open,parseBackup,validateRecords,readStore});
+ window.E7Settings=Object.freeze({generation:'v220/2',open,parseBackup,validateRecords,readStore});
 }
-window.E7SettingsBoot=Object.freeze({generation:'v219/2',start:build});
+window.E7SettingsBoot=Object.freeze({generation:'v220/2',start:build});
 })();
