@@ -1,5 +1,7 @@
 """E7 v56: settings entry in every header, player move, safe full backup/restore."""
 import functools
+from contextlib import ExitStack
+from restore_probe import Restore, CATALOG, exact
 import json
 import threading
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -14,13 +16,16 @@ server=ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Quiet,directory=str
 threading.Thread(target=server.serve_forever,daemon=True).start()
 BASE=f'http://127.0.0.1:{server.server_port}/'
 try:
-    with sync_playwright() as pw:
-        browser=pw.chromium.launch(headless=True,args=['--no-sandbox','--disable-dev-shm-usage'])
+    with sync_playwright() as pw, ExitStack() as diagnostics:
+        browser=pw.chromium.launch(headless=True,args=['--disable-background-networking',
+          '--host-resolver-rules=MAP * ~NOTFOUND,EXCLUDE 127.0.0.1','--no-proxy-server',
+          '--no-sandbox','--disable-dev-shm-usage'])
         context=browser.new_context(viewport={'width':393,'height':852},
           timezone_id='Asia/Tokyo',accept_downloads=True)
         page=context.new_page()
         errors=[]
-        page.on('pageerror',lambda e:errors.append(str(e)))
+        probe=Restore(page,errors)
+        diagnostics.enter_context(probe.diagnostics())
         page.on('dialog',lambda dialog:dialog.accept())
         page.goto(BASE+'?tab=box',wait_until='domcontentloaded')
         def open_tab(tab):
@@ -140,6 +145,8 @@ try:
         assert records['pokesleep-strategy-e7-v56-sentinel']=='{"ok":true}'
         assert 'pokesleep-strategy-e7-player-v1' in records
         assert 'unrelated-pwa-token' not in records
+        expected={**records,'unrelated-pwa-token':'must-not-export-or-delete'}
+        exact(probe.storage(),expected)
 
         # Invalid file must not enable restore or mutate existing records.
         corrupt=dict(original)
@@ -222,7 +229,7 @@ try:
         baseline=snapshot()
         for fault in ('delete','quota','drop'):
             check_file({'pokesleep-strategy-new':'new'},True)
-            page.locator('#e7-settings-restore').click()
+            probe.begin(fault)
             page.evaluate("""mode=>{
               const proto=Storage.prototype,put=proto.setItem,del=proto.removeItem;
               window.releaseFault=()=>{proto.setItem=put;proto.removeItem=del};
@@ -240,8 +247,7 @@ try:
                 return put.call(this,k,v);
               };
             }""",fault)
-            page.locator('#e7-feedback-ok').click()
-            page.wait_for_function("document.querySelector('#e7-backup-status').textContent.includes('保持')")
+            probe.confirm(abort='元のデータは保持されています')
             page.evaluate('()=>releaseFault()')
             assert snapshot()==baseline
         page.evaluate("""()=>{
@@ -265,29 +271,20 @@ try:
           'buffer':json.dumps(original,ensure_ascii=False).encode('utf-8')})
         page.wait_for_function("""()=>!document.getElementById('e7-settings-restore').disabled""",timeout=15000)
         assert '件の保存データ' in page.locator('#e7-settings-import-summary').inner_text()
-        page.locator('#e7-settings-restore').click()
-        page.locator('#e7-feedback-dialog').wait_for(state='visible',timeout=15000)
-        assert page.locator('#e7-feedback-title').inner_text()=='バックアップを復元'
+        probe.begin('other tab')
+        current=probe.storage()
         # A writer in another tab commits during confirmation. Reject this
         # attempt without rolling an untouched store back to its old snapshot.
         writer=context.new_page()
         writer.goto(BASE+'app/e7-settings-v56.js')
         writer.evaluate("localStorage.setItem('pokesleep-strategy-e7-v56-after-export','updated')")
         writer.close()
-        page.locator('#e7-feedback-ok').click()
-        page.wait_for_function("document.getElementById('e7-backup-status').textContent.includes('変更')")
+        exact(probe.storage(),{**current,'pokesleep-strategy-e7-v56-after-export':'updated'})
+        probe.confirm(abort='現在のデータが変更されました')
         assert page.evaluate("localStorage.getItem('pokesleep-strategy-e7-v56-after-export')")=='updated'
         assert page.evaluate("JSON.parse(localStorage.getItem('pokesleep-strategy-e7-player-v1')).pot")==92
-        page.locator('#e7-settings-restore').click()
-        page.locator('#e7-feedback-dialog').wait_for(state='visible',timeout=15000)
-        page.locator('#e7-feedback-ok').click()
-        page.wait_for_function("""()=>document.getElementById('e7-feedback-title')?.textContent==='復元完了'&&document.getElementById('e7-feedback-dialog')?.open""",timeout=15000)
-        page.locator('#e7-feedback-ok').click()
-        page.wait_for_function("""()=>JSON.parse(localStorage.getItem(
-          'pokesleep-strategy-e7-player-v1'))?.pot===57""",timeout=15000)
-        page.wait_for_function("""()=>document.getElementById('status')?.hidden===true
-          && document.getElementById('view-box')?.contentDocument?.readyState!=='loading'""",
-          timeout=20000)
+        probe.begin('normal after conflict')
+        probe.confirm(expected)
         assert page.evaluate("""()=>localStorage.getItem(
           'pokesleep-strategy-e7-v56-after-export')""") is None
         assert page.evaluate("""()=>localStorage.getItem(
@@ -322,14 +319,44 @@ try:
           'name':'recover.json','mimeType':'application/json',
           'buffer':json.dumps(original,ensure_ascii=False).encode('utf-8')})
         page.wait_for_function("""()=>!document.getElementById('e7-settings-restore').disabled""",timeout=15000)
-        page.locator('#e7-settings-restore').click()
-        page.locator('#e7-feedback-dialog').wait_for(state='visible',timeout=15000)
-        assert page.locator('#e7-feedback-title').inner_text()=='バックアップを復元'
-        page.locator('#e7-feedback-ok').click()
-        page.wait_for_function("""()=>document.getElementById('e7-feedback-title')?.textContent==='復元完了'&&document.getElementById('e7-feedback-dialog')?.open""",timeout=15000)
-        page.locator('#e7-feedback-ok').click()
-        page.wait_for_function("""()=>JSON.parse(localStorage.getItem(
-          'pokesleep-strategy-e7-player-v1'))?.pot===57""",timeout=15000)
+        probe.begin('recover damaged')
+        probe.confirm(expected)
+        assert not errors,errors
+
+        # The real U3 prewarm writes a synthetic catalog during confirmation.
+        diagnostics.close()
+        page.close()
+        page=context.new_page()
+        probe=Restore(page,errors,controlled=True)
+        with probe.diagnostics():
+            page.goto(BASE+'?tab=box',wait_until='domcontentloaded')
+            page.wait_for_function('!!window.releaseCatalog',timeout=6500)
+            old=dict(version=1,revision='a'*40,checkedAt='2000-01-01T00:00:00.000Z',
+              bonus=[dict(name='sample',start='2026-11-16T04:00:00',end='2026-11-23T04:00:00',
+                target={},effects={})],drowsy=[],translations={'sample':'合成'},invalidCount=0)
+            page.evaluate('([k,v])=>localStorage.setItem(k,JSON.stringify(v))',[CATALOG,old])
+            open_settings(page.frame_locator('#view-box'),'backup')
+            page.locator('#e7-settings-import-file').set_input_files({
+              'name':'catalog.json','mimeType':'application/json',
+              'buffer':json.dumps(original,ensure_ascii=False).encode('utf-8')})
+            probe.begin('catalog race')
+            before=probe.storage()
+            page.evaluate('releaseCatalog()')
+            page.wait_for_function('([k,v])=>JSON.parse(localStorage[k]).checkedAt!==v',
+              arg=[CATALOG,old['checkedAt']],timeout=6500)
+            updated=probe.storage()
+            assert json.loads(updated[CATALOG])==dict(old,checkedAt=json.loads(updated[CATALOG])['checkedAt'])
+            exact(updated,{**before,CATALOG:updated[CATALOG]})
+            probe.confirm(abort='現在のデータが変更されました')
+            # No further upstream writes. Cancellation and real lock contention are distinct.
+            page.evaluate("sessionStorage.catalogDone='1'")
+            probe.begin('cancel')
+            probe.cancel()
+            page.evaluate('''()=>{navigator.locks.request(PokeF4CRealStoreV112.LEDGER,
+              ()=>new Promise(resolve=>window.releaseLock=resolve))}''')
+            page.wait_for_function('!!window.releaseLock',timeout=15000)
+            probe.begin('after catalog, held lock')
+            probe.confirm(expected,locked=True)
         assert not errors,errors
         browser.close()
 finally:
