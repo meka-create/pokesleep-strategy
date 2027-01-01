@@ -7,7 +7,7 @@ if(root.__e7ScreenPending&&!root.__e7PlanMounted)return;
 const doc=root.document,q=id=>doc.getElementById(id);
 const store=root.PokeF4CRealStoreV112,mid=root.PokeF5MidweekV119;
 const specialTeamHint='特別なポケモンは原則1匹までです。ラティアスとラティオスは各1匹ずつ同時に編成できます。';
-const generation='v218/2',reloadMessage='更新を確認できません。すべての作戦室を閉じてから開き直してください。';
+const generation='v219/2',reloadMessage='更新を確認できません。すべての作戦室を閉じてから開き直してください。';
 if(![store,mid,root.PokeCollection,root.PokeF4CAutoV112,root.PokeM1LiteEnergyV128]
  .every(api=>api?.generation===generation)||
  root.frameElement?.id==='view-plan'&&root.parent.strategyGeneration!==generation){
@@ -641,13 +641,13 @@ function eventReferenceNote(keys,previous=false){
 function planningEventNote(c){
  if(c?.status!=='CONTEXT_READY')return '';
  const evaluated=deps.m1Lite.event(c,deps.master);
- return deps.m1Lite.eventIssue(evaluated)||eventReferenceNote(evaluated.unmodeled);
+ return deps.m1Lite.eventIssue(evaluated)||'';
 }
-function drawEnergy(container,source){
+function drawEnergy(container,source,review=false){
  if(!container)return;
  container.replaceChildren();
  const partial=source?.stage==='F5_REMAINING_V119'||source?.kind==='F5_PARTIAL_PLAN_V119';
- const {period,values,approximate}=mid.displayEnergy(source);
+ const {period,values}=mid.displayEnergy(source);
  const labels=['きのみ期待エナジー','料理期待エナジー','スキル期待エナジー'];
  const keys=['berry','meal','skill'];
  const fmt=n=>Number.isFinite(n)&&n>=0?Math.round(n).toLocaleString('ja-JP'):'—';
@@ -658,9 +658,8 @@ function drawEnergy(container,source){
  heading.append(textNode('span',period+'予測総エナジー'),
   textNode('b',fmt(total),'forecast-total'));
  container.append(heading);
- if(approximate)container.append(textNode('p','途中開始時のげんきは100、未回収分は空と仮定した予測です。','forecast-warning'));
  const prior=source?.priorEventOmissions?.filter(key=>!source.eventOmissions?.includes(key));
- for(const message of [eventReferenceNote(source?.eventOmissions),eventReferenceNote(prior,true)]){
+ if(review)for(const message of [eventReferenceNote(source?.eventOmissions),eventReferenceNote(prior,true)]){
   if(message)container.append(textNode('p',message,'forecast-warning'));
  }
  if(whole&&total>0){
@@ -674,7 +673,7 @@ function drawEnergy(container,source){
   const row=textNode('div',undefined,'forecast-row');
   row.append(textNode('span',labels[i],'forecast-label forecast-kind-'+keys[i]),textNode('b',whole?fmt(whole[i]):'—'));container.append(row);
  }
- if(source?.ingredientMagnetUnpricedExpected>0)container.append(textNode('p',
+ if(review&&source?.ingredientMagnetUnpricedExpected>0)container.append(textNode('p',
   '食材ゲットSの一部は基礎データ未確認のため未評価','forecast-warning'));
  container.hidden=false;
 }
@@ -695,7 +694,7 @@ function drawAdoptedEnergy(){
 function drawReview(){
  if(!draft)return;
  const note=q('review-dialog')?.querySelector('.review-note');
- drawEnergy(note,draft);
+ drawEnergy(note,draft,true);
  const effects=store.selectedForecast(draft)?.effects??[];
  if(note)for(const message of mid.reviewMessages(draft.reviewCodes,effects,deps.skillValues))
   note.append(textNode('p',message,'forecast-warning'));
@@ -797,7 +796,7 @@ function drawAdopted(){
    flash(refusalMessage({reason:'F5_BREAKFAST_SAVE_REQUIRED'},'propose'),true);
   }else flash(error||(anchorProblem?refusalMessage(anchorProblem,'propose'):planningEventNote(data)),
    Boolean(error||anchorProblem));
- }else flash(error||eventReferenceNote(plan.plan.eventOmissions)||eventReferenceNote(plan.plan.priorEventOmissions,true),Boolean(error));
+ }else flash(error,Boolean(error));
  q('current-state-title').textContent='週間編成';
  drawAdoptedDay();
  // No unverified weekly energy exposed as an authoritative figure.

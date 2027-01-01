@@ -80,12 +80,16 @@
   }
   return state;
  }
- function resume({ctx,input,deps,old,identity,saved,initial,index,at,early,opening,breakfast}){
+ function resume({ctx,input,deps,old,identity,saved,initial,index,at,early,opening,breakfast,forecastHistory}){
   const a={at,tap:ctx.clock.windows.flatMap(w=>w.collectionTimes).filter(t=>Date.parse(t)<=at).length,
-   bag:input.initialInventory,firstMeal:initial&&index>0,period:initial?'作戦期間':'残期間',before:zero(),
+   bag:input.initialInventory,firstMeal:initial&&index>0,
+   period:initial?(at===Date.parse(ctx.clock.startsAt)?'週間':'作戦期間'):'残期間',before:zero(),
    origin:at,approximate:true,parent:saved?.revision??null};
   const prior=store.selectedForecast(saved);
-  if(!prior||prior.basis!==basis(ctx)||ctx.boxUpdated||early&&!saved.earlyBreakfast)return a;
+  if(!prior||prior.basis!==basis(ctx)||ctx.boxUpdated||early&&!saved.earlyBreakfast){
+   if(saved)Object.assign(a,forecastHistory(saved,prior,at,breakfast));
+   return a;
+  }
   const id=key=>{
    if(!identity.byId.has(key))throw Error('ANCHOR_ACTOR');
    return 'p'+identity.byId.get(key);
@@ -107,8 +111,8 @@
   const zone=ctx.zone&&ctx.zone.revision!==saved.anchorEffects?.flow?.revision?ctx.zone:null;
   const env=engine.schedule({...config,anchor,replayEnd:at===anchor.at?0:at,startFlow,cookingStart,labels:deps.master.ingredients,early:!!saved.earlyBreakfast,
    skipBefore:saved.anchorIndex??0,blankUntil:saved.firstAnchorIndex??1},slots);
-  a.origin=prior.origin??prior.at;a.period=prior.period;a.approximate=!!prior.approximate;
-  a.before={...prior.before};
+  Object.assign(a,forecastHistory(saved,prior));
+  a.approximate=!!prior.approximate;
   const u=opening.updates;
   const repeated=u.repeat&&(u.pot!==null||u.chance!==null)?projection(opening,deps):null;
   const settled=breakfast?.transition&&breakfast.day>0?old[breakfast.target]:null;

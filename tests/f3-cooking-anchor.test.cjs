@@ -68,7 +68,11 @@ function checkMeals(checks){
  equal(b1.req.actualSkillOrigins,b2.req.actualSkillOrigins);
  assert(!old.recordKeys.includes('individualForecast'));
  equal(c1.record.openingSeed,[200,70]);
- equal(Object.values(c1.forecast.before),[0,0,0]);
+ // C0 has only the slot ledger. C1 retains its elapsed part for display.
+ for(const [key,n] of Object.entries({berry:378503.49701465404,meal:274265.365299,skill:223913.80179852332}))
+  near(c1.forecast.before[key],n);
+ assert.equal(Object.values(c1.forecast.energy).reduce((s,v)=>s+Math.round(v),0),1670491);
+ equal(c1.screen.nums,[2547173,1120362,760243,666568]);
  near(c1.forecast.energy.meal,485977.508333);
  for(const a of [b1,b2,c1]){
   const expected=a===c1?[0,0]:[100,50];
@@ -82,7 +86,7 @@ function checkMeals(checks){
 }
 function validate(checks){
  for(const [k,values] of Object.entries({
-  A:[2542080,2578257,2527764,2527764],B:[2521095,2544195],C:[2587018,1670491],
+  A:[2542080,2578257,2527764,2527764],B:[2521095,2544195],C:[2587018,2547173],
   zone:[2005763,2035511,2063702,2063702],alerts:[1383147,2104927,1610253]})){
   equal(checks[k].steps.map(s=>s.screen.nums[0]),values);
  }
@@ -91,7 +95,7 @@ function validate(checks){
  equal(opening.stored,checks.warn.steps[0].stored);
  equal(opening.forecast.energy,checks.warn.steps[0].forecast.energy);
  assert.equal(b.states.length,12);
- for(const [k,period] of [['A','週間'],['B','作戦期間'],['C','残期間']]){
+ for(const [k,period] of [['A','週間'],['B','作戦期間'],['C','週間']]){
   for(const [i,s] of checks[k].steps.entries()){
    if(s.id==='C0')continue;
    assert.equal(s.forecast.period,period);

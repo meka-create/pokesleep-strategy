@@ -75,8 +75,136 @@ def _block_summary(audit):
    details.pop();break
  return render()
 
+def _reason(value,allowed):
+ return value if value in allowed else ('unknown' if value is None else 'other')
+
+def _route_summary(a,exc):
+ """Failure only. weekly-routing-diagnostic.test.cjs covers the ASCII wire limit.
+ Each event: seq, ms from cut (or first row), kind, URL/Fetch/Network aliases.
+ Counts preserve duplicates. Unscoped route/fail are URL totals only.
+ """
+ from collections import Counter,defaultdict
+ reason=exc.args[0] if isinstance(exc,AssertionError) and exc.args else None
+ hint=None
+ if isinstance(reason,tuple):
+  if len(reason)>1:hint=reason[-1] if reason[0]=='orphan' else reason[1]
+  reason=reason[0]
+ if reason=='external block':return
+ direct=('routing mismatch','interception session','outside interception session','dispatch',
+         'route ack','abort ledger','duplicate network id','no pre-send abort',
+         'missing external terminal','external result')
+ related=('empty id','session mismatch','event schema','duplicate start','orphan','after terminal',
+          'duplicate response','terminal URL','response mismatch','terminal timestamp','pending snapshot')
+ phases='cut offline res resResponse again againResponse restore restored exitPage closeStart contextClosed receiveEnd finish'.split()
+ marks=dict.fromkeys(phases)
+ names={'req':4,'resp':6,'complete':4,'dispatch':4,'routed':3,'route':3,'fail':3}
+ aliases=defaultdict(dict)
+ def key(kind,v):
+  if not v:return None
+  d=aliases[kind]
+  return d.setdefault(v,kind+str(len(d)+1))
+ urls=defaultdict(Counter);ids=defaultdict(Counter);events=[];errors=[];foreign=Counter()
+ for r in a.rows:
+  k=r[2]
+  if k in marks:marks[k]=r
+  if k=='routeError':
+   errors.append(r);events.append((r,None,key('F',r[3]),None));continue
+  if k not in names:continue
+  u=r[names[k]]
+  if k in ('req','resp','complete') and not (u or '').startswith('https:') and u:continue
+  if k not in ('route','fail') and r[-2:]!=[a.scope,a.target]:
+   foreign[k]+=1;continue
+  url=key('U',u)
+  if k=='fail' and r[4]!='net::ERR_FAILED':urls[url]['otherFail']+=1;continue
+  urls[url][k]+=1
+  if k in ('route','fail'):continue
+  f=key('F',r[3] if k=='dispatch' else r[4]) if k in ('dispatch','routed') else None
+  n=key('N',r[6] if k=='dispatch' else r[3]) if k!='routed' else None
+  if k in ('dispatch','routed'):ids[f][k]+=1
+  if k!='routed':ids[n][k]+=1
+  events.append((r,url,f,n))
+ # lifecycle checks empty id before session/URL filtering. Only the first
+ # blank can explain this assertion. Never infer an ID from nearby rows.
+ missing=None
+ if reason=='empty id':
+  row=next((r for r in a.rows if r[2] in ('req','resp','complete') and not r[3]),None)
+  if (row and row[2] in ('req','complete') and row[-2:]==[a.scope,a.target]
+      and isinstance(row[4],str) and row[4].startswith('https:')):
+   missing=row
+  elif not errors:return
+ if not errors and missing is None and reason not in direct:
+  if reason not in related or not (foreign or hint in aliases['N'] or
+      reason=='pending snapshot' and any(c['req']>c['complete'] for c in ids.values())):return
+ base=marks['cut'] or a.rows[0]
+ def point(r):return [r[0],round((r[1]-base[1])*1000,4)]
+ def bad(i):
+  c=ids[i]
+  return (not i or c['dispatch']!=1 or
+          (c['routed']!=1 if i.startswith('F') else c['req']!=1 or c['complete']!=1 or c['resp']>0))
+ focus={i for i in ids if bad(i)}
+ # Also prioritize late commands and mismatched URL pairs with equal counts.
+ ends={n:r[0] for r,u,f,n in events if r[2]=='complete' and n and ids[n]['complete']==1}
+ seen={}
+ for r,u,f,n in events:
+  if r[2]=='dispatch' and (not f or not n or n in ends and ends[n]<r[0]):focus.update((f,n))
+  for i in (f,n):
+   if i and u and seen.setdefault(i,u)!=u:focus.add(i)
+ if hint in aliases['N']:focus.add(aliases['N'][hint])
+ first=errors[0] if errors else None
+ primary={key('F',first[3])} if first and first[3] else set()
+ def expand(group):
+  for r,u,f,n in events:
+   if r[2]=='dispatch' and ((f and f in group) or (n and n in group)):group.update(x for x in (f,n) if x)
+ expand(primary);expand(focus)
+ def priority(e):
+  r,u,f,n=e
+  if r is first:return 0
+  if (f and f in primary) or (n and n in primary):return 1
+  if (f and f in focus) or (n and n in focus) or (r[2]=='dispatch' and (not f or not n)):return 2
+  return 3
+ def diff(c):return not c['route']==c['routed']==c['req']==c['fail']
+ ordered=sorted(events,key=priority)
+ hot={u for r,u,f,n in ordered if u and (f in primary or n in primary)}
+ order=sorted(urls,key=lambda u:(u not in hot,not diff(urls[u])))
+ data=dict(reason=reason if reason in direct+related else 'other',errors=len(errors),
+           first=point(first) if first else None,
+           exception=('invalidId' if 'Invalid InterceptionId' in first[4] else 'other') if first else None,
+           origin=base[2] if marks['cut'] else 'first',
+           marks={k:point(v) if v else None for k,v in marks.items()},
+           foreign=foreign,totals=dict(_route_totals(urls)),badIDs=len([i for i in ids if bad(i)]),
+           unacked=sum(max(0,c['dispatch']-c['routed']) for i,c in ids.items() if i and i.startswith('F')),
+           unfinished=sum(max(0,c['req']-c['complete']) for i,c in ids.items() if i and i.startswith('N')),
+           urls=[[u,urls[u]] for u in order[:8]],events=[])
+ # Keep the missing Network ID explicit even if the event list is truncated.
+ if missing is not None:
+  data['missing']=point(missing)+[missing[2],None]
+ if first:
+  data['near']=[point(r)+[r[2] if r[2] in names or r[2] in marks else 'other']
+                for r in a.rows[max(0,first[0]-4):first[0]+5]]
+ for r,u,f,n in ordered[:64]:
+  row=point(r)+[r[2],u,f,n]
+  if r[2]=='complete':
+   row.extend([_reason(r[5],('net::ERR_FAILED','net::ERR_ABORTED','net::ERR_INTERNET_DISCONNECTED')),
+               a._cancel.get(r[0],[None,'unknown'])])
+  data['events'].append(row)
+ while True:
+  data.update(omitEvents=len(events)-len(data['events']),omitURLs=len(urls)-len(data['urls']))
+  line='R4_ROUTE '+json.dumps(data,separators=(',',':'),allow_nan=False)
+  if len(line)+2<=8192:return line+'\n'
+  if len(data['events'])>6:data['events'].pop()
+  elif data['urls']:data['urls'].pop()
+  else:data['events'].pop()
+
+def _route_totals(urls):
+ from collections import Counter
+ total=Counter()
+ for c in urls.values():total.update(c)
+ return total
+
 class Audit:
  def __init__(self):
+  self._cancel={}
+  self._reported=False
   self.live=False
   self.lock=threading.RLock()
   self.rows=[]
@@ -100,11 +228,21 @@ class Audit:
     print('R4',self.scope,row[0],row[1],name,str(args)[:200],file=sys.stderr,flush=True)
    if self.out:
     self.out.write(json.dumps(row,ensure_ascii=False)+'\n');self.out.flush()
+   if name=='complete':return row[0]
  def finish(self):
   self.mark('finish',os.getpid())
   if sys.exc_info()[0]:
    print('R4 tail',self.scope,len(self.rows)-len(self.recent),json.dumps(list(self.recent))[:52000],file=sys.stderr,flush=True)
    print('offline audit',[(r[2],str(r[3:])[:220]) for r in self.rows if r[2] in ('pending','frame','frameError','reject','invalid','late','traceEnd')][-12:],file=sys.stderr,flush=True)
+   # Only the diagnostic is best effort. Keep the original failure and tail.
+   try:
+    if not self._reported:
+     self._reported=True
+     line=_route_summary(self,sys.exc_info()[1])
+     if line:
+      sys.stderr.write(line)
+      sys.stderr.flush()
+   except BaseException:pass
   if self.out:self.out.close()
  def server(self,handler):
   audit=self
@@ -167,7 +305,14 @@ class Audit:
    self.mark('req',i,u,x['type'],x.get('documentURL','')[:160],x['initiator']['type'],x.get('frameId'),x['timestamp'],self.scope,self.target)
   def end(x):
    i=x['requestId']
-   self.mark('complete',i,self.pending.pop(i,None),x.get('errorText'),x['timestamp'],self.scope,self.target)
+   seq=self.mark('complete',i,self.pending.pop(i,None),x.get('errorText'),x['timestamp'],self.scope,self.target)
+   # Side table only. Cancellation never proves a successful abort.
+   try:
+    if 'errorText' in x or 'canceled' in x or 'blockedReason' in x:
+     flag=x.get('canceled')
+     self._cancel[seq]=(flag if type(flag) is bool else None,
+                        _reason(x.get('blockedReason'),('csp','mixed-content','inspector','origin','subresource-filter')))
+   except BaseException:pass
   c.on('Network.requestWillBeSent',request)
   c.on('Network.responseReceived',lambda x:self.mark('resp',x['requestId'],x['response']['status'],x['response'].get('fromServiceWorker',False),x['response']['url'],x['timestamp'],self.scope,self.target))
   for label in ('loadingFinished','loadingFailed'):c.on('Network.'+label,end)

@@ -424,8 +424,15 @@ def main():
    p,f=startpage(s,pre)
    log['initial']=f.locator('body').inner_text()[:200]
    a=send(p,f,'event')
+   assert 'きのみバースト倍率は未反映' not in f.locator('#e3-warning').inner_text()
+   f.locator('#review-day-nav button').last.click()
+   assert panel(f,True)['warnings']==a['screen']['warnings']
    commit(p,f,a)
-   reopen(s,p,pre,a)
+   p,f=reopen(s,p,pre,a)
+   for day in [0,6]:
+    f.locator('#day-nav button').nth(day).click()
+    assert 'きのみバースト倍率は未反映' not in f.locator('#week-content').inner_text()
+    assert not panel(f)['warnings']
 
  elif mode in ('alerts','notes','heal','combo','zone','rolling'):
   for key in (['single','mimic','pair'] if mode=='notes' else ['shade','assist','alerts'] if mode=='alerts' else [mode]):
@@ -465,7 +472,8 @@ notice={
 def skills(panel):
  assert len(set(panel['warnings']))==len(panel['warnings'])
  assert not any(x in panel['text'] for x in ('推定発動率','きのみジュース'))
- return [x for x in panel['warnings'] if not x.startswith(('途中開始','参考計算','未確認のイベント'))]
+ assert '未回収' not in panel['text'] and 'げんきは100' not in panel['text']
+ return [x for x in panel['warnings'] if not x.startswith(('参考計算','未確認のイベント'))]
 
 def validate(log):
  assert not log['errors'] and not log['failed'],log['errors']+log['failed']
@@ -476,7 +484,7 @@ def validate(log):
  by={a['id']:a for a in steps}
  totals=log['totals']={}
  for key,a in by.items():
-  generation='v215/2' if key=='C0' else 'v218/2'
+  generation='v215/2' if key=='C0' else 'v219/2'
   assert a['req']['generation']==a['response']['generation']==generation
   assert a['response']['status']=='PROVISIONAL' and not a['screen']['bad'] and len(a['slots'])==29
   assert a['response']['sourceCommit']=='663bf018f69633d2d7d108b5f833d97874b74c41'
@@ -514,18 +522,19 @@ def validate(log):
     assert view['digest']==a['saved'] and view['days']==a['review'],(key,stage)
    assert p['nums']==a['screen']['nums'] and not p['bad'] and not skills(p)
    assert p['text'].splitlines()[0]==a['screen']['text'].splitlines()[0]
-   assert p['warnings']==[t for t in a['screen']['warnings'] if t not in notice.values()]
+   assert p['warnings']==[]
   if 'history' in a:
 
    assert '採用時の予測' in a['ended'] and a['return']
 
  if mode=='event':
-  assert by['event']['cta']=='未反映の補正を了承して採用' and 'きのみバースト' in by['event']['adopt']['text']
+  assert by['event']['cta']=='未反映の補正を了承して採用'
+  assert by['event']['screen']['text'].count('きのみバースト')==1 and 'きのみバースト' not in by['event']['adopt']['text']
  if mode=='warn':
   assert by['warn']['choice']['method']=='individual-week-v1' and by['warn']['screen']['nums'][0]==2542080
  if mode=='A':
   sw=log['sw']
-  assert sw['controller']==sw['scope']+'e7-sw-v50.js' and sw['keys']==['pokesleep-strategy-root-v218']
+  assert sw['controller']==sw['scope']+'e7-sw-v50.js' and sw['keys']==['pokesleep-strategy-root-v219']
   for name in assets+['e7-sw-v50.js']:
    hits,h,ref=log['online'][name]
    assert hits>0 and h==ref==sha(product(name)),name

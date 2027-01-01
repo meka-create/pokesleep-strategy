@@ -147,7 +147,8 @@ HISTORY = (
     (215, '8607f1f57e2002d7ac601c0df2f734608597510f', tuple(p for p in ROOT_FILES if p != 'src')),
     (216, '8fdfd7088f30632e4fcde83fc3b4e63b610e09d4', tuple(p for p in ROOT_FILES if p != 'src')),
     (217, 'dde7a1d22aef9b58596172f6ae13149b6425d66d', tuple(p for p in ROOT_FILES if p != 'src')),
-    (218, ROOT, ()),
+    (218, 'af1fce87cc4b45ac634db4f675e36da275c03f2a', tuple(p for p in ROOT_FILES if p != 'src')),
+    (219, ROOT, ()),
 )
 
 
