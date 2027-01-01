@@ -1,6 +1,16 @@
-# ポケスリ作戦室・正式ロードマップ（2027-01-01 JST）
+# ポケスリ作戦室・正式ロードマップ（2027-01-02 JST）
 
-**正式運用版・正式公開版・正式安定版はv217。直前の正式安定版はv216。** 2027年1月1日 JSTに正式公開。同日にAndroid本人受入3/3 PASSの申告を受領し、本人の明示承認で正式安定版を確定した。保守44全工程の正式管理クローズは、管理資料統合後の独立精査で判定する。
+**正式運用版・正式公開版・正式安定版はv219。直前の正式安定版はv217。** 2027年1月2日 JSTに正式公開し、同日にAndroid本人受入3/3 PASSの申告と本人の明示承認を受けて確定した。保守45全工程の正式管理クローズは管理資料統合後の独立精査で判定する。
+
+[保守45・v219製品完了記録](MAINTENANCE_45_V219_COMPLETION_20270102.md) ／ [正式公開先](https://meka-create.github.io/pokesleep-strategy/)
+
+- 1月1日の[製品PR #429](https://github.com/meka-create/pokesleep-strategy/pull/429)でミュウとツボツボの個体別げんき評価を改善した。v218は正式公開後、週途中の予測期間の表示を受けて安定版認定を見送った。
+- 1月2日の[製品PR #430](https://github.com/meka-create/pokesleep-strategy/pull/430)で初回採用からの予測期間を維持し、注意表示を整理した。製品統合commit Rは `d9d9200b6108367be608e2025d2267389feab7bd`、tree Vは `4c98f9bb0d9e3bb1c26869b6b80562079c07e9c3`。
+- 実行世代はv219/2、SWキャッシュは `pokesleep-strategy-root-v219`。保存互換のsourceCommitは `663bf018f69633d2d7d108b5f833d97874b74c41`、collectionVersionは数値2。更新済み同一窓の再提案・取消の観測留保と、従来の保留・非採用事項を維持する。
+
+## v217の確定記録
+
+**正式運用版・正式公開版・正式安定版はv217。直前の正式安定版はv216。** 2027年1月1日 JSTに正式公開。同日にAndroid本人受入3/3 PASSの申告を受領し、本人の明示承認で正式安定版を確定した。[保守44管理PR #428](https://github.com/meka-create/pokesleep-strategy/pull/428)の統合後、保守44全工程は正式管理クローズ済み。
 
 [保守44・v217製品完了記録](MAINTENANCE_44_V217_COMPLETION_20270101.md) ／ [正式公開先](https://meka-create.github.io/pokesleep-strategy/)
 
