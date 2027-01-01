@@ -1868,3 +1868,143 @@ test('M42 display keeps prior credits once and excludes the uncollected last nig
  last.energyForecast.spread.berry=1;
  assert.equal(mid.displayEnergy(plan).values,null);
 });
+
+// M44: one 8-apple recipe, no food production. The stock permits exactly
+// one meal per eight apples. Calendar dates and expectations are JST.
+function earlyFixture(){
+ const {f,d,context,catalog}=breakfastFixture(),storage=f.storage;
+ d.scope={scopedKey:()=> 'stock'};
+ const stamp=(day,t)=>'2026-11-'+(16+day)+'T'+t+'+09:00';
+ function input(day,t='06:00:00',breakfastStatus='COOKED',n=144){
+  const at=stamp(day,t),c=context(at,breakfastStatus);
+  c.player.pot=8;c.inventoryValues[dict.apple]=n;
+  return {...c,teamModel:d,inventoryRevision:'e2:'+at,actualSkillOrigins:{},openingPotExtra:null,openingTastyExtra:null};
+ }
+ const propose=(c,p=null)=>mid.reference(c,p,identity,{...d,initial:!p});
+ const adopt=(c,r,at=c.clock)=>mid.adopt(storage,c,r,identity,COMMIT,catalog,at,store,dict);
+ function save(c,p){
+  const timeline={version:2,weekStart:W,eventId:ID,currentInventory:{weekStart:W,values:c.inventoryValues,
+   savedAt:c.inventorySavedAt,revision:c.inventoryRevision}};
+  storage.setItem('stock',JSON.stringify(timeline));
+  c.breakfastObservedAt=Date.parse(p.plan.anchorAt)+1;
+  c.breakfastProof=mid.breakfastProof(c,p.plan,timeline,null,c.breakfastObservedAt);
+  return c;
+ }
+ function accept(c,r){
+  assert.equal(r.status,'PROVISIONAL',r.reason);
+  assert.equal(mid.matchesBreakfast(c,JSON.parse(r.baseRaw),r),true);
+  const a=adopt(c,r);assert.equal(a.status,'ADOPTED',a.reason);
+  const loaded=mid.read(storage,c,identity,COMMIT,catalog,c.clock,store);
+  assert.equal(loaded.status,'ADOPTED',loaded.reason);
+  return loaded;
+ }
+ return {input,save,propose,adopt,accept,storage};
+}
+test('M44 JST table: first and repeated choices, shelf life and boundary crossing',()=>{
+ const {input,propose,adopt}=earlyFixture();
+ for(let day=0;day<7;day++){
+  for(const t of ['03:59:59','04:00:00','07:29:59','07:30:00','07:30:01','12:00:00','18:00:00']){
+   const c=input(day,t,null),early=t>='04'&&t<'07:30';
+   assert.equal(mid.earlyDay(c.clock),early?day:-1);
+   assert.equal(mid.canConfirmBreakfast(c.clock,c.inventorySavedAt),early||day===0&&t>='07:30'&&t<'12');
+   if(early)for(const p of [null,{}]){
+    const r={anchorIndex:day*4,breakfastStatus:'UNCOOKED'};
+    assert(mid.matchesBreakfast(c,p,r));
+    assert(!mid.matchesBreakfast(c,p,{...r,breakfastStatus:'COOKED'}));
+   }
+  }
+ }
+ const c=input(1,'03:59:59',null),r=propose(c);
+ const four=input(1,'04:00:00').clock;
+ assert.equal(r.status,'PROVISIONAL');assert.equal(adopt(c,r,four).status,'BLOCKED');
+ assert.equal(propose({...c,clock:four,breakfastStatus:'COOKED'}).reason,'F5_BREAKFAST_SAVE_REQUIRED');
+ const last=input(1,'07:29:59'),p=propose(last);
+ assert.equal(adopt(last,p,input(1,'07:30:00').clock).status,'BLOCKED');
+ for(const [t,issue] of [['05:59:59','TIMESTAMP_FUTURE'],['06:30:00',undefined],['06:30:01','AGE_EXCEEDED']])
+  assert.equal(mid.anchorIssue(input(1,t).clock,Date.parse(input(1).inventorySavedAt))?.inventoryIssue,issue);
+});
+test('M44 Tue 06:00: one lunch, no second debit, no Monday seed, sleep stays live',()=>{
+ for(const n of [0,8,144])for(const done of [false,true]){
+  const {input,propose,accept}=earlyFixture();
+  const c=input(1,'06:00:00',done?'COOKED':'UNCOOKED',n),r=propose(c);
+  assert.equal(r.status,'PROVISIONAL',r.reason);
+  const [sleep,am,noon]=r.slots.slice(4,7);
+  assert.equal(r.anchorIndex,4);assert.equal(sleep.remainingHours,1.5);
+  assert.equal(am.team.length,5);assert.equal(sleep.team.length,5);
+  assert.deepEqual([...r.openingSeed],[0,0]);
+  assert.equal(sleep.energyForecast.taps.length,1);
+  assert.equal(sleep.energyForecast.taps[0][0],7.5);
+  assert.equal(am.energyForecast.instant.meal,n&&!done?1100:0);
+  assert.equal(noon.energyForecast.instant.meal,n>=16||done&&n?1100:0);
+  const sum=mid.energySummary(r.slots,r);
+  assert.equal(sum.remaining.meal,n===144?(done?20200:21300):n?1100:0);
+  assert.equal(sum.weekly,null);assert.equal(c.inventoryValues[dict.apple],n);
+  assert.deepEqual([r.slots.length,c.clock.mealOpportunities,c.clock.collections.length],[29,21,56]);
+  console.log('M44 stock',JSON.stringify({n,done,am:am.recipeId,noon:noon.recipeId,sleep:sleep.energyForecast.taps,
+   hours:sleep.remainingHours,remaining:sum.remaining,rounded:r.expectedRemainingEnergy,seed:r.openingSeed}));
+  const a=accept(c,r);assert.equal(a.plan.earlyDays,done?2:undefined);
+  if(done){
+   const repeat=propose({...c,breakfastStatus:null},a);
+   assert.equal(repeat.slots[5].recipeId,null);
+   assert.equal(repeat.slots[6].recipeId,noon.recipeId);
+   assert.equal(repeat.expectedRemainingEnergy,r.expectedRemainingEnergy);
+   accept(c,repeat);
+  }
+ }
+});
+test('M44 settle once, keep origin and seals across active, noon, gaps and Sunday',()=>{
+ const {input,propose,accept,adopt,save,storage}=earlyFixture();
+ const first=input(0);let p=accept(first,propose(first));
+ const collection=require('./collection-host.cjs').PokeCollection;
+ for(const [day,mask] of [[1,2],[2,6],[4,22],[6,86]]){
+  const c=save(input(day),p),i=day*4+1,w=p.slots[i];
+  const raw=storage.getItem(mid.key(c));
+  const before=propose({...c,breakfastStatus:null},p);
+  assert.equal(before.breakfastStatus,'UNCOOKED');
+  assert.equal(before.slots[i].energyForecast.instant.meal,day===6?1600:1100);
+  const r=propose(c,p);
+  assert.equal(r.status,'PROVISIONAL',r.reason);
+  assert.equal(r.earlyDays,mask);assert.equal(r.earlyBreakfast.status,'COOKED');
+  assert.equal(r.firstAnchorIndex,0);assert.equal(r.slots[i].recipeId,w.recipeId);
+  assert.equal(r.slots[i].energyForecast.before.meal,w.energyForecast.instant.meal);
+  assert.equal(r.slots[i].energyForecast.instant.meal,0);
+  for(const change of [q=>q.earlyDays|=1,q=>q.slots[i].energyForecast.before.meal++,q=>q.anchorEffects.pot=[[200,1]]]){
+   const q=structuredClone(r);change(q);collection.seal(q.slots);
+   assert.equal(adopt(c,q).status,'BLOCKED');
+   assert.equal(storage.getItem(mid.key(c)),raw);
+  }
+  p=accept(c,r);
+  for(const mask of [0,1,128,3.5,'2',null]){
+   const bad={...p.plan,earlyDays:mask};bad.collectionCheck=collection.planCheck(bad);
+   assert(!collection.validPlan(bad));
+  }
+  const later=input(day,day===1?'07:40:00':'12:10:00',null);
+  const next=propose(later,p);
+  assert.equal(next.slots[i].energyForecast.before.meal,w.energyForecast.instant.meal);
+  p=accept(later,next);
+  console.log('M44 history',JSON.stringify({day,mask,meal:w.energyForecast.instant.meal,
+   later:later.inventorySavedAt,display:mid.displayEnergy(p.plan)}));
+ }
+});
+test('M44 known morning at risk: reset once, explicit zero, same-count save and failed writes',()=>{
+ for(const day of [1,6]){
+  const {input,propose,accept,adopt,storage,save}=earlyFixture();
+  const first={...input(day,'05:55:00',null),openingPotExtra:10,openingTastyExtra:20};
+  const p=accept(first,propose(first)),c=input(day),key=mid.key(c);
+  assert.equal(propose(c,p).reason,'F5_BREAKFAST_SAVE_REQUIRED');
+  save(c,p);
+  const zero=propose({...c,openingPotExtra:8,openingTastyExtra:0},p);
+  assert.equal(zero.openingSkills.pot.expected,8);assert.equal(zero.openingSkills.tasty.expected,0);
+  const r=propose(c,p),expected=day===6?10:14;
+  assert.equal(r.openingSkills.pot.expected,0);
+  assert.equal(r.openingSkills.tasty.expected,expected);
+  const put=storage.setItem;
+  storage.setItem=()=>{throw Error('quota')};
+  assert.equal(adopt(c,r).status,'BLOCKED');storage.setItem=put;
+  assert.equal(storage.getItem(key),p.revision);
+  const saved=accept(c,r),again=propose({...c,breakfastStatus:null},saved);
+  assert.equal(again.openingSkills.tasty.expected,expected);
+  assert.equal(again.slots[day*4+1].energyForecast.before.meal,day===6?2000:1300);
+  console.log('M44 odds',JSON.stringify({day,expected,opening:r.openingSkills,repeat:again.openingSkills,manual:zero.openingSkills}));
+ }
+});

@@ -654,7 +654,7 @@
  }
  // Frontier credit helps keep Saturday paths with ingredients for Sunday.
  // It never enters the final weekly energy, which scores actual choices.
- function nextMealCredit(recipes,pot,camp,windows,optimize=false){
+ function nextMealCredit(recipes,pot,camp,windows,optimize=false,settled=-1){
   const dishes=[...recipes].sort((a,b)=>b.baseStrength-a.baseStrength)
    .map(r=>({base:r.baseStrength,weekdayGain:(r.weekdaySuccess??r.baseStrength*2)-r.baseStrength,
     sundayGain:(r.sundaySuccess??r.baseStrength*3)-r.baseStrength,
@@ -666,7 +666,8 @@
   function sundayValue(order,stock,points){
    const bag={...stock};
    let total=0;
-   for(let meal=0;meal<3;meal++){
+   const count=windows[settled]?.day===6?2:3;
+   for(let meal=0;meal<count;meal++){
     const recipe=order.find(r=>r.needs.every(([k,n])=>(bag[k]||0)+1e-8>=n));
     if(!recipe)break;
     total+=recipe.base+recipe.sundayGain*(.30+(meal===0?points/100:0));
@@ -675,7 +676,7 @@
    return total;
   }
   return windows.map((_,i)=>{
-   const next=windows.slice(i+1).find(w=>w.slot!=='sleep');
+   const next=windows.slice(i+1).find((w,j)=>i+1+j!==settled&&w.slot!=='sleep');
    if(!next)return ()=>0;
    const sunday=next.day===6,limit=sunday?10:30;
    const nearSunday=optimize&&windows[i].day===5&&windows.some(w=>w.day===6);
@@ -704,7 +705,7 @@
  // Estimate the value of food and retained bonus up to the next meals.
  // This is used for search pruning only. Actual meal credit and bonus
  // consumption belong to the chronological evaluator.
- function strategyMealCredit(recipes,pot,camp,windows,preferred={}){
+ function strategyMealCredit(recipes,pot,camp,windows,preferred={},settled=-1){
   const pinned=new Set(Object.values(preferred));
   const sorted=recipes.slice().sort((a,b)=>Number(pinned.has(b.id))-Number(pinned.has(a.id))||
    b.baseStrength-a.baseStrength);
@@ -715,7 +716,7 @@
    return [...base,...expanded].map(r=>({r,needs:Object.entries(r.requirements).filter(([,n])=>n>0)}));
   });
   return windows.map((_,i)=>{
-   const upcoming=windows.slice(i+1).filter(w=>w.slot!=='sleep').slice(0,3);
+   const upcoming=windows.slice(i+1).filter((w,j)=>i+1+j!==settled&&w.slot!=='sleep').slice(0,3);
    if(!upcoming.length)return ()=>({futureCooking:0,futureTasty:0});
    return (stock,tasty,potOdds,draws=[])=>{
     const points=typeof tasty==='number'?tasty:tasty?.tastyDistribution.reduce((n,mass,b)=>n+mass*b,0)||0;
@@ -802,5 +803,5 @@
    successEnergy:day===6?level.sundaySuccess:level.weekdaySuccess,
    day,useCritical:true});
  }
- return Object.freeze({generation:'v216/2',event,inspectEvent,pendingPrepPot,eventIssue,omissionNames,favoriteTypes,needsBerrySetup,verifiedScope,HOLIDAY_ID,HOLIDAY_EFFECTS:holiday.effects,exField,applies,skillLevelBonus,withEvent,recipeEnergy,grant,conditionalMeal,packLink,restoreLink,expectedTastyCast,extraFoodPolicy,keepsMeal,nextMealCredit,strategyMealCredit,potLimit,potCast,potProbability,spendPot,mixTasty,cook,forecastDraw,drawMean,windowDraw,mergeHeldDraws,collectDraws,mealFoodChance});
+ return Object.freeze({generation:'v217/2',event,inspectEvent,pendingPrepPot,eventIssue,omissionNames,favoriteTypes,needsBerrySetup,verifiedScope,HOLIDAY_ID,HOLIDAY_EFFECTS:holiday.effects,exField,applies,skillLevelBonus,withEvent,recipeEnergy,grant,conditionalMeal,packLink,restoreLink,expectedTastyCast,extraFoodPolicy,keepsMeal,nextMealCredit,strategyMealCredit,potLimit,potCast,potProbability,spendPot,mixTasty,cook,forecastDraw,drawMean,windowDraw,mergeHeldDraws,collectDraws,mealFoodChance});
 });

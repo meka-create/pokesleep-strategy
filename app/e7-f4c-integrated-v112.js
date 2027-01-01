@@ -7,7 +7,7 @@ if(root.__e7ScreenPending&&!root.__e7PlanMounted)return;
 const doc=root.document,q=id=>doc.getElementById(id);
 const store=root.PokeF4CRealStoreV112,mid=root.PokeF5MidweekV119;
 const specialTeamHint='特別なポケモンは原則1匹までです。ラティアスとラティオスは各1匹ずつ同時に編成できます。';
-const generation='v216/2',reloadMessage='更新を確認できません。すべての作戦室を閉じてから開き直してください。';
+const generation='v217/2',reloadMessage='更新を確認できません。すべての作戦室を閉じてから開き直してください。';
 if(![store,mid,root.PokeCollection,root.PokeF4CAutoV112,root.PokeM1LiteEnergyV128]
  .every(api=>api?.generation===generation)||
  root.frameElement?.id==='view-plan'&&root.parent.strategyGeneration!==generation){
@@ -48,15 +48,15 @@ const selected=()=>val('pokesleep-strategy-u3-e3-v1:selected');
  const breakfastControl=doc.createElement('div'),breakfastGroup=doc.createElement('div');
  const breakfastButtons=new Map();
  let breakfastScope=null,breakfastChoice='UNCOOKED',observedPlan=null;
- const earlyWindow=c=>c?.clock?.phase==='DURING'&&
-  Date.parse(c.clock.asOf)<Date.parse(c.clock.windows[1].startsAt);
+ const earlyDay=c=>mid.earlyDay(c?.clock);
+ const canChoose=c=>earlyDay(c)>=0&&!mid.cookedOn(plan?.plan,earlyDay(c));
  function breakfastKey(c){
   if(!skillScope(c))return null;
-  return JSON.stringify([skillScope(c),plan?.plan?.revision,earlyWindow(c)]);
+  return JSON.stringify([skillScope(c),plan?.plan?.revision,earlyDay(c)]);
  }
  function saveProof(c){
   const p=plan?.plan;
-  if(!p||p.earlyBreakfast||!earlyWindow(c)||plan.frozen||!bound)return null;
+  if(!p||!canChoose(c)||plan.frozen||!bound)return null;
   try{
    const keys=eventInputKeys(c);
    const undo=raw(keys.undo),parsed=JSON.parse(undo);
@@ -68,8 +68,9 @@ const selected=()=>val('pokesleep-strategy-u3-e3-v1:selected');
  breakfastControl.id='f5-breakfast-control';
  breakfastControl.hidden=true;
  breakfastGroup.id='f5-breakfast-status';
- breakfastGroup.setAttribute('role','group');breakfastGroup.setAttribute('aria-label','月曜の朝食');
- breakfastControl.append('月曜の朝食',breakfastGroup);
+ const breakfastLabel=doc.createTextNode('');
+ breakfastGroup.setAttribute('role','group');
+ breakfastControl.append(breakfastLabel,breakfastGroup);
  for(const [value,label] of [['UNCOOKED','調理前'],['COOKED','調理済']]){
   const button=doc.createElement('button');button.type='button';button.textContent=label;
   button.addEventListener('click',()=>{
@@ -85,9 +86,14 @@ const selected=()=>val('pokesleep-strategy-u3-e3-v1:selected');
   }
  }
  function showBreakfast(c,visible){
-  const scope=visible&&(earlyWindow(c)||mid.canConfirmBreakfast(c?.clock,c?.inventorySavedAt))?
+  const day=earlyDay(c);
+  const scope=visible&&(day>=0||mid.canConfirmBreakfast(c?.clock,c?.inventorySavedAt))?
    breakfastKey(c):null;
   if(scope!==breakfastScope)breakfastChoice='UNCOOKED';
+  if(scope){
+   breakfastLabel.data=DAYS[Math.max(day,0)]+'曜の朝食';
+   breakfastGroup.setAttribute('aria-label',breakfastLabel.data);
+  }
   breakfastScope=scope;breakfastControl.hidden=!visible||!scope;
   renderBreakfastButtons();
  }
@@ -478,7 +484,9 @@ function altIndex(){
 }
 function altKey(idx=altIndex()){
  const sel=selected();
- if(!idx||idx===1&&plan.plan.earlyBreakfast||!plan.slots[idx]?.recipeId||sel?.id!==data.eventId||sel.weekStart!==data.weekStart)return null;
+ const w=idx&&plan.slots[idx];
+ if(!w?.recipeId||w.slot==='morning'&&mid.cookedOn(plan.plan,w.day)||
+    sel?.id!==data.eventId||sel.weekStart!==data.weekStart)return null;
  const {player,fields,inventoryRevision,inventorySavedAt,conditionRevision}=data;
  return JSON.stringify([data.weekStart,data.eventId,idx,plan.plan.revision,inventoryRevision,inventorySavedAt,
   conditionRevision,player.pot,player.bag,player.bonuses[fields.field],fields]);
@@ -506,13 +514,13 @@ function scheduleMeal(){
  if(new URLSearchParams(location.search).has('previewNow'))return;
  const now=Date.now();
  const start=Date.parse(data.weekStart+'T04:00:00+09:00');
- if(!plan||plan.history||plan.frozen||now>=Date.parse(data.clock.endsAt))return;
+ if(plan?.history||plan?.frozen||now>=Date.parse(data.clock.endsAt))return;
  // Before Monday breakfast there is no meal index yet. Arm the same
  // one-shot timer, including when the selected week is far in the future.
  const day=86400000,local=(now+9*3600000)%day;
  const next=[4,7.5,12,18,24].find(h=>h*3600000>local);
  const wait=start>now?start-now:next*3600000-local;
- mealTimer=setTimeout(()=>{refreshAdoptedDay();checkMeal();scheduleMeal();},Math.min(wait,2147483647));
+ mealTimer=setTimeout(()=>{refreshBoundary();scheduleMeal();},Math.min(wait,2147483647));
 }
 function recipesMap(){return new Map(deps.recipes.map(r=>[r.id,r.name]));}
 
@@ -533,7 +541,13 @@ function drawSlots(parent,visible,day){
  const known=recipesMap(),rows=visible.slots.slice(1+day*4,5+day*4);
  // Compute from the selected plan only. No live inventory, future harvest,
  // user data or saved plan mutation is involved in reserve quantities.
- const reserve=visible.history?null:root.PokeM2MealReservesV129?.build(visible.slots,deps.recipes);
+ const marks=visible===plan?plan.plan:visible;
+ const settled=w=>w.slot==='morning'&&mid.cookedOn(marks,w.day);
+ // Monday has no earlier meal. Only a later settlement can change
+ // the minimum shown under a preceding recipe.
+ const reserve=visible.history?null:marks.earlyDays?
+  root.PokeM2MealReservesV129?.build(visible.slots.map(w=>settled(w)?{...w,recipeId:null}:w),deps.recipes):
+  root.PokeM2MealReservesV129?.build(visible.slots,deps.recipes);
  for(const [offset,w] of rows.entries()){
   const section=textNode('section',undefined,'slot');section.dataset.slot=w.slot;
   const heading=textNode('div',undefined,'slot-head');
@@ -552,7 +566,7 @@ function drawSlots(parent,visible,day){
   }
   section.append(lineup);
   if(w.slot!=='sleep'){
-   const done=day===0&&w.slot==='morning'&&(visible===plan?plan.plan.earlyBreakfast:visible.earlyBreakfast);
+   const done=settled(w);
    const name=w.recipeId?(known.get(w.recipeId)||'未照合レシピ'):
     done?'調理済':w.windowPhase==='PAST_FORECAST_ONLY'&&!w.teamIndices.length?'未評価':'料理なし';
    const notes=doc.createDocumentFragment();
@@ -616,8 +630,8 @@ function viewForDraft(){
  if(!draft||!bound)return null;
  const ids=draft.slots.map(w=>({...w,
   teamIndices:w.team.map(s=>Number(s.slice(1)))}));
- if(!plan||draft.stage!=='F5_REMAINING_V119')return {slots:ids,earlyBreakfast:draft.earlyBreakfast};
- return {slots:ids,earlyBreakfast:draft.earlyBreakfast,plan:plan.plan,displayRoot:plan.displayRoot,protectedThrough:draft.anchorIndex};
+ if(!plan||draft.stage!=='F5_REMAINING_V119')return {slots:ids,earlyBreakfast:draft.earlyBreakfast,earlyDays:draft.earlyDays};
+ return {slots:ids,earlyBreakfast:draft.earlyBreakfast,earlyDays:draft.earlyDays,plan:plan.plan,displayRoot:plan.displayRoot,protectedThrough:draft.anchorIndex};
 }
 function eventReferenceNote(keys,previous=false){
  if(!Array.isArray(keys)||!keys.length)return '';
@@ -763,7 +777,7 @@ function drawAdopted(){
  placeWeekControls(true,true);
  const button=q('e3-next'),card=q('e3-primary');
  const showSkillControl=Boolean(bound&&skillScope(data));
- const choose=!!bound&&!plan.history&&!plan.frozen&&earlyWindow(data)&&!plan.plan.earlyBreakfast;
+ const choose=!!bound&&!plan.history&&!plan.frozen&&canChoose(data);
  // A verified read is a lower bound for a replacement save only when
  // this exact adoption has no undo snapshot. Never persist that fallback.
  if(!choose)observedPlan=null;
@@ -1071,6 +1085,7 @@ function renderEffective(){
  const visible=can&&!setup;
  placeWeekControls(visible,false);
  card.hidden=!visible;button.hidden=!visible;
+ if(visible)scheduleMeal();
  showBreakfast(data,visible);showSkills(data,visible);drawAdoptedEnergy();
  if(!visible){
   if(data.clock?.phase==='ENDED')flash('');
@@ -1087,7 +1102,7 @@ function renderEffective(){
 }
 function dataFingerprint(c){
  return JSON.stringify([c?.status,c?.eventId,c?.weekStart,c?.conditionRevision,
-  c?.zone,c?.inventoryRevision,c?.inventorySavedAt,c?.inventoryValues,c?.clock?.phase,c?.openingPotExtra,c?.openingTastyExtra,c?.actualSkillOrigins,c?.breakfastStatus,c?.breakfastProof,
+  c?.zone,c?.inventoryRevision,c?.inventorySavedAt,c?.inventoryValues,c?.clock?.phase,earlyDay(c),c?.openingPotExtra,c?.openingTastyExtra,c?.actualSkillOrigins,c?.breakfastStatus,c?.breakfastProof,
   c?.preparationSkillBasis,c?.autoSleep,c?.fields,c?.player,c?.savedBerrySetup,c?.previousCarryRevision,
   c?.privateBoxRows,val(sleepBoxKey)?.excludedIds,localStorage.getItem(store.LEDGER),
   c?.autoSleep?null:localStorage.getItem(store.SLEEP_GLOBAL),
@@ -1457,7 +1472,7 @@ async function propose(){
   draftPlanRaw=localStorage.getItem(store.key('plan',c.weekStart,c.eventId));
   result.reviewCodes=mid.selectedOmissions(result.slots,c.privateBoxRows,mods.snapshot,deps.legal,deps.skillValues);
   reviewed=inputs;draftFingerprint=fingerprint;draft=result;
-  reviewDay=during?Math.max(0,result.slots[result.anchorIndex].day):0;
+  reviewDay=during?Math.max(0,earlyDay(c),result.slots[result.anchorIndex].day):0;
   drawReview();
   if(!storageReady())return;
   job.dialog.close();
@@ -1839,7 +1854,8 @@ function refreshBoundary(){
    if(!q('sleep-manual').hidden)closeSleepSession();
    refresh();return;
   }
-  if(clock.phase==='DURING'&&store.skillMealPeriod(clock.asOf)!==store.skillMealPeriod(data.clock.asOf)){
+  if(mid.earlyDay(clock)!==earlyDay(data)||
+     clock.phase==='DURING'&&store.skillMealPeriod(clock.asOf)!==store.skillMealPeriod(data.clock.asOf)){
    refresh();return;
   }
  }

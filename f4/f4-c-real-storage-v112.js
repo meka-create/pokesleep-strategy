@@ -957,6 +957,7 @@
   return stamp([p.kind??p.stage,p.weekStart,p.eventId,p.sourceCommit,p.revision,p.rootPlanRevision,
    p.collectionCheck,p.conditionRevision,p.inventoryRevision,p.planningBasis,p.inputBasis,
    p.anchorAt,p.anchorIndex,p.firstAnchorIndex,p.breakfastUse,p.earlyBreakfast,p.openingSeed,
+   ...(Object.hasOwn(p,'earlyDays')?[['earlyDays',p.earlyDays]]:[]),
    p.primaryId??p.selectedPrimary,p.secondaryId??p.selectedSecondary,p.expectedRemainingEnergy??p.expectedEnergy,
    p.slots.map(w=>[w.startsAt,w.endsAt,w.teamIds??w.team,w.recipeId,w.mealAt,w.remainingHours,w.energyForecast?.check]),data]);
  }
@@ -988,7 +989,7 @@
   return !!selectedForecast(record);
  }
  function createRecord(ctx,proposal,identity){
-  if(!ownerOK(ctx)||proposal?.status!=='PROVISIONAL'||proposal.generation!=='v216/2'||
+  if(!ownerOK(ctx)||proposal?.status!=='PROVISIONAL'||proposal.generation!=='v217/2'||
    proposal.eventId!==ctx.eventId||proposal.weekStart!==ctx.weekStart||
    proposal.conditionRevision!==ctx.conditionRevision||
    proposal.inventoryRevision!==ctx.inventoryRevision||
@@ -1354,7 +1355,7 @@
     fail('PREVIOUS_SUNDAY_WRITE_FAILED');
   }catch(_){return fail('PREVIOUS_SUNDAY_SAVE_FAILED');}
  }
- return Object.freeze({generation:'v216/2',stamp,forecastKey,selectedForecast,attachForecast,samePlanningBasis,checkedPlans,resetOldPlans,identityPlans,sameLedger,PREFIX,LEDGER,SLEEP_GLOBAL,PREPARATION_SKILLS,zoneKey,zoneMove,parseZone,validZone,readZone,saveZone,readSkills,readSkillOrigins,saveSkills,skillMealPeriod,preparationSkillBasis,key,identities,verifyExistingIdentities,createRecord,
+ return Object.freeze({generation:'v217/2',stamp,forecastKey,selectedForecast,attachForecast,samePlanningBasis,checkedPlans,resetOldPlans,identityPlans,sameLedger,PREFIX,LEDGER,SLEEP_GLOBAL,PREPARATION_SKILLS,zoneKey,zoneMove,parseZone,validZone,readZone,saveZone,readSkills,readSkillOrigins,saveSkills,skillMealPeriod,preparationSkillBasis,key,identities,verifyExistingIdentities,createRecord,
   readPlan,adopt,adoptionUndo,adoptionTeamIssue,readPot,savePot,readSleep,saveSleep,migrateSleep,readCarry,saveCarry,planShape,
   planSourcesReason,displaySnapshot,displayAt,historicalIdentity,replaceBox,setExcluded,hasExclusions,commitLocal,boxLock,
   SHARED_UNDO,boxBasis,ability,sharedUndoGuard,recoverBox,BOX_PENDING,
