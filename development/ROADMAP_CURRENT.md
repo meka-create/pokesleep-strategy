@@ -1,6 +1,17 @@
 # ポケスリ作戦室・正式ロードマップ（2027-01-01 JST）
 
-**正式運用版・正式公開版・正式安定版はv216。直前の正式安定版はv215。** 2027年1月1日 JSTに正式公開し、同日にAndroid実機受入3/3と本人の明示承認を経て正式安定版を確定した。保守43全工程の正式管理クローズは管理資料統合後の独立精査で判定する。
+**正式運用版・正式公開版・正式安定版はv217。直前の正式安定版はv216。** 2027年1月1日 JSTに正式公開。同日にAndroid本人受入3/3 PASSの申告を受領し、本人の明示承認で正式安定版を確定した。保守44全工程の正式管理クローズは、管理資料統合後の独立精査で判定する。
+
+[保守44・v217製品完了記録](MAINTENANCE_44_V217_COMPLETION_20270101.md) ／ [正式公開先](https://meka-create.github.io/pokesleep-strategy/)
+
+- [製品PR #426](https://github.com/meka-create/pokesleep-strategy/pull/426) で火〜日の早朝に朝食の調理状態を選べるようにした。製品commitは `dde7a1d22aef9b58596172f6ae13149b6425d66d`、treeは `0be726fdc50f1676f0f31b3bea440d8204167c4b`。
+- [試験修正PR #427](https://github.com/meka-create/pokesleep-strategy/pull/427) 統合後の管理開始mainは `0214d7efbe44e03750cf9abbc30264fb44ff947a`、treeは `02b80c622d78a102e91192466d8b44ef84489183`。製品94本は同一。
+- 実行世代はv217/2、SWキャッシュは `pokesleep-strategy-root-v217`。保存互換のsourceCommitは `663bf018f69633d2d7d108b5f833d97874b74c41`、collectionVersionは数値2。
+- [早朝の朝食と時刻](CODE_MAP.md#早朝の朝食と時刻保守44-a)から実装と試験を追える。個体別げんき評価などの既決事項・留保・再検討条件・将来構想を継承する。
+
+## v216の確定記録
+
+**正式運用版・正式公開版・正式安定版はv216。直前の正式安定版はv215。** 2027年1月1日 JSTに正式公開し、同日にAndroid実機受入3/3と本人の明示承認を経て正式安定版を確定した。[保守43管理PR #425](https://github.com/meka-create/pokesleep-strategy/pull/425) の統合後、保守43全工程は正式管理クローズ済み。以下は当時の製品基準。
 
 [保守43・v216製品完了記録](MAINTENANCE_43_V216_COMPLETION_20270101.md) ／ [正式公開先](https://meka-create.github.io/pokesleep-strategy/) ／ [製品PR #424](https://github.com/meka-create/pokesleep-strategy/pull/424)
 
