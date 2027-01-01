@@ -32,12 +32,12 @@
  // getMewSkillRate @ 072c27ba. Estimates per eligible help. Null means
  // production only. Missing keys have no approved proposal path.
  const MEW_RATES=Object.freeze({
-  // Shared estimate from getMewSkillRate (91a8afe0), only for these five choices.
+  // Shared estimate from getMewSkillRate (91a8afe0), six choices including shards (db3b2eec, PokemonStrength.ts:308-323).
   'Charge Strength M':.04,'Ingredient Magnet S':.04,'Tasty Chance S':.04,
   'Cooking Power-Up S':.04,'Extra Helpful S':.04,'Metronome':null,
   'Charge Strength S (Random)':.064,'Charge Energy S':.064,
   'Energizing Cheer S':.0439,'Energy for Everyone S':.0337,
-  'Berry Burst':.0284,'Dream Shard Magnet S (Random)':null
+  'Berry Burst':.0284,'Dream Shard Magnet S (Random)':.04
  });
  function mewSelection(value,dict){
   const label=norm(value).replace(/\s/g,'');

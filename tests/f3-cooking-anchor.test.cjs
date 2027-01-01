@@ -83,7 +83,7 @@ function checkMeals(checks){
 function validate(checks){
  for(const [k,values] of Object.entries({
   A:[2542080,2578257,2527764,2527764],B:[2521095,2544195],C:[2587018,1670491],
-  zone:[2005763,2035511,2063702,2063702],alerts:[1353705,2104927,1610253]})){
+  zone:[2005763,2035511,2063702,2063702],alerts:[1383147,2104927,1610253]})){
   equal(checks[k].steps.map(s=>s.screen.nums[0]),values);
  }
  const [opening,a,b,c]=checks.A.steps;

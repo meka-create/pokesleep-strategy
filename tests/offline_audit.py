@@ -5,6 +5,76 @@ from pathlib import Path
 from http.server import ThreadingHTTPServer
 now=time.perf_counter
 
+def _block_summary(audit):
+ """Only after external block fails. See offline-block.test.cjs for the wire format."""
+ from collections import Counter
+ import re
+ rows=audit.rows
+ local=audit.url+'/'
+ # Count exact URLs before assigning labels. Context failures include local requests.
+ a=Counter(r[4] for r in rows if r[2]=='req' and not r[4].startswith((local,'data:')))
+ b=Counter(r[3] for r in rows if r[2]=='route' and not r[3].startswith(local))
+ c=Counter(r[3] for r in rows if r[2]=='fail' and r[4]=='net::ERR_FAILED')
+ bad=[u for u in (a|b|c) if a[u]!=b[u] or b[u]!=c[u]]
+ left=sum(a[u]!=b[u] for u in bad)
+ scope=audit.scope
+ head=dict(scope=scope if re.fullmatch('[0-9]{1,12}-[0-9]{1,24}',scope) else '?',
+           rows=[0,len(rows)-1],ABC=[sum(x.values()) for x in (a,b,c)],
+           AB=left,BC=sum(b[u]!=c[u] for u in bad),BC_recomputed_only=bool(left),urls=len(bad))
+ pos={'req':4,'route':3,'fail':3,'dispatch':4,'routed':3,'resp':6,'complete':4}
+ groups={u:[] for u in bad}
+ for i,r in enumerate(rows):
+  tag=r[2]
+  if tag in ('cut','again','contextClosed'):head[tag]=i
+  if tag in pos and r[pos[tag]] in groups:groups[r[pos[tag]]].append((i,r))
+ def error(e):
+  return {None:'none','net::ERR_FAILED':'failed','net::ERR_ABORTED':'aborted',
+          'net::ERR_INTERNET_DISCONNECTED':'offline'}.get(e,'other')
+ def detail(u,num):
+  # Each event carries its row index. Equal N/F numbers join only within one URL
+  # and page session. A route or context fail has no ID. Never guess by order.
+  net={};fetch={};events=[];fail=Counter()
+  def alias(table,key):
+   if key is None or key=='':return '?'
+   return table.setdefault(key,len(table)+1)
+  for i,r in groups[u]:
+   tag=r[2]
+   if tag=='fail':
+    fail[error(r[4])]+=1;v=['fail',error(r[4])]
+   elif tag=='route':v=['route']
+   elif r[-2:]!=[audit.scope,audit.target]:v=[tag,'?']
+   elif tag=='dispatch':v=['abort' if r[5]=='abort' else 'unknown',alias(net,r[6]),alias(fetch,r[3])]
+   elif tag=='routed':v=['ack',alias(fetch,r[4])]
+   else:
+    v=[tag,alias(net,r[3])]
+    if tag=='complete':v.append(error(r[5]))
+   events.append([i,*v])
+  kind='local' if u.startswith(local) else 'data' if u.startswith('data:') else 'external'
+  return dict(url=num,kind=kind,ABC=[a[u],b[u],c[u]],diff=[a[u]-b[u],b[u]-c[u]],
+              failures=fail,N=len(net),F=len(fetch),events=events)
+ # Keep the header intact even in captured Node stderr. Bound whole records,
+ # including the prefix and a possible Windows CRLF. No raw IDs or URL text.
+ details=[]
+ def render():
+  head['omitURLs']=len(bad)-len(details)
+  head['omitRows']=total-sum(len(d['events']) for d in details)
+  return 'R2_BLOCK '+json.dumps(dict(head,details=details),separators=(',',':'))+'\n'
+ total=sum(map(len,groups.values()))
+ for num,u in enumerate(bad[:8],1):
+  d=detail(u,num)
+  keep=[]
+  for e in d['events']:
+   if any(type(x)==int and x>4 for x in e[2:]):continue
+   if len(keep)<32:keep.append(e)
+  d['omit']=len(d['events'])-len(keep)
+  d['omitN']=d['N']-len({e[2] for e in keep if e[1] in ('req','resp','complete','abort','unknown') and e[2]!='?'})
+  d['omitF']=d['F']-len({e[-1] for e in keep if e[1] in ('ack','abort','unknown') and e[-1]!='?'})
+  d['events']=keep
+  details.append(d)
+  if len(render())>8191:
+   details.pop();break
+ return render()
+
 class Audit:
  def __init__(self):
   self.live=False
@@ -291,7 +361,15 @@ class Audit:
     (u=='https://meka-create.github.io/pokesleep-priority/assets/field-cyan.png' and r[5]=='Image') or
     (re.fullmatch(r'https://raw\.githubusercontent\.com/PokeAPI/sprites/master/sprites/pokemon/\d+\.png',u) and r[5]=='Fetch')),('unknown external',r)
    ext[u]+=1
-  assert ext==Counter(r[3]for r in at('route')if not r[3].startswith(self.url+'/'))==Counter(r[3]for r in at('fail')if r[4]=='net::ERR_FAILED'),'external block'
+  try:
+   assert ext==Counter(r[3]for r in at('route')if not r[3].startswith(self.url+'/'))==Counter(r[3]for r in at('fail')if r[4]=='net::ERR_FAILED'),'external block'
+  except AssertionError:
+   try:
+    sys.stderr.write(_block_summary(self))
+    sys.stderr.flush()
+   except BaseException:
+    pass  # Diagnostics must never replace the original assertion.
+   raise
   assert len(at('fail'))==sum(ext.values()),'other failure'
   req={r[3]:r[4]for r in at('req')}
   for r in after('resp'):
