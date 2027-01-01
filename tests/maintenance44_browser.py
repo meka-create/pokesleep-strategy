@@ -12,10 +12,11 @@ def stamp(d,t='06:00'):return '2026-11-%02dT%s'%(16+d,t)
 def goto(s,p,d,t='06:00',save=False):
  if save:
   p.goto(s[1]+'/?tab=prep&previewNow='+stamp(d,t))
+  prior=json.loads(h.storage(p)[h.timeline])['currentInventory']['revision']
   prep=p.frame_locator('#view-prep')
   prep.locator('#btn-inventory').click()
   prep.locator('#save-inventory').click()
-  p.wait_for_function("k=>JSON.parse(localStorage[k]).currentInventory.revision.startsWith('e2:')",arg=h.timeline)
+  p.wait_for_function("([k,old])=>{let r=JSON.parse(localStorage[k]).currentInventory.revision;return r.startsWith('e2:')&&r!==old}",arg=[h.timeline,prior])
   p.click('#tab-plan')
  else:p.goto(s[1]+'/?tab=plan&previewNow='+stamp(d,t))
  f=p.wait_for_selector('#view-plan').content_frame()
@@ -35,6 +36,18 @@ def check(f,d,on=0):
  assert [x.get_attribute('aria-pressed') for x in a.all()]==(['true','false'] if not on else ['false','true'])
  return a
 def hidden(f):expect(f.locator('#f5-breakfast-control')).to_be_hidden()
+def quiet(f):
+ hidden(f)
+ for sel in ['#e3-next','#e3-primary']:
+  expect(f.locator(sel)).to_be_hidden()
+  assert f.locator(sel).bounding_box() is None
+ expect(f.locator('#m5-prep-skills-open')).to_be_visible()
+ assert '現在庫' not in f.locator('#e3-warning').inner_text()
+def seed_e2(p,t,n=12):
+ # Match the E2 revision contract in the boundary matrix.
+ row=json.loads(h.stock(t,n))
+ row['currentInventory']['revision']='e2:'+row['currentInventory']['savedAt']
+ p.evaluate('a=>localStorage.setItem(...a)',[h.timeline,h.J(row)])
 def settime(f,d,t):
  f.evaluate("""t=>{history.replaceState(null,'','?previewNow='+t);dispatchEvent(new Event('pageshow'))}""",stamp(d,t))
  f.wait_for_timeout(150)
@@ -109,8 +122,16 @@ def repeat():
   p=new(s);f=goto(s,p,1,'05:55');check(f,1)
   r=submit(f,'UNCOOKED');v=adopt(f,p,r)
   old=v['slots'][5];assert old['recipeId']
-  check(f,1).nth(1).click();expect(f.locator('#e3-next')).to_be_disabled()
+  quiet(f)
   prior=h.dig(p)
+  # A later E2 observation with broken undo cannot prove cooking.
+  k=next(k for k in h.storage(p) if ':undo:' in k)
+  undo=h.storage(p)[k]
+  p.evaluate("k=>localStorage.setItem(k,'null')",k)
+  seed_e2(p,stamp(1,'05:56'));settime(f,1,'05:56')
+  check(f,1).nth(1).click();expect(f.locator('#e3-next')).to_be_disabled()
+  expect(f.locator('#e3-warning')).to_contain_text('現在庫を保存')
+  p.evaluate('a=>localStorage.setItem(...a)',[k,undo])
   f=goto(s,p,1,save=True);check(f,1).nth(1).click()
   r=submit(f,'COOKED');x=r['individualForecast']
   assert x['tap']==8 and len(x['states'])==12 and any(a[3]>0 for a in x['states'][0]['actors'])
@@ -139,7 +160,7 @@ def table():
   p=new(s);f=goto(s,p,-1,'21:00')
   for kind in ['initial','F4']:
    for d in range(7):
-    h.changed(p,stamp(d,'04:00'),12)
+    seed_e2(p,stamp(d,'04:00'))
     settime(f,d,'03:59');hidden(f)
     settime(f,d,'04:00');a=check(f,d)
     f.evaluate('window.req=null')
@@ -180,8 +201,8 @@ def edges(s,p,kind):
   states=[]
   for t in ['03:59:59','04:00:00','07:29:59','07:30:00','07:30:01']:
    wall(d,t)
-   if t=='04:00:00':h.changed(p,stamp(d,'04:00'),12)
-   if t=='07:29:59':h.changed(p,stamp(d,'07:29'),12)
+   if t=='04:00:00':seed_e2(p,stamp(d,'04:00'))
+   if t=='07:29:59':seed_e2(p,stamp(d,'07:29'))
    if t=='07:30:01' and d==0:h.changed(p,stamp(d,'07:30'),12)
    f.evaluate("dispatchEvent(new Event('pageshow'))")
    f.wait_for_timeout(150)
@@ -195,7 +216,7 @@ def offline():
   p=new(s);f=goto(s,p,1)
   p.wait_for_function('!!navigator.serviceWorker.controller')
   pairs=p.evaluate("""async()=>{
-   const cache=await caches.open('pokesleep-strategy-root-v219')
+   const cache=await caches.open('pokesleep-strategy-root-v220')
    const proof=await (await cache.match('.installed-sha256')).json()
    return Promise.all(Object.entries(proof.hashes).map(async ([url,key])=>{
     const bytes=await (await cache.match(url)).arrayBuffer()

@@ -75,6 +75,8 @@
 
 ### 早朝の朝食と時刻（保守44-A）
 
+- 保守46-A（採用済みのみ）。`drawAdopted` は通常差分と `morningSave` を分ける。早朝の未確定時に採用基準より新しい当日E2保存があれば同量でも選択可。差分だけなら再提案のみ。非表示でも旧作戦の観測を続け、調理済の証明と30分制限は実行時に別途確認する。[土曜F4・F5の回帰](../tests/maintenance46.test.cjs)と `python3 -B tests/maintenance44_browser.py` で初回・全曜日境界・保存後・取消・確定後を確認する。
+
 - [統合](../app/e7-f4c-integrated-v112.js) の `breakfastKey`・`showBreakfast`・`saveProof` → [F5](../f5/f5-midweek-v119.js) の `earlyDay`（週開始04:00からの日数、朝枠開始未満）・`breakfastDecision`。月曜は枠0が前週末尾、火〜日は前夜の睡眠を残す。選択時刻は画面、編成・生産の起点は在庫保存。07:30以降は月曜初回のみ既存の選択を維持。
 - F5 の `target` は調理済の朝枠。探索・[M1](../f4/f4-m1-lite-energy-v128.js) の `nextMealCredit`・`strategyMealCredit` から除き、選出後に `finalizeForecast` が過去へ戻す。`openingSkillState` と [個体別再開](../f4/f4-energy-anchor.js) の `resume` で消費を一度だけ扱う。確定済みなら再生前に料理を外す。予約表示と代替料理は統合の `drawSlots`・`altKey`。
 - 月曜は `earlyBreakfast`、火〜日は F5 の任意の `earlyDays`（ビット1〜6）。[回収](../f4/f4-collection-v197.js) の `planCheck`・`validPlan` と[保存](../f4/f4-c-real-storage-v112.js) の `forecastKey` に、存在時だけ含める。応答・採用の `matchesBreakfast` で継承元と照合。旧在庫控除 `breakfastUse` とは別。[数値試験](../tests/f5-midweek-v119.test.cjs)の M44 と[画面試験](../tests/maintenance44_browser.py)を参照。

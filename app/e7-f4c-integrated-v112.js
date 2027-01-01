@@ -7,7 +7,7 @@ if(root.__e7ScreenPending&&!root.__e7PlanMounted)return;
 const doc=root.document,q=id=>doc.getElementById(id);
 const store=root.PokeF4CRealStoreV112,mid=root.PokeF5MidweekV119;
 const specialTeamHint='特別なポケモンは原則1匹までです。ラティアスとラティオスは各1匹ずつ同時に編成できます。';
-const generation='v219/2',reloadMessage='更新を確認できません。すべての作戦室を閉じてから開き直してください。';
+const generation='v220/2',reloadMessage='更新を確認できません。すべての作戦室を閉じてから開き直してください。';
 if(![store,mid,root.PokeCollection,root.PokeF4CAutoV112,root.PokeM1LiteEnergyV128]
  .every(api=>api?.generation===generation)||
  root.frameElement?.id==='view-plan'&&root.parent.strategyGeneration!==generation){
@@ -50,6 +50,16 @@ const selected=()=>val('pokesleep-strategy-u3-e3-v1:selected');
  let breakfastScope=null,breakfastChoice='UNCOOKED',observedPlan=null;
  const earlyDay=c=>mid.earlyDay(c?.clock);
  const canChoose=c=>earlyDay(c)>=0&&!mid.cookedOn(plan?.plan,earlyDay(c));
+ // Adopted UI only. readContext already verified ownership, values and clock.
+ // A new E2 save can have identical quantities. Freshness and proof of a
+ // post-adoption save are separate execution checks, not visibility gates.
+ function morningSave(c,p){
+  const at=Date.parse(c.inventorySavedAt);
+  const prior=p.inputBasis?.inventoryAt??p.inventorySavedAt;
+  return c.inventoryRevision==='e2:'+c.inventorySavedAt&&c.inventoryRevision!==p.inventoryRevision&&
+   mid.earlyDay(c.clock,at)===earlyDay(c)&&
+   (prior!=null?at>Date.parse(prior):p.kind==='REAL_BOX_PLAN_V112');
+ }
  function breakfastKey(c){
   if(!skillScope(c))return null;
   return JSON.stringify([skillScope(c),plan?.plan?.revision,earlyDay(c)]);
@@ -316,13 +326,13 @@ const ctx=(storage=localStorage)=>{
   if(c.clock.phase==='DURING')zone=store.readZone(storage,c);
   if(zone&&zone.field!==c.fields.field)zone={...zone,value:null};
  }catch{return {status:'BLOCKED',reason:'ZONE_INVALID',message:'きのみゾーンの保存データを確認できません。'};}
+ const breakfastStatus=!breakfastControl.hidden&&breakfastScope===breakfastKey(c)?breakfastChoice:null;
  return {...c,zone,previousCarryRevision:null,
   preparationSkillBasis:store.preparationSkillBasis(prep),
   openingPotExtra:opening.potExtra,
   openingTastyExtra:opening.tastyExtra,
   actualSkillOrigins:store.readSkillOrigins(localStorage,c),
-  breakfastStatus:!breakfastControl.hidden&&breakfastScope===breakfastKey(c)?breakfastChoice:null,
-   breakfastProof:breakfastChoice==='COOKED'?saveProof(c):null};
+  breakfastStatus,breakfastProof:breakfastStatus==='COOKED'?saveProof(c):null};
 };
 const textNode=(tag,txt,cl)=>{
  const e=doc.createElement(tag);if(txt!==undefined)e.textContent=txt;
@@ -776,11 +786,12 @@ function drawAdopted(){
  placeWeekControls(true,true);
  const button=q('e3-next'),card=q('e3-primary');
  const showSkillControl=Boolean(bound&&skillScope(data));
- const choose=!!bound&&!plan.history&&!plan.frozen&&canChoose(data);
+ const eligible=!!bound&&!plan.history&&!plan.frozen&&canChoose(data);
  // A verified read is a lower bound for a replacement save only when
  // this exact adoption has no undo snapshot. Never persist that fallback.
- if(!choose)observedPlan=null;
+ if(!eligible)observedPlan=null;
  else if(observedPlan?.raw!==plan.revision)observedPlan={raw:plan.revision,at:Date.parse(instant())};
+ const choose=eligible&&morningSave(data,plan.plan);
  card.hidden=button.hidden=!(stale||choose);
  showBreakfast(data,choose);
  showSkills(data,showSkillControl);

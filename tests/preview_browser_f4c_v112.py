@@ -1063,14 +1063,13 @@ def main():
             assert ex_page.locator('#m5-pot-control').is_visible()
             ex_page.goto(BASE.replace('2026-11-16T00:10','2026-11-16T04:00'),wait_until='domcontentloaded')
             ex_page.locator('#week-plan-body').wait_for(state='visible')
-            # The opening control is independent of the input-change dot.
-            expect(ex_page.locator('#e3-next[data-action="F5_REPROPOSE"]')).to_be_visible()
+            # M46: opening the week alone cannot offer a new breakfast.
+            expect(ex_page.locator('#e3-next')).to_be_hidden()
+            expect(ex_page.locator('#e3-primary')).to_be_hidden()
             wait_difference(ex_page,False)
             breakfast=ex_page.get_by_role('group',name='月曜の朝食')
-            breakfast.get_by_role('button',name='調理済').click()
-            expect(ex_page.locator('#e3-next')).to_be_disabled()
-            expect(ex_page.locator('#e3-warning')).to_contain_text('現在庫を保存')
-            breakfast.get_by_role('button',name='調理前').click()
+            expect(breakfast).to_be_hidden()
+            expect(ex_page.locator('#e3-warning')).not_to_contain_text('現在庫を保存')
             ex_page.locator('#m5-prep-skills-open').click()
             assert ex_page.locator('#m5-current-pot-extra').input_value()==''
             assert ex_page.locator('#m5-current-tasty-extra').input_value()==''
