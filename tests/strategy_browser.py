@@ -88,7 +88,12 @@ def session(initial,old=False):
   if not audit:ctx.route('**/*',lambda r:r.continue_() if r.request.url.startswith(url+'/') else r.abort())
   ctx.add_init_script('('+watch+')()')
   try:yield ctx,url,hits,mem
-  finally:ctx.close()
+  finally:
+   if audit:audit.mark('closeStart')
+   ctx.close()
+   if audit:audit.mark('contextClosed',dict(audit.pending))
+ # Context closed, loopback server shut down and request threads joined.
+ if audit:audit.mark('receiveEnd')
 def startpage(s,t,p=None):
  ctx,url,_,_=s
  if not p:

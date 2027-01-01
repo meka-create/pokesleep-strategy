@@ -116,11 +116,11 @@ class Audit:
    u=e['request']['url']
    key=e['requestId']
    self.mark('route',u,e['resourceType'])
-   self.mark('dispatch',key,u,'abort',e.get('networkId'))
+   self.mark('dispatch',key,u,'abort',e.get('networkId'),self.scope,self.target)
    try:self.c.send('Fetch.failRequest',dict(requestId=key,errorReason='Failed'))
    except Exception as ex:
     self.mark('routeError',key,str(ex)[:100]);raise
-   self.mark('routed',u,key)
+   self.mark('routed',u,key,self.scope,self.target)
   self.c.on('Fetch.requestPaused',deny)
   self.c.send('Fetch.enable',dict(patterns=[dict(urlPattern='https://*',requestStage='Request')]))
  def calibrate(self):
@@ -158,25 +158,31 @@ class Audit:
    a=select(name);assert len(a)==1,('stage',name)
    return a[0]
   cut=one('cut')[1];restore=one('restore')[1]
-  session=select('session')
-  live=getattr(self,'live',False) or bool(session)
-  if live:
-   assert len(session)==1 and session[0][3] and session[0][4],'page session'
-  pending=one('exitPage')[3]
+  session=one('session')
+  assert len(session)==6 and session[3] and session[4],'page session'
+  # exitPage is an observation, not a cutoff. Keep auditing through close.
+  snapshot=one('exitPage');closed=one('contextClosed');seal=one('receiveEnd')
+  assert session[0]<one('traceEnd')[0]<snapshot[0]<one('closeStart')[0]<closed[0]<seal[0],'close order'
+  assert all(r[2] in ('accept','read','reject','end') for r in rows[closed[0]+1:seal[0]]),'after contextClosed'
+  assert [r[2] for r in rows[seal[0]+1:]] in ([],['finish']),'after receiveEnd'
+  pending={}
   book={};external=[];workers={};cache=0
   last=-1
   for row in rows:
    _,t,n,*args=row
    assert t>=last,'event time reversed'
    last=t
+   if n in ('exitPage','contextClosed'):
+    assert pending==row[3],('pending snapshot',n)
    if n not in ('req','resp','complete'):continue
+   assert session[0]<row[0]<closed[0],'outside page session'
    i=args[0]
    assert i,'empty id'
-   if live:
-    assert row[-2:]==session[0][3:5],('session mismatch',i)
-    assert len(row)=={'req':12,'resp':10,'complete':9}[n],('event schema',i)
+   assert row[-2:]==session[3:5],('session mismatch',i)
+   assert len(row)=={'req':12,'resp':10,'complete':9}[n],('event schema',i)
    if n=='req':
     assert i not in book,('duplicate start',i)
+    pending[i]=row[4]
     book[i]=[row,None,None]
     continue
    assert i in book,('orphan',n,i)
@@ -187,6 +193,7 @@ class Audit:
     book[i][1]=row
    else:
     assert row[4]==start[4],('terminal URL',i)
+    del pending[i]
     book[i][2]=row
   before=select('snapshot')[0]
   review=one('review')
@@ -194,9 +201,8 @@ class Audit:
   workerURL=self.url+'/app/e7-proposal-worker.js'
   for i,(start,resp,end) in book.items():
    u=start[4]
-   if live:
-    if resp:assert resp[6]==u and start[-3]<=resp[-3],('response mismatch',i)
-    if end:assert start[-3]<=end[-3],('terminal timestamp',i)
+   if resp:assert resp[6]==u and start[-3]<=resp[-3],('response mismatch',i)
+   if end:assert start[-3]<=end[-3],('terminal timestamp',i)
    if u.startswith('https:'):
     assert end,('missing external terminal',i)
     assert resp is None and end[5]=='net::ERR_FAILED',('external result',i)
@@ -217,31 +223,40 @@ class Audit:
      cache+=1
   assert len([r for r in select('req')if r[4]==workerURL])==len(workers),'worker record mismatch'
   assert workers==pending and len(workers)==1+bool(before[4]),'worker ledger'
-  if live:
-   assert len(select('worker'))==len(workers) and all(x[3]==workerURL for x in select('worker')),'worker launch'
-   assert len(select('workerClose'))==len(workers),'worker exit'
-   assert not select('serverError') and not select('routeError'),'transport exception'
-   self.match_blocks(external)
+  assert all(snapshot[3].get(i)==workerURL for i in workers),'worker snapshot'
+  assert len(select('worker'))==len(workers) and all(x[3]==workerURL for x in select('worker')),'worker launch'
+  assert len(select('workerClose'))==len(workers) and all(x[3]==workerURL for x in select('workerClose')),'worker exit'
+  assert not select('serverError') and not select('routeError'),'transport exception'
+  self.match_blocks(external,session,closed)
+  # Only proven blocked HTTPS attempts may straddle the snapshot.
+  assert set(snapshot[3])-workers.keys()<={x[0] for x in external},'unresolved snapshot'
   return dict(requests=len(book),cached=cache,workers=list(workers),externalAttempts=len(external),blockedOffline=sum(x[-1]for x in external))
- def match_blocks(self,external):
+ def match_blocks(self,external,session,closed):
   # The abort is recorded before releasing Fetch. Terminal callbacks may
   # arrive before the command acknowledgement.
   blocked={};acks={}
-  for _,t,n,*x in self.rows:
+  for seq,t,n,*x in self.rows:
+   if n in ('dispatch','routed','route','fail','worker','workerClose'):
+    assert session[0]<seq<closed[0],'outside interception session'
+   if n in ('dispatch','routed'):
+    assert x[-2:]==session[3:5],'interception session'
+    x=x[:-2]
    if n=='dispatch':
     idx,u,action,network=x
-    assert idx not in blocked and action=='abort','dispatch'
-    blocked[idx]=(network,u,t)
+    assert idx and network and idx not in blocked and action=='abort','dispatch'
+    blocked[idx]=(network,u,seq)
    if n=='routed':
     u,idx=x
     assert idx in blocked and idx not in acks and blocked[idx][1]==u,'route ack'
     acks[idx]=t
   assert blocked.keys()==acks.keys() and len(blocked)==len(external),'abort ledger'
-  byid={i:(u,t) for i,u,t in blocked.values()}
+  byid={i:(u,seq) for i,u,seq in blocked.values()}
+  assert len(byid)==len(blocked),'duplicate network id'
   # Fetch.requestPaused may precede Network.requestWillBeSent.
   # Link the two by networkId, not callback arrival order.
-  for i,u,_,_,_,start,end,_,_ in external:
-   assert i in byid and byid[i][0]==u and byid[i][1]<=end,('no pre-send abort',i)
+  ends={r[3]:r[0] for r in self.rows if r[2]=='complete'}
+  for i,u,*_ in external:
+   assert i in byid and byid[i][0]==u and byid[i][1]<ends[i],('no pre-send abort',i)
  def verify(self):
   from collections import Counter
   import re
@@ -282,8 +297,6 @@ class Audit:
   for r in after('resp'):
    assert r[5] or req[r[3]].startswith('data:'),'non-cache response'
   assert not [r for r in after('complete') if r[5] and r[4] not in ext],'app failure'
-  for u in single('exitPage')[3].values():
-   assert u==self.url+'/app/e7-proposal-worker.js','pending request'
   events=at('net')
   # Each checker must correspond one-to-one to a real, rejected request.
   sequence=['ServiceWorkerUpdateChecker::Start','REQUEST_ALIVE','URL_REQUEST_START_JOB','HTTP_TRANSACTION_SEND_REQUEST_HEADERS','ServiceWorkerSingleScriptUpdateChecker::OnComplete','ServiceWorkerUpdateChecker::OnOneUpdateCheckFinished']
