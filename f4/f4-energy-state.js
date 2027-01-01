@@ -11,7 +11,8 @@
  const effects=new Map([[PULSE,'pulse'],[ALL,'party'],[SELF,'self'],[CHEER,'cheer'],[DREAM,'drain'],[LUNAR,'lunar']]);
  const {MOON,NUZZLE,MINUS}=root.PokeF1SkillValues;
  effects.set(MOON,'moon');effects.set(NUZZLE,'nuzzle');effects.set(MINUS,'minus');
- const uncertain=new Set(['Energy for Everyone S (Berry Juice)']);
+ // Only the verified party heal. No item credit or ordinary All decimal variant.
+ effects.set('Energy for Everyone S (Berry Juice)','party');
  const sum=o=>Object.values(o).reduce((a,b)=>a+b,0);
  const requireValue=(ok,reason)=>{if(!ok)throw Error(reason);};
  const rateFor=(p,hb)=>p.ratesByTeammateBonus[hb-Number(p.helpingBonus)];
@@ -127,7 +128,7 @@
    const code=p.skillCode,kind=effects.get(code);
    const effect=values.skillValue(code,p.selectedMainSkillLevel,{fieldBonusPercent:input.fieldBonus});
    const amount=kind==='drain'?12:kind?values.recoveryPoints(code,p.selectedMainSkillLevel,effect):0;
-   const unsupported=!trait||uncertain.has(code)||
+   const unsupported=!trait||
     effect.status==='INVALID_LEVEL'||effect.status==='UNSUPPORTED_SKILL'||
     effect.status==='CONTEXT_REQUIRED'&&code!==MOON&&!values.isBurst(p)&&!values.usesTeamHelps(p);
    return [p.id,{...p,stream:keys[Number(p.id.slice(1))].stream,trait,kind,amount,effect,unsupported}];
@@ -194,7 +195,7 @@
    effect.unit?.startsWith('ENERGY_PER_ACTIVATION')?effect.value:0;
   const bonus=compound(env,s,actor,direct);
   s.energy.skill+=direct+bonus;
-  const points=kind==='party'&&opt.variant==='decimal'?({4:11.4,6:18.1}[level]??amount):amount;
+  const points=code===ALL&&opt.variant==='decimal'?({4:11.4,6:18.1}[level]??amount):amount;
   const recipients=kind&&!suppressed?settle(kind,points,actor,team,s.members,random,opt.variant):[];
   const helps=values.teamHelpQuantity(actor,team);
   if(helps)grants.push({actor,count:1,...(kind==='pulse'?{recipients:recipients.map(p=>p.id)}:{})});

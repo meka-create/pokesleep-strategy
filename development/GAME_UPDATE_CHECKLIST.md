@@ -51,3 +51,7 @@
 |変更項目・適用日・根拠・変更前後|管理元|入力・表示|計算・提案|保存・移行|試験と負例|配信・キャッシュ|残件|
 |---|---|---|---|---|---|---|---|
 |項目名、日付、出典、旧値→新値|ファイル・識別子|名称・画像・境界|F1〜F5・代替・Worker|旧形式・復元・無書込|実測・独立期待値|同梱・更新・復帰|理由・担当・再開条件|
+
+## ミュウのかけらとツボツボの回復
+- f1/f1-b-legal-build-v2.js MEW_RATES → base-rates → roster-adapter。pokesleep-tool db3b2eec20faa3037a6848d4d54ffb2ad62c37db PokemonStrength.ts:308–323,358–362 の参照推定4%（公式値ではない）。発動は通常、かけらは非加点。
+- f1-c-skill-values-v1.js → f4-energy-state.js effects/prepare/cast。ジュース分を除く全体回復のみ。小数感度は通常技限定。F4/F5再開・保存後の表示は strategy-week、f4-energy-state、maintenance44_browser で確認。変更時は node --test tests/healer-components.test.cjs tests/f4-m4-v139-shard-mew.test.cjs tests/maintenance37.test.cjs も実行。

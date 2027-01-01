@@ -25,7 +25,7 @@ test('shard Mew enters the real roster with item production and no direct energy
  const p=result.profiles[0],rate=p.ratesByTeammateBonus[0];
  assert.equal(p.skillCode,'Dream Shard Magnet S (Random)');
  assert.equal(p.selectedMainSkillLevel,4);
- assert.equal(rate.skillProbabilityPerEligibleHelp,null);
+ assert.equal(rate.skillProbabilityPerEligibleHelp,.04);
  assert(rate.berryEnergyPerHelp>0&&rate.ingredientCountsPerHelp.oil>0&&rate.ingredientCountsPerHelp.egg>0);
  assert.equal(browser.PokeF1SkillValues.skillValue(p.skillCode,4).unit,'DREAM_SHARDS_EXPECTED');
 });

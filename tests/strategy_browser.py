@@ -476,12 +476,13 @@ def validate(log):
  by={a['id']:a for a in steps}
  totals=log['totals']={}
  for key,a in by.items():
-  generation='v215/2' if key=='C0' else 'v217/2'
+  generation='v215/2' if key=='C0' else 'v218/2'
   assert a['req']['generation']==a['response']['generation']==generation
   assert a['response']['status']=='PROVISIONAL' and not a['screen']['bad'] and len(a['slots'])==29
   assert a['response']['sourceCommit']=='663bf018f69633d2d7d108b5f833d97874b74c41'
 
-  expected={'C0':'D','shade':'NM','single':'NMA','mimic':'NMB','pair':'NPYD','alerts':'TYX','assist':'CH'}.get(key,'H' if key=='heal' or key.startswith(('combo','zone','rolling')) else '')
+  if key=='shade':assert a['choice']['reason']=='KEEP_CURRENT' and {'party','moon','nuzzle'}<=set(a['choice']['effectCodes'])
+  expected={'C0':'D','shade':'H','single':'NMA','mimic':'NMB','pair':'NPYD','alerts':'TYX','assist':'CH'}.get(key,'H' if key=='heal' or key.startswith(('combo','zone','rolling')) else '')
   assert skills(a['screen'])==[notice[k] for k in expected],(key,a['screen'])
   y=a['forecast'];x=a['choice'];r=a['response']
   if y:
@@ -524,7 +525,7 @@ def validate(log):
   assert by['warn']['choice']['method']=='individual-week-v1' and by['warn']['screen']['nums'][0]==2542080
  if mode=='A':
   sw=log['sw']
-  assert sw['controller']==sw['scope']+'e7-sw-v50.js' and sw['keys']==['pokesleep-strategy-root-v217']
+  assert sw['controller']==sw['scope']+'e7-sw-v50.js' and sw['keys']==['pokesleep-strategy-root-v218']
   for name in assets+['e7-sw-v50.js']:
    hits,h,ref=log['online'][name]
    assert hits>0 and h==ref==sha(product(name)),name

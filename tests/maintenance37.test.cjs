@@ -482,7 +482,7 @@ test('M42 all selected forms, Mew choices and sleep warnings',()=>{
 
 
  assert.equal(legal.MEW_SKILL_KEYS.length,12);
- assert.equal(Object.values(legal.MEW_RATES).filter(x=>x===.04).length,5);
+ assert.equal(Object.values(legal.MEW_RATES).filter(x=>x===.04).length,6);
  for(const key of legal.MEW_SKILL_KEYS){
   const row={pokemon:'ミュウ',mainSkill:snapshot.dictionaries.mainSkills[key]};
   assert.equal(legal.mewSelection(row.mainSkill,snapshot.dictionaries),key);

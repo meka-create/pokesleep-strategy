@@ -1170,7 +1170,7 @@ test('19B2-I03 partial and total loss of interval evidence blocks read and adopt
 const mewChoices=[
  ['Charge Strength S (Random)',.064,7],['Charge Energy S',.064,6],
  ['Energizing Cheer S',.0439,6],['Energy for Everyone S',.0337,6],
- ['Berry Burst',.0284,6],['Dream Shard Magnet S (Random)',null,8],
+ ['Berry Burst',.0284,6],['Dream Shard Magnet S (Random)',.04,8],
  ['Charge Strength M',.04,7],['Ingredient Magnet S',.04,7],['Tasty Chance S',.04,6],
  ['Cooking Power-Up S',.04,7],['Extra Helpful S',.04,7],['Metronome',null,7]
 ];

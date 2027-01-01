@@ -126,3 +126,7 @@
 ## 索引の保守
 
 移動・改名、責務や正本、試験入口・起動元が変わった箇所だけ直す。主要機能の追加・廃止時は入口を加除する。版更新だけなら更新不要。行番号・試験総数・数値仕様は転記しない。
+
+## ミュウのかけらとツボツボの回復
+- f1/f1-b-legal-build-v2.js MEW_RATES → base-rates → roster-adapter。pokesleep-tool db3b2eec20faa3037a6848d4d54ffb2ad62c37db PokemonStrength.ts:308–323,358–362 の参照推定4%（公式値ではない）。発動は通常、かけらは非加点。
+- f1-c-skill-values-v1.js → f4-energy-state.js effects/prepare/cast。ジュース分を除く全体回復のみ。小数感度は通常技限定。F4/F5再開・保存後の表示は strategy-week、f4-energy-state、maintenance44_browser で確認。変更時は node --test tests/healer-components.test.cjs tests/f4-m4-v139-shard-mew.test.cjs tests/maintenance37.test.cjs も実行。
