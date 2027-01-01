@@ -195,7 +195,7 @@ def offline():
   p=new(s);f=goto(s,p,1)
   p.wait_for_function('!!navigator.serviceWorker.controller')
   pairs=p.evaluate("""async()=>{
-   const cache=await caches.open('pokesleep-strategy-root-v218')
+   const cache=await caches.open('pokesleep-strategy-root-v219')
    const proof=await (await cache.match('.installed-sha256')).json()
    return Promise.all(Object.entries(proof.hashes).map(async ([url,key])=>{
     const bytes=await (await cache.match(url)).arrayBuffer()

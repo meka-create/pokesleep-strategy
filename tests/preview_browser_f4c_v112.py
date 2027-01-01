@@ -1652,7 +1652,8 @@ def main():
         ref.goto(BASE,wait_until='domcontentloaded')
         ref.evaluate('entries=>Object.entries(entries).forEach(([k,v])=>localStorage.setItem(k,v))',ref_seed)
         ref.reload(wait_until='domcontentloaded')
-        expect(ref.get_by_text('参考計算。きのみバースト倍率は未反映です。',exact=False)).to_be_visible()
+        expect(ref.locator('#e3-next')).to_be_visible()
+        expect(ref.get_by_text('参考計算。きのみバースト倍率は未反映です。',exact=False)).to_have_count(0)
         ref.locator('#e3-next').click()
         expect(ref.locator('#review-dialog')).to_contain_text('きのみバースト倍率は未反映')
         take=ref.locator('#review-adopt')
@@ -1687,7 +1688,8 @@ def main():
         ref.reload(wait_until='domcontentloaded')
         expect(ref.locator('#week-plan-body')).to_be_visible()
         ref.locator('#e161-energy-toggle').click()
-        expect(ref.locator('#e159-adopted-energy')).to_contain_text('きのみバースト倍率は未反映')
+        expect(ref.locator('#e159-adopted-energy')).to_be_visible()
+        expect(ref.locator('#week-content')).not_to_contain_text('きのみバースト倍率は未反映')
         ref.evaluate("""k=>{
             const data=JSON.parse(localStorage.getItem(k));
             data.currentInventory.savedAt='2026-11-18T13:35:00+09:00';

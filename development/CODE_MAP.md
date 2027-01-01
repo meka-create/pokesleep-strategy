@@ -1,5 +1,13 @@
 # 機能別の実装・試験索引
 
+保守45-D-R1（v218/2基準の候補） 予測期間は `f5/f5-midweek-v119.js` の
+`displayEnergy → forecastHistory → ledgerPrefix`。保存済み残期間は origin より前だけを補い、
+`f4/f4-energy-anchor.js` の resume では再開時は12系列、状態リセット時は前回 at からの台帳差分だけを加える。
+既食は一度だけ。before は比較・食材・げんきに戻さない。通常カードと確認画面は
+`app/e7-f4c-integrated-v112.js` の drawEnergy を共用し、予測注意は drawReview だけ。flash の操作警告は維持。
+境界は `tests/weekly-forecast-period.test.cjs`、旧版からの継承と表示は `tests/f3-cooking-anchor.test.cjs`、
+`tests/strategy_browser.py`、`tests/preview_browser_f4c_v112.py` で確認。
+
 1. 最新の remote main の HEAD・tree と調査基準を照合し、正式製品の commit と管理統合後の HEAD を区別する。
 2. [ロードマップ冒頭](ROADMAP_CURRENT.md)で現行版・採否・進捗を確認。対象の承認仕様と最新完了記録を照合し、後続の正式決定を優先する。古い「現行」「次工程」「未着手」は記録当時の情報。過去の依頼文は今回の実行許可にならない。
 3. 該当行の入口と試験から読み、右欄の条件で広げる。仕様は承認資料、挙動は対象の正式ソースで確認する。食い違う場合は索引だけで修正を決めない。

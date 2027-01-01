@@ -326,9 +326,72 @@
   }
   return [...omittedSkills.keys()].filter(code=>codes.has(code));
  }
+ // Only a verified prefix may precede an individual forecast. At a reset
+ // start at the previous checkpoint instead: its before is already paid.
+ // A read stops BEFORE instant at the cut. A new adoption freezes that
+ // meal and the ledger up to the inventory observation, just like elapsedPart.
+ function ledgerPrefix(plan,cut,delta,adopting){
+  const {slots,firstAnchorIndex:first,anchorIndex:active}=plan;
+  const start=Date.parse(plan.weekStart+'T04:00:00+09:00'),end=start+168*HOUR;
+  const partial=Number.isInteger(first),lo=delta?active??0:partial?first:0;
+  if(slots?.length!==29||!(start<=cut&&cut<end)||Date.parse(slots[0].startsAt)!==start||
+     Date.parse(slots[28].endsAt)!==end||lo<0||lo>28||
+     partial&&(first>active||slots.slice(0,first).some(hasForecast)))return null;
+  let before=zero();
+  for(let i=lo;i<slots.length;i++){
+   const w=slots[i];
+   if(!verifiedForecast(w,plan,i)||i&&slots[i-1].endsAt!==w.startsAt||
+      plan.anchorAt&&w.windowPhase!==statusFor(w,Date.parse(plan.anchorAt)))return null;
+   const e=w.energyForecast,from=Date.parse(e.from);
+   if(cut<from)return null; // an older cut inside a folded before is not splittable
+   if(!delta){
+    if(e.before===null&&i!==first&&!(i===0&&emptyOpening(w,plan)))return null;
+    before=plus(before,e.before??e.knownBefore??zero());
+   }
+   if(cut<Date.parse(w.endsAt)){
+    if(adopting||cut>from)before=plus(before,plus(e.instant,collection.elapsed(nightInput(w,plan),cut)));
+    // Early breakfast is booked on the following morning row. In delta
+    // mode the prior checkpoint already owns this credit.
+    if(!delta&&w.slot==='sleep'&&cookedOn(plan,w.day+1)){
+     const morning=slots[i+1];
+     if(!verifiedForecast(morning,plan,i+1)||!morning.energyForecast.before)return null;
+     before.meal+=morning.energyForecast.before.meal;
+    }
+    return validEnergy(before)?before:null;
+   }
+   before=plus(before,plus(e.instant,e.spread));
+  }
+  return null;
+ }
+ function forecastHistory(plan,x,resetAt,breakfast){
+  const partial=Number.isInteger(plan.firstAnchorIndex);
+  const first=plan.slots[plan.firstAnchorIndex];
+  const start=Date.parse(partial?first?.mealAt??first?.energyForecast?.from:plan.slots[0].startsAt);
+  let origin=x?.origin??x?.at,period=x?.period,before={...x?.before};
+  if(!x||period==='残期間'&&origin<=x.at){
+   const prefix=ledgerPrefix(plan,x?origin:resetAt,false,!x);
+   if(prefix){
+    period=partial?'作戦期間':'週間';origin=start;
+    before=x?plus(prefix,before):prefix;
+   }else if(!x)return null;
+  }
+  if(resetAt!==undefined){
+   if(x){
+    const delta=ledgerPrefix(plan,resetAt,true,true);
+    if(!delta||resetAt<x.at)return null;
+    before=plus(before,delta);
+   }
+   if(breakfast?.transition)before.meal+=carriedMeal(plan,breakfast.day).energy;
+  }
+  if(period==='作戦期間'&&origin===Date.parse(plan.slots[0].startsAt))period='週間';
+  return validEnergy(before)?{origin,period,before}:null;
+ }
  function displayEnergy(plan){
   const x=globalThis.PokeF4CRealStoreV112?.selectedForecast?.(plan);
-  if(x)return {period:x.period,values:plus(x.before,x.energy),individual:true,approximate:x.approximate};
+  if(x){
+   const {period,before}=forecastHistory(plan,x)??x;
+   return {period,values:plus(before,x.energy),individual:true,approximate:x.approximate};
+  }
   const slots=plan?.slots,{weekly,remaining}=energySummary(slots,plan);
   if(weekly)return {period:'週間',values:weekly};
   if(plan?.kind!=='F5_PARTIAL_PLAN_V119'&&plan?.stage!=='F5_REMAINING_V119')
@@ -1191,7 +1254,7 @@
       openingPotExtra:initial?opening.openingSeed[0]:0,openingTastyExtra:initial?opening.openingSeed[1]:0,
       nightTeams:Array.from({length:7},(_,day)=>futureNights.get(day))};
      const compared=globalThis.PokeEnergyAnchor.compare({input,ctx:{...ctx,clock,excludedIndices:identity.excludedIndices},
-      deps,opening,old,identity,saved:savedPlan,initial,index:anchorIndex,at:anchor,early:keepMark,breakfast:state,best,
+      deps,opening,old,identity,saved:savedPlan,initial,index:anchorIndex,at:anchor,early:keepMark,breakfast:state,best,forecastHistory,
       // A changed team may lose a planned meal. Establish the actual
       // menu with the existing pressure replay before freezing it for all seeds.
       others:[...possibilities,...soloPossibilities],replay:slots=>search(null,{slots,pressure:true})[0],
@@ -1216,7 +1279,7 @@
    const eventOmissions=event?.unmodeled??[];
    const priorEventOmissions=inheritedOmissions(previous);
    return Object.freeze({
-    status:'PROVISIONAL',generation:'v218/2',stage:'F5_REMAINING_V119',weekStart:ctx.weekStart,
+    status:'PROVISIONAL',generation:'v219/2',stage:'F5_REMAINING_V119',weekStart:ctx.weekStart,
     eventId:ctx.eventId,sourceCommit:roster.sourceCommit,
     conditionRevision:ctx.conditionRevision,inventoryRevision:ctx.inventoryRevision,
     inventorySavedAt:ctx.inventorySavedAt,planningBasis:basis(ctx),
@@ -1370,7 +1433,7 @@
    ctx={...ctx,clock};
    const freshness=anchorIssue(clock,Date.parse(proposal.inventorySavedAt));
    if(freshness)return fail(freshness.reason,freshness.inventoryIssue);
-   if(proposal.generation!=='v218/2'||store.generation!==proposal.generation)return fail('RELEASE_MISMATCH');
+   if(proposal.generation!=='v219/2'||store.generation!==proposal.generation)return fail('RELEASE_MISMATCH');
    if(proposal.initial===true&&breakfastStatus(ctx)!==proposal.breakfastStatus)
     return fail('F5_PROPOSAL_CONTEXT_CHANGED');
    const currentRoot=storage.getItem(oldKey(store,ctx));
@@ -1523,5 +1586,5 @@
    return checked;
   }catch(_){return fail('F5_ADOPTION_FAILED_WITHOUT_CONFIRMED_SAVE');}
  }
- return Object.freeze({generation:'v218/2',key,reference,read,adopt,shape,energySummary,displayEnergy,selectedOmissions,reviewMessages,elapsedForecast,earlyDay,cookedOn,canConfirmBreakfast,anchorIssue,breakfastProof,matchesBreakfast});
+ return Object.freeze({generation:'v219/2',key,reference,read,adopt,shape,energySummary,displayEnergy,forecastHistory,selectedOmissions,reviewMessages,elapsedForecast,earlyDay,cookedOn,canConfirmBreakfast,anchorIssue,breakfastProof,matchesBreakfast});
 });

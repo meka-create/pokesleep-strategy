@@ -1008,7 +1008,7 @@
      night.team.join('|')!==nightIds(nights[day]).join('|'))
      return fail('DAYTIME_HEALER_OR_SLEEP_POLICY');
    }
-   return Object.freeze({status:'PROVISIONAL',generation:'v218/2',
+   return Object.freeze({status:'PROVISIONAL',generation:'v219/2',
     stage:'F4_C_INTEGRATED_V112',eventId:ctx.eventId,weekStart:ctx.weekStart,
     sourceCommit:prepared.sourceCommit,
     conditionRevision:ctx.conditionRevision,inventoryRevision:ctx.inventoryRevision,
@@ -1047,6 +1047,6 @@
      '20食材/81料理の限定探索。主副ヒーラーのきのみと回復を含む参考シナリオ'});
   }catch(_){return fail('INVALID_INTEGRATED_PROPOSAL_INPUT');}
  }
- return Object.freeze({generation:'v218/2',favorites,propose,rankingScore,selectNight,
+ return Object.freeze({generation:'v219/2',favorites,propose,rankingScore,selectNight,
   prepareHealers,remainingPeriods,selectHealerAlternative,rolePool,assessHealer,healerPairQuality,collectPair,shortlistHealerPairs,soloHealerCandidates,plannedDaytimeRecovery,improve});
 });
