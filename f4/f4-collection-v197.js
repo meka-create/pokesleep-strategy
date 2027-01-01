@@ -655,6 +655,7 @@
    p.anchorIndex,p.anchorAt,p.primaryId,p.secondaryId,p.openingSeed,p.anchorEffects,p.breakfastUse,
    // Absent on older plans. Keep their exact checksum tuple.
    ...(Object.hasOwn(p,'earlyBreakfast')?[['earlyBreakfast',p.earlyBreakfast]]:[]),
+   ...(Object.hasOwn(p,'earlyDays')?[['earlyDays',p.earlyDays]]:[]),
    p.slots.map(w=>[w.day,w.slot,w.source,w.startsAt,w.endsAt,w.windowPhase,w.remainingHours,w.teamIds,w.recipeId,w.foodChance,w.potChance,w.mealAt,w.energyForecast?.check])]);
  }
  // Bind the ordered stable IDs to their adopted displays. Equal rows may be
@@ -798,6 +799,18 @@
       (w.recipeId===null?e.before.meal!==0:!e.before.meal)||
       active===0&&(e.before.berry||e.before.skill))return false;
   }
+  // M44: bit 1..6 = Tue..Sun. Monday retains its v1 mark and checks.
+  if(Object.hasOwn(p,'earlyDays')){
+   const days=p.earlyDays,at=Date.parse(p.anchorAt),start=Date.parse(p.weekStart+'T04:00:00+09:00');
+   if(!partial||!p.anchorEffects||!Number.isInteger(days)||days<2||days>126||days%2)return false;
+   for(let day=1;day<7;day++)if(days&(1<<day)){
+    const i=4*day+1,w=p.slots[i],e=w.energyForecast;
+    if(first>=i||!(at>=start+day*24*H)||w.day!==day||w.slot!=='morning'||
+       w.mealAt!==undefined||w.foodChance!==undefined||w.potChance!==undefined||
+       !energy(e?.before)||e.instant?.meal!==0||e.spread?.meal!==0||
+       w.recipeId===null&&e.before.meal!==0||active<i&&(e.before.berry||e.before.skill))return false;
+   }
+  }
   if(partial&&!validOrigin(p,p.anchorEffects))return false;
   if(partial&&p.anchorEffects!==null){
    const state=p.anchorEffects;
@@ -858,7 +871,7 @@
  const comparisonTotal=(energy,magnet,bonus)=>energy+(magnet||0)+(bonus||0);
  const stateComparison=s=>comparisonTotal(s.energy,s.magnetReference,s.bonusReference);
  const resultComparison=r=>comparisonTotal(r.energyExpected,r.ingredientMagnetReferenceExpected,r.bonusReference);
- const api={generation:"v216/2",bindActors,advanceZone,zoneSeed,zonePrice,reprice,nightCredit,applyCast,disguise,pieces,sleep,duration,screen,collect,post,depart,reserves,guard,rescue,engine,
+ const api={generation:"v217/2",bindActors,advanceZone,zoneSeed,zonePrice,reprice,nightCredit,applyCast,disguise,pieces,sleep,duration,screen,collect,post,depart,reserves,guard,rescue,engine,
   ledger,balance,clone,add,rows,visit,exposure,support,elapsed,seal,valid,validPlan,planCheck,checksum,secondaryConflict,stateComparison,resultComparison};
  root.PokeCollection=Object.freeze(api);
  if(typeof module==='object'&&module.exports)module.exports=root.PokeCollection;

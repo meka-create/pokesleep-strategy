@@ -80,7 +80,7 @@
   }
   return state;
  }
- function resume({ctx,input,deps,old,identity,saved,initial,index,at,early,opening}){
+ function resume({ctx,input,deps,old,identity,saved,initial,index,at,early,opening,breakfast}){
   const a={at,tap:ctx.clock.windows.flatMap(w=>w.collectionTimes).filter(t=>Date.parse(t)<=at).length,
    bag:input.initialInventory,firstMeal:initial&&index>0,period:initial?'作戦期間':'残期間',before:zero(),
    origin:at,approximate:true,parent:saved?.revision??null};
@@ -92,7 +92,12 @@
   };
   const anchor={...prior,states:prior.states?.map(s=>({...s,actors:s.actors.map(([key,...rest])=>[id(key),...rest])}))};
   const config=engine.prepare({...input,openingPotExtra:saved.openingSeed[0],openingTastyExtra:saved.openingSeed[1]},ctx,deps);
-  const slots=old.map((w,i)=>anchor.firstMeal&&i===saved.anchorIndex?{...w,breakfastUsed:saved.breakfastUse?.used}:w);
+  const slots=old.map((w,i)=>{
+   // A settled dish is history even if its lineup is still in the future.
+   // Remove it before reservation, collection and fixed-menu replay.
+   if(w.slot==='morning'&&saved.earlyDays&(1<<w.day))return {...w,recipeId:null};
+   return anchor.firstMeal&&i===saved.anchorIndex?{...w,breakfastUsed:saved.breakfastUse?.used}:w;
+  });
   // An adopted remaining-only start stores these odds already in
   // anchorEffects. Rebuild them on the next update without a schema change.
   const cookingStart=!anchor.states&&saved.anchorAt&&!anchor.firstMeal?
@@ -106,8 +111,16 @@
   a.before={...prior.before};
   const u=opening.updates;
   const repeated=u.repeat&&(u.pot!==null||u.chance!==null)?projection(opening,deps):null;
+  const settled=breakfast?.transition&&breakfast.day>0?old[breakfast.target]:null;
+  if(settled)a.before.meal+=settled.energyForecast.instant.meal;
   a.states=Array.from({length:12},(_,seed)=>{
    const s=elapsed(env,seed,at,u,repeated,zone);
+   if(settled){
+    if(u.pot===null)s.pot=0;
+    if(u.chance===null)s.cooking=settled.recipeId?
+     deps.cookingSkills.cook(s.cooking,{baseEnergy:1,successEnergy:2,day:settled.day,useCritical:true}).state:
+     deps.cookingSkills.initial({potExtra:0,tastyExtra:0});
+   }
    if(s.tap!==a.tap)throw Error('ANCHOR_TAP');
    for(const k in s.energy)a.before[k]+=s.energy[k]/12;
    return checkpoint(s);

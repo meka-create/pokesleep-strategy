@@ -65,6 +65,12 @@
 |イベント・鍋補正|[M1](../f4/f4-m1-lite-energy-v128.js) `inspectEvent`・`event`・`withEvent`、鍋成立は `potProbability`。[F3](../f3/f3-m3-event-v131.js) `adjust` は `withEvent` を共用し、準備用は `resolveSaved`・`pendingPrepPot` → `projectPot` で実効容量を算出|[M1イベント](../tests/f4-m1-v128-lightweight-event-energy.test.cjs)・[鍋シナリオ](../tests/f4-m2-v130-pot-scenarios.test.cjs)・[F3整合](../tests/f3-m3-v131-event-alignment.test.cjs)を同時確認|
 |新食材・新料理|[マスター](../app/e7-master-v122.js)・[料理表](../app/e7-recipes-v122.js) → [追加・移行例](../tests/v122-nuts-81-recipes-migration.test.cjs)。[ロードマップ](ROADMAP_CURRENT.md)の「公開食材と料理の追加」は移行事例。新食材体系は標準手順の特殊対応を確認|食材追加は旧在庫、F3、画像・特徴、表示順、[アイコン試験](../tests/e7-v123-nut-icon-parity.test.cjs)、SWの対象も照合|
 
+### 早朝の朝食と時刻（保守44-A）
+
+- [統合](../app/e7-f4c-integrated-v112.js) の `breakfastKey`・`showBreakfast`・`saveProof` → [F5](../f5/f5-midweek-v119.js) の `earlyDay`（週開始04:00からの日数、朝枠開始未満）・`breakfastDecision`。月曜は枠0が前週末尾、火〜日は前夜の睡眠を残す。選択時刻は画面、編成・生産の起点は在庫保存。07:30以降は月曜初回のみ既存の選択を維持。
+- F5 の `target` は調理済の朝枠。探索・[M1](../f4/f4-m1-lite-energy-v128.js) の `nextMealCredit`・`strategyMealCredit` から除き、選出後に `finalizeForecast` が過去へ戻す。`openingSkillState` と [個体別再開](../f4/f4-energy-anchor.js) の `resume` で消費を一度だけ扱う。確定済みなら再生前に料理を外す。予約表示と代替料理は統合の `drawSlots`・`altKey`。
+- 月曜は `earlyBreakfast`、火〜日は F5 の任意の `earlyDays`（ビット1〜6）。[回収](../f4/f4-collection-v197.js) の `planCheck`・`validPlan` と[保存](../f4/f4-c-real-storage-v112.js) の `forecastKey` に、存在時だけ含める。応答・採用の `matchesBreakfast` で継承元と照合。旧在庫控除 `breakfastUse` とは別。[数値試験](../tests/f5-midweek-v119.test.cjs)の M44 と[画面試験](../tests/maintenance44_browser.py)を参照。
+
 ### 食材ゲットSと探索時間
 
 - [スキル値](../f1/f1-c-skill-values-v1.js)の `isIngredientMagnet` が通常・Presentを識別。`averageIngredientEnergy` で基礎値平均にフィールド倍率を一度反映。[イベント](../f4/f4-m1-lite-energy-v128.js)の `withEvent` と `skillLevelBonus`、実効Lvの個数、`windowStock`・`appendStock` の回収可能な発動期待数を `ingredientMagnetReference` で結ぶ。

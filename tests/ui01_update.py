@@ -42,9 +42,9 @@ def verify(page,new):
       const proof=new URL('.installed-sha256',location).href;
       const keys=all.filter(k=>k.url!==proof);
       let record;
-      if(version===216){
+      if(version===217){
         record=await (await cache.match(proof)).json();
-        if(record.release!=='pokesleep-strategy-root-v216'||keys.some(k=>!record.hashes[k.url]))
+        if(record.release!=='pokesleep-strategy-root-v217'||keys.some(k=>!record.hashes[k.url]))
           throw Error('missing release digest');
       }
       return Promise.all(keys.map(async k=>{
@@ -54,7 +54,7 @@ def verify(page,new):
         if(record&&record.hashes[k.url]!==digest)throw Error('incorrect release digest');
         return [new URL(k.url).pathname,digest];
       }));
-    }""",216 if new else 189)
+    }""",217 if new else 189)
     assert len(values)==93,len(values)
     for url,digest in values:
         assert url.startswith(SCOPE)
@@ -94,12 +94,12 @@ try:
             if 'pokesleep-strategy-root-v189' not in observer.evaluate('caches.keys()'):
                 break
             observer.wait_for_timeout(100)
-        assert observer.evaluate('caches.keys()')==['pokesleep-strategy-root-v216']
+        assert observer.evaluate('caches.keys()')==['pokesleep-strategy-root-v217']
         page=ctx.new_page()
         page.goto(url)
         ctx.set_offline(True)
         page.reload()
-        assert page.locator('meta[name="application-version"]').get_attribute('content')=='v216'
+        assert page.locator('meta[name="application-version"]').get_attribute('content')=='v217'
         verify(page,True)
         view=page.frame_locator('#view-plan').locator('#e3-next[data-action="F4C_PROPOSE"]:enabled').element_handle().owner_frame()
         after=page.evaluate('({...localStorage})')
@@ -118,7 +118,7 @@ try:
         view=page.frame_locator('#view-plan').locator('#e3-next[data-action="F5_REPROPOSE"]:enabled').element_handle().owner_frame()
         view.evaluate(PROBE)
         proposal(page,view,'F5_REPROPOSE',True)
-        print('v189 waiting -> v216 offline root, F4/F5 and raw data PASS')
+        print('v189 waiting -> v217 offline root, F4/F5 and raw data PASS')
         browser.close()
 finally:
     site.shutdown()

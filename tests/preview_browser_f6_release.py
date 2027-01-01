@@ -145,7 +145,8 @@ HISTORY = (
     # v214 retired the src directory. Keep it in the older archives.
     (214, '0d6b82c054321612b7deb0b67436fca4a7b30965', tuple(p for p in ROOT_FILES if p != 'src')),
     (215, '8607f1f57e2002d7ac601c0df2f734608597510f', tuple(p for p in ROOT_FILES if p != 'src')),
-    (216, ROOT, ()),
+    (216, '8fdfd7088f30632e4fcde83fc3b4e63b610e09d4', tuple(p for p in ROOT_FILES if p != 'src')),
+    (217, ROOT, ()),
 )
 
 

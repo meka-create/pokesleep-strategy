@@ -31,6 +31,7 @@
 |回復・消耗、ミント、主副|`node --test tests/f4-energy-state.test.cjs tests/f3-integration.test.cjs` で自然減少、睡眠、同一個体、分割・除外、条件付き見送りを確認|
 |抽選・複合・選出|`node --test tests/strategy-effects.test.cjs` で区間直前・一致・直後、空き、他抽選への影響、同席、上限、単価、交代と4編成の12系列を確認。`first` は固定発動の境界専用|
 |確認時の注意|`node --test tests/maintenance37.test.cjs` でフォーム・ミュウ・両コピー・対象期間。`python3 -B tests/strategy_browser.py notes alerts event` で未反映・重複・同意を実画面で確認|
+|[早朝の朝食](CODE_MAP.md#早朝の朝食と時刻保守44-a)|`node --test tests/f5-midweek-v119.test.cjs` で M44・M28・12-J・19B2-I01・R5G。別途 `python3 -E -B -u -X utf8 tests/maintenance44_browser.py` で初回・再提案、在庫再保存、確定と取消、境界・他タブを確認。末尾に `initial repeat table boundaries offline scope` の任意の群名を指定可。作戦起点・前夜の未回収・残期間・日曜補正と、採用後の再読込を照合する|
 |料理・再開・保存|`node --test tests/f3-cooking-anchor.test.cjs` で下記の実画面と連続状態を照合。朝食1回、残期間、各区分を合算後に丸める順序、旧予測保護を確認|
 |画面を絞る|`python3 -B tests/strategy_browser.py A B C` は週間・途中初回・旧作戦。末尾は `zone rolling combo` で実績0と自動・複合、`heal warn` で回復とミント、`race offline speed` で応答・競合・配信・負荷。1群でも可。CはGit履歴が必要|
 |世代・更新|`node --test tests/f6-release-browser.test.cjs tests/e7-m5-offline-fetch.test.cjs` と `node scripts/verify-publication.mjs`。履歴に直前世代を固定し、待機・再起動・オフライン・不一致拒否を確認|
