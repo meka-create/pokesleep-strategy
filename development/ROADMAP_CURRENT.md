@@ -1,6 +1,15 @@
 # ポケスリ作戦室・正式ロードマップ（2027-01-02 JST）
 
-**正式運用版・正式公開版・正式安定版はv219。直前の正式安定版はv217。** 2027年1月2日 JSTに正式公開し、同日にAndroid本人受入3/3 PASSの申告と本人の明示承認を受けて確定した。保守45全工程の正式管理クローズは管理資料統合後の独立精査で判定する。
+**正式運用版・正式公開版・正式安定版はv220。直前の正式安定版はv219。** 2027年1月2日 JSTに正式公開し、同日にAndroid本人受入3/3 PASSの申告と明示承認を受けて確定した。
+
+[保守46・v220製品完了記録](MAINTENANCE_46_V220_COMPLETION_20270102.md) ／ [正式公開先](https://meka-create.github.io/pokesleep-strategy/)
+
+- [製品PR #432](https://github.com/meka-create/pokesleep-strategy/pull/432)で、採用済み作戦の早朝の再提案・朝食選択を、在庫の再保存や設定変更の有無に応じて表示するようにした。製品統合commitは `21065222bc3558a0423f222336f0ab9e52c7e80e`、treeは `007e0109a0f06d2963092063970a4b808604d026`。
+- 実行世代はv220/2、SWキャッシュは `pokesleep-strategy-root-v220`。保存形式・計算と従来の保留・非採用事項を維持する。保守46の製品工程は完了。全工程の正式管理クローズは管理資料統合後の独立精査で判定する。
+
+## v219の確定記録
+
+2027年1月2日 JSTにv219を正式公開し、同日にAndroid本人受入3/3 PASSの申告と明示承認で正式安定版を確定した。当時の直前安定版はv217。[管理PR #431](https://github.com/meka-create/pokesleep-strategy/pull/431)の統合後、保守45全工程は正式管理クローズ済み。
 
 [保守45・v219製品完了記録](MAINTENANCE_45_V219_COMPLETION_20270102.md) ／ [正式公開先](https://meka-create.github.io/pokesleep-strategy/)
 
